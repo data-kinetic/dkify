@@ -454,6 +454,164 @@ def flakes_of(runs: list[dict], today: str) -> tuple[list[dict], list[int], int]
     return flakes, sorted(set(comparable)), observed
 
 
+# ----------------------------------------------------------------------------- the ladder (FR-010 to FR-012, FR-016; research R5)
+
+LADDER_SCHEMA = "dk.ci-ladder.v1"
+LADDER_REL = ".dk/ci/ladder.json"
+BASELINE_REL = "baseline.md"
+TIERS = ("shadow", "canary", "enforced")
+TIER_HORIZON_DAYS = {"shadow": 7, "canary": 14, "enforced": 30}
+ENFORCED_AFTER = {"landings": 500, "days": 30, "rule": "whichever is later, with a daily full run as the backstop"}
+GRADUATE_LABEL = "ladder:graduate"
+CLAUSE = re.compile(r"^(delta\((\w+)\)|\w+)\s*(<=|>=|==|!=|<|>)\s*(-?\d+(?:\.\d+)?)$")
+LADDER_MARKER = "<!-- dk-ladder:{id} -->"
+LADDER_MARKER_RE = re.compile(r"<!-- dk-ladder:([\w-]+) -->")
+
+
+def empty_ladder() -> dict:
+    return {"schema": LADDER_SCHEMA, "changes": []}
+
+
+def load_ladder(project: Path) -> dict:
+    """`.dk/ci/ladder.json`, or an empty ladder when the file is absent; another schema is a refusal (exit 2)."""
+    import json
+
+    path = project / LADDER_REL
+    if not path.is_file():
+        return empty_ladder()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        raise CiReviewError(f"{LADDER_REL}: not JSON ({exc})", code=2) from None
+    if not isinstance(data, dict) or data.get("schema") != LADDER_SCHEMA or not isinstance(data.get("changes"), list):
+        raise CiReviewError(f"{LADDER_REL}: not a {LADDER_SCHEMA} document", code=2)
+    return data
+
+
+def save_ladder(project: Path, ladder: dict) -> Path:
+    import json
+    import os
+
+    path = project / LADDER_REL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(ladder, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+def evaluate_predicate(predicate: str, data: dict) -> dict:
+    """`metric <op> number`, clauses joined by `and`, `delta(metric)` against the previous report, `divergence == 0`
+    (017's equivalence metric, absent until it emits). Any operand that is not a number makes the day `unmeasured`;
+    a clause that is not of that shape is a refusal."""
+    values: dict[str, object] = {}
+    verdicts = []
+    for clause in [c.strip() for c in str(predicate).split(" and ")]:
+        m = CLAUSE.match(clause)
+        if not m:
+            raise CiReviewError(f"predicate {predicate!r}: {clause!r} is not `metric <op> number` or `delta(metric) <op> number`", code=2)
+        operand, delta_of, op, number = m.group(1), m.group(2), m.group(3), float(m.group(4))
+        if delta_of:
+            row = next((d for d in data.get("deltas", []) if d["metric"] == delta_of), None)
+            value = row["delta"] if row else "unmeasured"
+        else:
+            row = data["metrics"].get(operand)
+            value = row["value"] if row else "unmeasured"
+        values[operand] = value
+        if not isinstance(value, (int, float)):
+            verdicts.append("unmeasured")
+            continue
+        ok = {"<": value < number, "<=": value <= number, ">": value > number, ">=": value >= number,
+              "==": value == number, "!=": value != number}[op]
+        verdicts.append("validated" if ok else "refuted")
+    result = "unmeasured" if "unmeasured" in verdicts else ("refuted" if "refuted" in verdicts else "validated")
+    return {"result": result, "values": values}
+
+
+def tier_below(tier: str) -> str:
+    return TIERS[max(0, TIERS.index(tier) - 1)] if tier in TIERS else "shadow"
+
+
+def tier_above(tier: str) -> str | None:
+    i = TIERS.index(tier) if tier in TIERS else 0
+    return TIERS[i + 1] if i + 1 < len(TIERS) else None
+
+
+def snapshot(data: dict) -> dict:
+    return {name: row["value"] for name, row in data["metrics"].items()}
+
+
+def evaluate_ladder(ladder: dict, data: dict, has_label: object) -> list[dict]:
+    """One review day over every change (mutates `ladder`): a true predicate is a validated day; a false one reverts a
+    tier, resets the count and asks for an issue with the day's numbers; `unmeasured` counts nothing. N validated days
+    make a change eligible; it graduates only when `has_label(issue)` says the person put `ladder:graduate` on its
+    issue, and only then does the baseline change (FR-011)."""
+    today = data["date"]
+    results = []
+    for change in ladder["changes"]:
+        before = change.get("tier", "shadow")
+        verdict = evaluate_predicate(change.get("predicate", ""), data)
+        res = {"id": change["id"], "title": change.get("title", ""), "tier_before": before, "tier": before, "result": verdict["result"],
+               "values": verdict["values"], "predicate": change.get("predicate", ""), "validated_days": change.get("validated_days", 0),
+               "horizon_days": change.get("horizon_days", TIER_HORIZON_DAYS.get(before, 7)), "eligible": False, "graduated": False,
+               "issue": None, "issue_number": change.get("issue")}
+        change["last"] = {"result": verdict["result"], "date": today}
+        if verdict["result"] == "validated":
+            change["validated_days"] = int(change.get("validated_days", 0)) + 1
+            res["validated_days"] = change["validated_days"]
+            above = tier_above(before)
+            if above and change["validated_days"] >= int(res["horizon_days"]):
+                res["eligible"] = True
+                if change.get("issue") is not None and has_label(change["issue"]):
+                    change.update({"tier": above, "entered": today, "horizon_days": TIER_HORIZON_DAYS[above], "validated_days": 0,
+                                   "baseline": snapshot(data)})
+                    change.setdefault("history", []).append({"date": today, "event": "graduated", "from": before, "to": above})
+                    res.update({"tier": above, "graduated": True, "validated_days": 0})
+        elif verdict["result"] == "refuted":
+            below = tier_below(before)
+            change.update({"tier": below, "validated_days": 0, "horizon_days": TIER_HORIZON_DAYS[below]})
+            change.setdefault("history", []).append({"date": today, "event": "reverted", "from": before, "to": below, "values": verdict["values"]})
+            shown = "; ".join(f"{k} = {v}" for k, v in verdict["values"].items())
+            res["tier"] = below
+            res["issue"] = {"id": f"ladder-{change['id']}", "phase": "pre-launch",
+                            "title": f"Ladder: {change['id']} refuted on {today} ({before} → {below})",
+                            "body": f"Predicate `{change.get('predicate', '')}` was false on {today}: {shown}. The change was {before}; it is {below} now and its "
+                                    f"validated-day count is 0 (D-20261104-ladder-predicates-and-labels). Baseline unchanged."
+                                    + (" An enforced change that refutes reverts to canary; nothing re-enforces it without the ladder." if before == "enforced" else "")}
+        results.append(res)
+    return results
+
+
+def gh_has_label(issue: object) -> bool:
+    """Whether the issue carries `ladder:graduate`; a read that fails is `False` (nothing graduates on a guess)."""
+    try:
+        view = gh_json("issue", "view", str(issue), "--json", "labels")
+    except CiReviewError:
+        return False
+    labels = view.get("labels") if isinstance(view, dict) else None
+    return any(isinstance(lb, dict) and lb.get("name") == GRADUATE_LABEL for lb in labels or [])
+
+
+def render_baseline(ladder: dict, date: str) -> str:
+    lines = ["# Baseline", "",
+             f"Rendered by `dkify ci review --write` on {date} from `{LADDER_REL}` (`{LADDER_SCHEMA}`). A change's baseline is the metrics "
+             "snapshot it graduated from; it changes only on graduation (FR-011). Edit the ladder through `dkify ci ladder`, not here.", "",
+             "| Change | Tier | Entered | Validated days / horizon | Last | Baseline |", "|---|---|---|---|---|---|"]
+    for change in ladder["changes"]:
+        base = change.get("baseline")
+        shown = ", ".join(f"{k} {v}" for k, v in sorted(base.items())) if isinstance(base, dict) and base else "none yet"
+        last = change.get("last") or {}
+        lines.append(f"| {change['id']} | {change.get('tier')} | {change.get('entered')} | {change.get('validated_days', 0)} / {change.get('horizon_days')} "
+                     f"| {last.get('result', '—')} {last.get('date') or ''} | {shown} |")
+    if not ladder["changes"]:
+        lines.append("| — | — | — | — | — | the ladder is empty |")
+    return "\n".join(lines) + "\n"
+
+
+def ladder_issue_body(item: dict, data: dict) -> str:
+    return LADDER_MARKER.format(id=item["id"]) + "\n" + item["body"] + "\n"
+
+
 # ----------------------------------------------------------------------------- the review (FR-003, FR-007, FR-008)
 
 
@@ -585,6 +743,12 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
             "cache_by_package": by_package, "replay_unclassified": [r["id"] for r in timed if r["cached"] is None],
             "deltas": deltas, "ladder": [], "queue": queued, "settings": conf, "notes": notes, "flakes": flakes}
     data["recommendations"] = recommend(data)
+    ladder = load_ladder(project)
+    if ladder["changes"]:
+        results = evaluate_ladder(ladder, data, gh_has_label)
+        data["ladder"] = results
+        data["ladder_issues"] = [r["issue"] for r in results if r["issue"]]
+        data["_ladder"] = ladder
     return data
 
 
@@ -694,9 +858,22 @@ def render_report(data: dict) -> str:
         out.append("n/a (first report, or a gap: no earlier dated report in the folder)")
     out += ["", "## Ladder", ""]
     if data["ladder"]:
-        out += [f"- {entry}" for entry in data["ladder"]]
+        for r in data["ladder"]:
+            values = "; ".join(f"{k} = {v}" for k, v in r["values"].items()) or "—"
+            if r["result"] == "refuted":
+                verdict = f"refuted ({r['tier_before']} → {r['tier']}), count reset"
+            elif r["result"] == "validated" and r["graduated"]:
+                verdict = f"validated and graduated ({r['tier_before']} → {r['tier']}): new baseline"
+            elif r["result"] == "validated" and r["eligible"]:
+                verdict = (f"validated, day {r['validated_days']} of {r['horizon_days']}: eligible for {tier_above(r['tier'])} — a person adds the label "
+                           f"`{GRADUATE_LABEL}` to " + (f"#{r['issue_number']}" if r["issue_number"] else "its issue (none yet)"))
+            elif r["result"] == "validated":
+                verdict = f"validated, day {r['validated_days']} of {r['horizon_days']} in {r['tier']}"
+            else:
+                verdict = f"unmeasured (an operand has no number yet): the day is not counted, {r['tier']} stays"
+            out.append(f"- `{r['id']}` — {verdict}; predicate `{r['predicate']}`; {values}")
     else:
-        out.append("No entries (the ladder lands with T009; a gap is neither validated nor refuted).")
+        out.append("No entries (`.dk/ci/ladder.json` is absent or empty; a gap is neither validated nor refuted).")
     out += ["", "## Recommendations", ""]
     if data["recommendations"]:
         for n, rec in enumerate(data["recommendations"], 1):
@@ -742,7 +919,18 @@ def write_report(project: Path, data: dict) -> dict:
         tmp = target.with_suffix(".md.tmp")
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, target)
-    written = {"report": str(target.relative_to(project)), "report_changed": changed, "plan": None, "plan_changed": False, "plan_skipped": None}
+    written = {"report": str(target.relative_to(project)), "report_changed": changed, "plan": None, "plan_changed": False, "plan_skipped": None,
+               "ladder": None, "baseline": None}
+    if data.get("_ladder") is not None:
+        save_ladder(project, data["_ladder"])
+        written["ladder"] = LADDER_REL
+        baseline = reports / BASELINE_REL
+        rendered = render_baseline(data["_ladder"], data["date"])
+        if not baseline.is_file() or baseline.read_text(encoding="utf-8") != rendered:
+            tmp = baseline.with_suffix(".md.tmp")
+            tmp.write_text(rendered, encoding="utf-8")
+            os.replace(tmp, baseline)
+        written["baseline"] = str(baseline.relative_to(project))
     plan_rel = str(conf["plan"] or "")
     plan = project / plan_rel if plan_rel else None
     if plan is None:
@@ -851,6 +1039,8 @@ def file_issues(data: dict, *, dry_run: bool = False) -> dict:
     _file(data.get("flakes", []), data, search="dk-flake in:body", marker_re=FLAKE_MARKER_RE, label=FLAKE_LABEL,
           title=lambda f: f"Flake: {f['name']} differed across runs {' and '.join(str(r) for r in f['runs'])}", body_of=flake_body,
           extra_labels=lambda f: [], outcome=outcome, dry_run=dry_run)
+    _file(data.get("ladder_issues", []), data, search="dk-ladder in:body", marker_re=LADDER_MARKER_RE, label=LABEL,
+          title=lambda item: item["title"], body_of=ladder_issue_body, extra_labels=lambda item: [item["phase"]], outcome=outcome, dry_run=dry_run)
     return outcome
 
 
@@ -892,9 +1082,68 @@ def run(args: argparse.Namespace) -> int:
                 emit.event("ci.review.write", f"wrote {written['report']}" + (f" and {written['plan']}" if written["plan"] else ""), **written)
             result = dict(data, written=written, issues=issues)
             result.pop("queue", None)
+            result.pop("_ladder", None)
             emit.result(result, render_review(data, written, issues))
             return 0
+        if args.action == "ladder":
+            return cmd_ladder(project, list(getattr(args, "target", []) or []), getattr(args, "because", None))
         raise CiReviewError(f"ci {args.action}: not a verb of this build", code=2)
     except CiReviewError as exc:
         emit.event("error", str(exc), log=False)
         return exc.code
+
+
+def render_ladder(ladder: dict) -> str:
+    if not ladder["changes"]:
+        return f"Ladder: empty ({LADDER_REL})"
+    width = max(len(c["id"]) for c in ladder["changes"])
+    lines = [f"Ladder ({LADDER_REL}): {len(ladder['changes'])} change(s)"]
+    for c in ladder["changes"]:
+        last = c.get("last") or {}
+        lines.append(f"  {c['id'].ljust(width)}  {c.get('tier', '?'):<8} {c.get('validated_days', 0):>3}/{c.get('horizon_days', '?'):<3} "
+                     f"last {last.get('result', '—')} {last.get('date') or ''}  `{c.get('predicate', '')}`" + (f"  #{c['issue']}" if c.get("issue") else ""))
+    return "\n".join(lines)
+
+
+def cmd_ladder(project: Path, target: list[str], because: str | None) -> int:
+    """`ci ladder` lists; `ci ladder graduate <id>` moves a change up only with the label and the validated days;
+    `ci ladder revert <id> --because <why>` moves it down and says why. Both write the file at once."""
+    from datetime import date
+
+    ladder = load_ladder(project)
+    if not target:
+        emit.result(ladder, render_ladder(ladder))
+        return 0
+    verb, cid = target[0], (target[1] if len(target) > 1 else None)
+    if verb not in ("graduate", "revert") or not cid:
+        raise CiReviewError("usage: dkify ci ladder [graduate <id> | revert <id> --because <why>]", code=2)
+    change = next((c for c in ladder["changes"] if c["id"] == cid), None)
+    if change is None:
+        raise CiReviewError(f"ladder: no change `{cid}` in {LADDER_REL}", code=2)
+    today = date.today().isoformat()
+    if verb == "revert":
+        if not because:
+            raise CiReviewError("ladder revert: say why with --because", code=2)
+        before, below = change.get("tier", "shadow"), tier_below(change.get("tier", "shadow"))
+        change.update({"tier": below, "validated_days": 0, "horizon_days": TIER_HORIZON_DAYS[below]})
+        change.setdefault("history", []).append({"date": today, "event": "reverted", "from": before, "to": below, "because": because})
+        save_ladder(project, ladder)
+        emit.result({"id": cid, "from": before, "to": below, "because": because}, f"{cid}: {before} → {below} ({because})")
+        return 0
+    above = tier_above(change.get("tier", "shadow"))
+    if above is None:
+        raise CiReviewError(f"{cid} is enforced: there is no tier above", code=1)
+    if change.get("issue") is None or not gh_has_label(change["issue"]):
+        raise CiReviewError(f"{cid}: graduation needs the label `{GRADUATE_LABEL}` on its issue" + (f" #{change['issue']}" if change.get("issue") else " (it has none)"), code=1)
+    if int(change.get("validated_days", 0)) < int(change.get("horizon_days", TIER_HORIZON_DAYS[change.get("tier", "shadow")])):
+        raise CiReviewError(f"{cid}: {change.get('validated_days', 0)} validated day(s) of {change.get('horizon_days')}: not eligible yet", code=1)
+    conf = settings(project)
+    latest = previous_report(project / conf["reports"], "9999-99-99")
+    if latest is None:
+        raise CiReviewError("ladder graduate: no report to take the baseline from; run `dkify ci review --write` first", code=2)
+    before = change.get("tier", "shadow")
+    change.update({"tier": above, "entered": today, "horizon_days": TIER_HORIZON_DAYS[above], "validated_days": 0, "baseline": previous_values(latest)})
+    change.setdefault("history", []).append({"date": today, "event": "graduated", "from": before, "to": above, "by": "dkify ci ladder graduate"})
+    save_ladder(project, ladder)
+    emit.result({"id": cid, "from": before, "to": above, "baseline_from": str(latest.relative_to(project))}, f"{cid}: {before} → {above}")
+    return 0

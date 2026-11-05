@@ -283,10 +283,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("ci", help="checkset: the hash of the inputs of a gate run (the verdict's `checkset`); "
                                   "queue: the merge queue's wait, group size, rebuilds and proof timing from its runs; "
-                                  "review: the daily CI/CD report with deltas and at most five recommendations")
-    p.add_argument("action", choices=["checkset", "queue", "review"],
+                                  "review: the daily CI/CD report with deltas and at most five recommendations; "
+                                  "ladder: every change's tier, validated days and baseline")
+    p.add_argument("action", choices=["checkset", "queue", "review", "ladder"],
                    help="checkset (the digest); queue (`--since 7d`: the merge queue's metrics with the run ids used); "
-                        "review (`--since 24h`: the metrics table, deltas, ladder and recommendations)")
+                        "review (`--since 24h`: the metrics table, deltas, ladder and recommendations); "
+                        "ladder (list; `graduate <id>` with the person's label; `revert <id> --because <why>`)")
+    p.add_argument("target", nargs="*", help="ladder: `graduate <id>` or `revert <id>`")
+    p.add_argument("--because", metavar="WHY", help="ladder revert: why the change goes down a tier (recorded in its history)")
     p.add_argument("--since", metavar="WINDOW",
                    help="how far back to read, as hours or days — `24h`, `7d` (default: 7d for queue, 24h for review)")
     p.add_argument("--now", metavar="ISO",
