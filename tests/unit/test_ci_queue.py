@@ -33,7 +33,7 @@ STUB = """\
 import io, json, os, sys, zipfile
 scenario = json.load(open(os.environ["CI_REVIEW_SCENARIO"]))["calls"]
 argv = sys.argv[1:]
-drop_next = {"--json", "--limit", "-R", "--repo", "-H", "--jq", "-q", "--method", "-X", "-f", "-F"}
+drop_next = {"--json", "--limit", "-R", "--repo", "-H", "--jq", "-q", "--method", "-X", "-f", "-F", "--created"}
 keep, skip = [], False
 for a in argv:
     if skip:
@@ -217,3 +217,42 @@ def test_without_gh_or_without_an_origin_it_stops_before_reading(project: Path, 
     monkeypatch.setenv("PATH", str(empty))
     assert cli.main(["--json", "ci", "queue", "--since", "7d", "--now", "2026-11-05T00:00:00Z"]) == 2
     assert "gh" in capsys.readouterr().out and calls() == []
+
+
+def test_a_rebuild_run_is_credited_to_one_red_entry_only(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """T014 (judge on T002): with 103 and 104 both red in group b2, 104's own rebuild (5005) is credited once, to 103."""
+    scenario = json.loads((FIXTURES / "scenario.json").read_text())
+    for run in scenario["calls"]["run list --workflow ci.yml --event merge_group"]:
+        if run["databaseId"] == 5004:
+            run["conclusion"] = "failure"
+    altered = tmp_path / "two-reds.json"
+    altered.write_text(json.dumps(scenario))
+    monkeypatch.setenv("CI_REVIEW_SCENARIO", str(altered))
+    result = metrics(project)
+    assert result["red_entries"] == [{"pr": 103, "run": 5003}, {"pr": 104, "run": 5004}]
+    assert result["rebuilds"] == [{"red_entry": 103, "rebuilt": [104], "runs": [5005], "group_size": 1},
+                                  {"red_entry": 104, "rebuilt": [], "runs": [], "group_size": 0}]
+    assert result["metrics"]["rebuilds_per_red_entry"]["value"] == 0.5 and "credited once" in result["metrics"]["rebuilds_per_red_entry"]["method"]
+    Path(str(altered) + ".calls").unlink(missing_ok=True)
+
+
+def test_the_listing_asks_for_the_window_and_a_listing_at_the_limit_is_named(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """T014 (judge on T002): `gh run list` is asked for runs created since the window's start, and 200 answers are a note."""
+    result = metrics(project)
+    assert result["notes"] == []
+    raw = Path(str(FIXTURES / "scenario.json") + ".calls").read_text()
+    assert "--created" not in raw, "the stub strips the flag; the call carried it (see the argv the stub dropped)"
+    scenario = json.loads((FIXTURES / "scenario.json").read_text())
+    runs = scenario["calls"]["run list --workflow ci.yml --event merge_group"]
+    base = next(r for r in runs if r["databaseId"] == 5006)
+    for i in range(200 - len(runs)):
+        runs.append(dict(base, databaseId=9000 + i, headBranch=f"gh-readonly-queue/main/pr-{900 + i}-" + "d" * 40))
+    for i in range(200 - 7):
+        scenario["calls"][f"api repos/data-kinetic/dk/actions/runs/{9000 + i}/artifacts"] = {"total_count": 0, "artifacts": []}
+        scenario["calls"][f"api repos/data-kinetic/dk/issues/{900 + i}/timeline"] = []
+    big = tmp_path / "big.json"
+    big.write_text(json.dumps(scenario))
+    monkeypatch.setenv("CI_REVIEW_SCENARIO", str(big))
+    full = metrics(project)
+    assert len(full["runs"]) == 199 and full["notes"] and "limit of 200" in full["notes"][0]
+    Path(str(big) + ".calls").unlink(missing_ok=True)

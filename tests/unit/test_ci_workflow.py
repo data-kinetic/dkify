@@ -259,17 +259,43 @@ def test_the_report_lands_on_a_dated_branch_and_never_on_main(review):
 
 def test_the_pull_request_is_opened_with_the_app_token_or_not_at_all(review):
     steps = review_steps(review)
-    mint = next(s for s in steps if s.get("id") == "app")
+    mint = steps[0]
+    assert mint["id"] == "app" and "if" not in mint, "minted first, always: the checkout and the opener read its output"
     assert mint["continue-on-error"] is True and mint["with"]["permission-contents"] == "write" and mint["with"]["permission-pull-requests"] == "write"
     assert "DKIFY_UPDATER_APP_ID" in mint["with"]["app-id"] and "DKIFY_UPDATER_PRIVATE_KEY" in mint["with"]["private-key"]
-    assert set(mint["with"]) == {"app-id", "private-key", "owner", "repositories", "permission-contents", "permission-pull-requests"}, "no wider grant"
-    opener = steps[-1]
+    assert set(mint["with"]) == {"app-id", "private-key", "permission-contents", "permission-pull-requests"}, \
+        "no owner/repositories: on a schedule event the payload has no repository, and a token for every installed repo is too wide"
+    opener = next(s for s in steps if str(s.get("name", "")).startswith("Open the pull request"))
     run = str(opener["run"])
     assert opener["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}"
     assert 'if [ -z "${GH_TOKEN}" ]' in run and "exit 1" in run, "no App token: refuse, never a PR the queue cannot prove"
     assert 'gh pr create --base main --head "${BRANCH}"' in run and 'gh pr merge "${number}" --merge --auto' in run
     assert "--admin" not in run and "--squash" not in run and "--rebase" not in run, "the queue's own method, no bypass"
-    assert opener["if"] == mint["if"] == "steps.branch.outputs.pushed == 'true'"
+    assert opener["if"] == "steps.branch.outputs.pushed == 'true'"
+
+
+def test_the_dated_branch_is_pushed_with_the_app_token_when_there_is_one(review):
+    """T014 (judge on T004): a push by the job token starts no `ci` run, so a same-day rerun would leave the open PR
+    unproven; the checkout carries the App token when minted, the job's otherwise."""
+    checkout = review_steps(review)[1]
+    assert str(checkout["uses"]).startswith("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
+    assert checkout["with"]["token"] == "${{ steps.app.outputs.token || github.token }}"
+    assert checkout["with"]["persist-credentials"] is True
+
+
+def test_the_branch_date_comes_from_the_report_and_unfiled_issues_fail_the_run_last(review):
+    """T014 (judge on T004): one date (the review's), and `issues.not_filed` is read, after the report has landed."""
+    steps = review_steps(review)
+    step = next(s for s in steps if s.get("id") == "review")
+    run = str(step["run"])
+    assert 'print("date=" + result["date"])' in run and "date -u" not in run
+    assert 'not_filed' in run and 'print("report=" + result["written"]["report"])' in run
+    last = steps[-1]
+    assert str(last["name"]).startswith("Fail the run when a recommendation could not be filed")
+    assert last["if"] == "always() && steps.review.outputs.not_filed != '' && steps.review.outputs.not_filed != '0'"
+    assert "exit 1" in str(last["run"]) and "::error::" in str(last["run"])
+    text = REVIEW_WORKFLOW.read_text()
+    assert "FR-015" in text and "research R3" in text, "the contents: write deviation is named"
 
 
 def test_the_review_workflow_installs_dkify_from_this_tree_with_the_pinned_uv(review):
@@ -278,6 +304,4 @@ def test_the_review_workflow_installs_dkify_from_this_tree_with_the_pinned_uv(re
     assert uv["with"]["version"] == "0.12.23" and uv["with"]["python-version"] == "3.12"
     install = next(s for s in steps if "uv tool install ./packages/py/dkify" in str(s.get("run", "")))
     assert "dkify --version" in install["run"]
-    checkout = steps[0]
-    assert str(checkout["uses"]).startswith("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
-    assert checkout["with"]["persist-credentials"] is True, "the dated branch is pushed with the job's token"
+    assert str(steps[1]["uses"]).startswith("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")

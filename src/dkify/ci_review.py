@@ -131,23 +131,37 @@ def gh_bytes(*args: str) -> bytes | None:
 # ----------------------------------------------------------------------------- sources (research R1)
 
 
-def queue_runs(repo: str, start: datetime, end: datetime) -> list[dict]:
-    """The `merge_group` runs of `ci.yml` created inside [start, end), oldest id first, with the PR and base their
-    head branch names."""
-    listed = gh_json("run", "list", "--workflow", "ci.yml", "--event", "merge_group", "--json", RUN_FIELDS,
-                     "--limit", "200", repo=repo)
+LIMIT = 200
+
+
+def listed_runs(repo: str, start: datetime, end: datetime, *selectors: str, notes: list[str] | None = None) -> list[dict]:
+    """`gh run list <selectors> --created >=<start date>` narrowed to the runs created inside [start, end), oldest id
+    first. A listing that comes back at the limit is named in `notes`: older in-window runs may be missing."""
+    listed = gh_json("run", "list", *selectors, "--created", f">={start.date().isoformat()}", "--json", RUN_FIELDS,
+                     "--limit", str(LIMIT), repo=repo)
+    items = listed if isinstance(listed, list) else []
+    if len(items) >= LIMIT and notes is not None:
+        notes.append(f"`gh run list {' '.join(selectors)}` returned the limit of {LIMIT} runs: older runs inside the window may be missing")
     runs = []
-    for item in listed if isinstance(listed, list) else []:
+    for item in items:
         if not isinstance(item, dict) or item.get("databaseId") is None:
             continue
         created = when(item.get("createdAt"))
         if created is None or not (start <= created < end):
             continue
-        m = QUEUE_BRANCH.search(str(item.get("headBranch") or ""))
-        runs.append({"id": int(item["databaseId"]), "pr": int(m.group(1)) if m else None, "base": m.group(2) if m else None,
-                     "head": str(item.get("headSha") or ""), "created": created, "updated": when(item.get("updatedAt")),
+        runs.append({"id": int(item["databaseId"]), "head": str(item.get("headSha") or ""), "event": str(item.get("event") or ""),
+                     "branch": str(item.get("headBranch") or ""), "created": created, "updated": when(item.get("updatedAt")),
                      "status": str(item.get("status") or ""), "conclusion": str(item.get("conclusion") or "")})
     return sorted(runs, key=lambda r: r["id"])
+
+
+def queue_runs(repo: str, start: datetime, end: datetime, notes: list[str] | None = None) -> list[dict]:
+    """The `merge_group` runs of `ci.yml` in the window, with the PR and base their head branch names."""
+    runs = []
+    for run in listed_runs(repo, start, end, "--workflow", "ci.yml", "--event", "merge_group", notes=notes):
+        m = QUEUE_BRANCH.search(run["branch"])
+        runs.append(dict(run, pr=int(m.group(1)) if m else None, base=m.group(2) if m else None))
+    return runs
 
 
 def receipt(repo: str, run: dict) -> dict | None:
@@ -218,9 +232,10 @@ def groups_of(runs: list[dict]) -> list[dict]:
 
 def rebuilds_of(runs: list[dict], groups: list[dict]) -> tuple[list[dict], list[dict]]:
     """Red entries (a run that concluded `failure`, one per PR) and, per red entry, the other PRs of its group that were
-    built again afterwards, with the group size of that rebuild."""
+    built again afterwards, with the group size of that rebuild. A rebuild run is credited once, to the first red entry
+    by id (two reds in one group do not count the same rebuild twice)."""
     group_of = {rid: group for group in groups for rid in group["runs"]}
-    red, rebuilds, seen = [], [], set()
+    red, rebuilds, seen, credited = [], [], set(), set()
     for run in runs:
         if run["conclusion"] != "failure" or run["pr"] in seen:
             continue
@@ -231,8 +246,10 @@ def rebuilds_of(runs: list[dict], groups: list[dict]) -> tuple[list[dict], list[
         for other in group["prs"]:
             if other == run["pr"]:
                 continue
-            later = next((r for r in runs if r["pr"] == other and r["id"] > run["id"] and r["id"] not in group["runs"]), None)
+            later = next((r for r in runs if r["pr"] == other and r["id"] > run["id"] and r["id"] not in group["runs"]
+                          and r["id"] not in credited), None)
             if later is not None:
+                credited.add(later["id"])
                 rebuilt.append(other)
                 rebuild_runs.append(later["id"])
                 size = max(size, len(group_of[later["id"]]["runs"]))
@@ -246,7 +263,8 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
     end = now or parse_now(None)
     start = end - length
     repo = repository(project)
-    runs = queue_runs(repo, start, end)
+    notes: list[str] = []
+    runs = queue_runs(repo, start, end, notes)
     if not runs:
         raise CiReviewError(f"no merge_group run of ci.yml in the last {since} (to {iso(end)}): nothing to measure", code=3)
     hours = length.total_seconds() / 3600
@@ -285,7 +303,8 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
         metric("group_size_mean", round(len(runs) / len(groups), 2), "PRs", since, ids, group_method),
         metric("group_size_max", max(len(group["runs"]) for group in groups), "PRs", since, ids, group_method),
         metric("rebuilds_per_red_entry", round(len(rebuild_runs) / len(red), 2) if red else "unmeasured", "rebuilds", since,
-               rebuild_inputs, "runs built again for the other PRs of a group after one of its runs concluded `failure`, per red entry"),
+               rebuild_inputs, "runs built again for the other PRs of a group after one of its runs concluded `failure`, per red entry; "
+               "a rebuild run is credited once, to the first red entry by id"),
         metric("landings_per_hour", round(len(landing_runs) / hours, 3), "PRs/h", since, landing_runs,
                "PRs with a `merged` timeline event in the window, over the window's hours"),
         metric("proof_p50", percentile(list(proofs.values()), 0.5) if proofs else "unmeasured", "s", since, list(proofs),
@@ -295,7 +314,7 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
     ]
     return {"schema": "dk.ci-queue.v1", "repository": repo, "window": window, "runs": ids, "groups": groups,
             "red_entries": red, "rebuilds": rebuilds, "no_receipt": no_receipt,
-            "unreadable_timelines": [pr for pr, entry in entries.items() if not entry["readable"]],
+            "unreadable_timelines": [pr for pr, entry in entries.items() if not entry["readable"]], "notes": notes,
             "metrics": {row["name"]: row for row in rows}}
 
 
@@ -355,33 +374,17 @@ def job_log(repo: str, job_id: object) -> str:
     return gh_text("api", f"repos/{repo}/actions/jobs/{job_id}/logs", "--allow-escape-sequences") or ""
 
 
-def listed_runs(repo: str, start: datetime, end: datetime, *selectors: str) -> list[dict]:
-    """`gh run list <selectors>` narrowed to the runs created inside [start, end), oldest id first."""
-    listed = gh_json("run", "list", *selectors, "--json", RUN_FIELDS, "--limit", "200", repo=repo)
-    runs = []
-    for item in listed if isinstance(listed, list) else []:
-        if not isinstance(item, dict) or item.get("databaseId") is None:
-            continue
-        created = when(item.get("createdAt"))
-        if created is None or not (start <= created < end):
-            continue
-        runs.append({"id": int(item["databaseId"]), "head": str(item.get("headSha") or ""), "event": str(item.get("event") or ""),
-                     "branch": str(item.get("headBranch") or ""), "created": created, "updated": when(item.get("updatedAt")),
-                     "status": str(item.get("status") or ""), "conclusion": str(item.get("conclusion") or "")})
-    return sorted(runs, key=lambda r: r["id"])
-
-
 def jobs_of(repo: str, run_id: int) -> list[dict]:
     listing = gh_json("api", f"repos/{repo}/actions/runs/{run_id}/jobs")
     jobs = listing.get("jobs") if isinstance(listing, dict) else None
     return [j for j in jobs or [] if isinstance(j, dict) and j.get("id") is not None]
 
 
-def replay_runs(repo: str, start: datetime, end: datetime) -> list[dict]:
+def replay_runs(repo: str, start: datetime, end: datetime, notes: list[str] | None = None) -> list[dict]:
     """The `pull_request` and `push` runs of `ci.yml` with their replay job's seconds and the Turbo cache line of its
     log: `cached`/`total` tasks, so a run is cold (0 cached) or warm, and per-package hits when the log carries them."""
-    runs = listed_runs(repo, start, end, "--workflow", "ci.yml", "--event", "pull_request")
-    runs += listed_runs(repo, start, end, "--workflow", "ci.yml", "--event", "push")
+    runs = listed_runs(repo, start, end, "--workflow", "ci.yml", "--event", "pull_request", notes=notes)
+    runs += listed_runs(repo, start, end, "--workflow", "ci.yml", "--event", "push", notes=notes)
     out = []
     for run in sorted(runs, key=lambda r: r["id"]):
         job = next((j for j in jobs_of(repo, run["id"]) if str(j.get("name") or "").startswith(REPLAY_JOB)), None)
@@ -399,10 +402,10 @@ def replay_runs(repo: str, start: datetime, end: datetime) -> list[dict]:
     return out
 
 
-def publish_runs(repo: str, start: datetime, end: datetime) -> list[dict]:
+def publish_runs(repo: str, start: datetime, end: datetime, notes: list[str] | None = None) -> list[dict]:
     """`publish.yml` runs; a failed run's `verify` job log names the refusal reason (a refused run uploads nothing)."""
     out = []
-    for run in listed_runs(repo, start, end, "--workflow", "publish.yml"):
+    for run in listed_runs(repo, start, end, "--workflow", "publish.yml", notes=notes):
         row = dict(run, refusal=None)
         if run["conclusion"] == "failure":
             failed = next((j for j in jobs_of(repo, run["id"]) if j.get("conclusion") == "failure"), None)
@@ -436,7 +439,7 @@ def previous_values(path: Path | None) -> dict[str, object]:
         return {}
     text = path.read_text(encoding="utf-8")
     body = text.split("## Metrics", 1)[1] if "## Metrics" in text else ""
-    body = body.split("\n## ", 1)[0]
+    body = re.split(r"\n##+ ", body, maxsplit=1)[0]  # the next heading of any depth: the per-package table is not a metric
     values: dict[str, object] = {}
     for name, shown in TABLE_ROW.findall(body):
         if name in ("Metric",):
@@ -459,14 +462,17 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
     conf = settings(project)
     hours = length.total_seconds() / 3600
     window = {"since": since, "start": iso(start), "end": iso(end), "hours": int(hours) if hours.is_integer() else round(hours, 2)}
-    replays = replay_runs(repo, start, end)
-    publishes = publish_runs(repo, start, end)
+    notes: list[str] = []
+    replays = replay_runs(repo, start, end, notes)
+    publishes = publish_runs(repo, start, end, notes)
     try:
         queued = queue(project, since=since, now=end)
     except CiReviewError as exc:
         if exc.code != 3:
             raise
         queued = None
+    if queued is not None:
+        notes += queued.get("notes", [])
     if not replays and not publishes and queued is None:
         raise CiReviewError(f"nothing to review: no ci.yml or publish.yml run in the last {since} (to {iso(end)})", code=3)
 
@@ -526,7 +532,7 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
             "previous": str(previous.relative_to(project)) if previous else None, "metrics": metrics,
             "refusals_by_reason": {reason: sorted(ids) for reason, ids in sorted(by_reason.items())},
             "cache_by_package": by_package, "replay_unclassified": [r["id"] for r in timed if r["cached"] is None],
-            "deltas": deltas, "ladder": [], "queue": queued, "settings": conf}
+            "deltas": deltas, "ladder": [], "queue": queued, "settings": conf, "notes": notes}
     data["recommendations"] = recommend(data)
     return data
 
@@ -607,8 +613,10 @@ def render_report(data: dict) -> str:
            f"**Previous**: {('`' + data['previous'] + '`') if data['previous'] else 'none'} · **Repository**: {data['repository']}",
            "", "Written by `dkify ci review --write`. Every number is computed from the runs named in its Inputs column and "
            "the Method beside it; `unmeasured` means the inputs were absent, `no updater` that the producer does not exist "
-           "yet. Edit the inputs, not this file.", "",
-           "## Metrics", "", metrics_table(data), ""]
+           "yet. Edit the inputs, not this file.", ""]
+    if data.get("notes"):
+        out += [f"Notes: {' · '.join(data['notes'])}", ""]
+    out += ["## Metrics", "", metrics_table(data), ""]
     out.append("### Publish refusals by reason")
     out.append("")
     if data["refusals_by_reason"]:
@@ -798,12 +806,10 @@ def run(args: argparse.Namespace) -> int:
         if args.action == "review":
             now = parse_now(args.now)
             data = review(project, since=since, now=now)
+            issues = file_issues(data) if args.issues else None  # before the write: the report names the issue numbers
             written = write_report(project, data) if args.write else None
             if written:
                 emit.event("ci.review.write", f"wrote {written['report']}" + (f" and {written['plan']}" if written["plan"] else ""), **written)
-            issues = file_issues(data) if args.issues else None
-            if written and issues and (issues["created"] or issues["updated"]):
-                written = write_report(project, data)  # the issue numbers are part of the report
             result = dict(data, written=written, issues=issues)
             result.pop("queue", None)
             emit.result(result, render_review(data, written, issues))

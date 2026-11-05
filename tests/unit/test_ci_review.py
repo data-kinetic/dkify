@@ -26,7 +26,7 @@ scenario = json.load(open(path))["calls"]
 state_path = path + ".state"
 state = json.load(open(state_path)) if os.path.exists(state_path) else {}
 argv = sys.argv[1:]
-drop_next = {"--json", "--limit", "-R", "--repo", "-H", "--jq", "-q", "--method", "-X", "-f", "-F"}
+drop_next = {"--json", "--limit", "-R", "--repo", "-H", "--jq", "-q", "--method", "-X", "-f", "-F", "--created"}
 keep, skip = [], False
 for a in argv:
     if skip:
@@ -341,3 +341,59 @@ def test_an_empty_window_exits_three(project: Project, capsys) -> None:
 
     assert cli.main(["--json", "ci", "review", "--since", "1h", "--now", "2026-11-05T00:00:00Z"]) == 3
     assert "nothing to review" in capsys.readouterr().out
+
+
+# ----------------------------------------------------------------------------- T014: the judges' follow-ups
+
+
+def test_a_same_day_rerun_with_write_and_issues_keeps_the_issue_numbers_in_the_report(project: Project, capsys) -> None:
+    """T014 (judge on T003): the issues are filed before the one write, so a rerun whose issues are all `existing` still
+    names them; the report never says `not filed` for an issue that exists."""
+    from dkify import cli
+
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    numbers = {rec["id"]: 80 + i for i, rec in enumerate(data["recommendations"])}
+    project.extend({
+        "label create*": "",
+        "issue list --state all --search dk-ci-eval in:body": {"__seq__": [[], issue_rows(data, numbers)]},
+        "issue create*": {"__seq__": [f"https://github.com/data-kinetic/dk/issues/{n}" for n in numbers.values()]},
+    })
+    assert cli.main(["--json", "ci", "review", "--since", "7d", "--now", "2026-11-05T00:00:00Z", "--write", "--issues"]) == 0
+    report = project.root / "common" / "ci-reviews" / "2026-11-05.md"
+    first = report.read_text()
+    assert "issue #80)" in first and "not filed" not in first
+    capsys.readouterr()
+    assert cli.main(["--json", "ci", "review", "--since", "7d", "--now", "2026-11-05T00:00:00Z", "--write", "--issues"]) == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    result = next(line for line in lines if line.get("event") == "result")
+    assert len(result["issues"]["existing"]) == 5 and result["written"]["report_changed"] is False
+    assert report.read_text() == first, "the rerun renders the same report, numbers included"
+    assert not any(c.startswith("issue edit") for c in project.calls())
+
+
+def test_previous_values_read_only_the_metrics_table_not_the_per_package_one(project: Project) -> None:
+    """T014 (judge on T003): a package named like a metric under `### Cache hit rate by package` is not a previous value."""
+    reports = project.root / "common" / "ci-reviews"
+    reports.mkdir(parents=True)
+    (reports / "2026-11-04.md").write_text(
+        "# CI review 2026-11-04\n\n## Metrics\n\n| Metric | Value | Unit | Window | Inputs | Method |\n|---|---|---|---|---|---|\n"
+        "| proof_p50 | 700 | s | 24h | 1 | m |\n\n### Cache hit rate by package\n\n| Package | Hit rate |\n|---|---|\n| proof_p50 | 0.9 |\n| queue_wait_p50 | 0.1 |\n\n## Deltas\n")
+    values = ci_review.previous_values(reports / "2026-11-04.md")
+    assert values == {"proof_p50": 700}
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    by = {d["metric"]: d for d in data["deltas"]}
+    assert by["proof_p50"]["delta"] == 200 and by["queue_wait_p50"]["previous"] == "n/a"
+
+
+def test_a_listing_at_the_limit_is_a_note_in_the_report(project: Project, tmp_path: Path) -> None:
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    assert data["notes"] == [] and "Notes:" not in ci_review.render_report(data)
+    scenario = json.loads(project.scenario.read_text())
+    runs = scenario["calls"]["run list --workflow publish.yml"]
+    base = runs[0]
+    for i in range(200 - len(runs)):
+        runs.append(dict(base, databaseId=7000 + i, conclusion="skipped"))
+    project.scenario.write_text(json.dumps(scenario))
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    assert len(data["notes"]) == 1 and "publish.yml" in data["notes"][0] and "limit of 200" in data["notes"][0]
+    assert "Notes: `gh run list --workflow publish.yml` returned the limit" in ci_review.render_report(data)
