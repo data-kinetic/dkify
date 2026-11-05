@@ -199,3 +199,85 @@ def test_no_proof_job_runs_for_a_pull_request_or_a_push(jobs):
         condition = str(jobs[name]["if"])
         assert "github.event_name != 'pull_request'" in condition, f"{name} must not run per pull request"
         assert "github.event_name != 'push'" in condition, f"{name} must not run per push"
+
+
+# ----------------------------------------------------------------------------- ci-review.yml (feature 022, FR-015; research R3)
+
+REVIEW_WORKFLOW = WORKFLOW.with_name("ci-review.yml")
+PINNED = re.compile(r"^\s*-?\s*uses:\s*[^\s@#]+@[0-9a-f]{40}\s+#\s*v\S+", re.M)
+
+
+@pytest.fixture(scope="module")
+def review() -> dict:
+    return yaml.safe_load(REVIEW_WORKFLOW.read_text())
+
+
+def review_steps(review: dict) -> list[dict]:
+    assert list(review["jobs"]) == ["review"], "one job: the review"
+    return review["jobs"]["review"]["steps"]
+
+
+def test_the_review_runs_daily_and_on_demand_and_on_nothing_else(review):
+    on = review[True] if True in review else review["on"]  # PyYAML reads the bare key `on` as a boolean
+    assert on["schedule"] == [{"cron": "47 5 * * *"}]
+    assert "workflow_dispatch" in on
+    assert not ({"pull_request", "push", "merge_group"} & set(on)), "a report is never produced per push or per PR"
+    assert review["concurrency"] == {"group": "ci-review", "cancel-in-progress": False}
+    assert review["jobs"]["review"]["timeout-minutes"] <= 20
+
+
+def test_the_review_token_reads_runs_writes_a_branch_and_files_issues_and_nothing_more(review):
+    assert review["permissions"] == {"actions": "read", "contents": "write", "issues": "write"}
+    assert "permissions" not in review["jobs"]["review"], "no job-level widening"
+
+
+def test_every_action_in_the_review_workflow_is_pinned_by_sha_with_its_version_beside_it():
+    text = REVIEW_WORKFLOW.read_text()
+    uses = re.findall(r"^\s*-?\s*uses:\s*(\S+)", text, re.M)
+    assert uses and all(re.fullmatch(r"[^@]+@[0-9a-f]{40}", u) for u in uses), uses
+    assert len(PINNED.findall(text)) == len(uses), "each pin carries its version as a comment"
+    assert "actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349" in text, "the same pin ci.yml uses"
+
+
+def test_the_review_step_runs_the_verb_with_write_and_issues_and_treats_an_empty_window_as_no_report(review):
+    step = next(s for s in review_steps(review) if s.get("id") == "review")
+    run = str(step["run"])
+    assert "dkify --json ci review --since 24h --write --issues" in run
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}"}, "runs, logs, artifacts and issues go through the job's token"
+    assert '-eq 3' in run and "exit 0" in run, "exit 3 (nothing in the window) is a quiet day, not a failure"
+    assert "exit \"${status}\"" in run, "any other non-zero exit fails the run"
+
+
+def test_the_report_lands_on_a_dated_branch_and_never_on_main(review):
+    step = next(s for s in review_steps(review) if s.get("id") == "branch")
+    run = str(step["run"])
+    assert 'branch="ci-review/${DATE}"' in run and 'git push --force origin "HEAD:refs/heads/${branch}"' in run
+    assert "refs/heads/main" not in run and not re.search(r"git push[^\n]*\bmain\b", run), "nothing is pushed to main"
+    assert "git add common/ci-reviews common/plan/hub-target-plan.md" in run, "only the report and the plan block"
+    assert step["if"] == "steps.review.outputs.report != ''"
+
+
+def test_the_pull_request_is_opened_with_the_app_token_or_not_at_all(review):
+    steps = review_steps(review)
+    mint = next(s for s in steps if s.get("id") == "app")
+    assert mint["continue-on-error"] is True and mint["with"]["permission-contents"] == "write" and mint["with"]["permission-pull-requests"] == "write"
+    assert "DKIFY_UPDATER_APP_ID" in mint["with"]["app-id"] and "DKIFY_UPDATER_PRIVATE_KEY" in mint["with"]["private-key"]
+    assert set(mint["with"]) == {"app-id", "private-key", "owner", "repositories", "permission-contents", "permission-pull-requests"}, "no wider grant"
+    opener = steps[-1]
+    run = str(opener["run"])
+    assert opener["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}"
+    assert 'if [ -z "${GH_TOKEN}" ]' in run and "exit 1" in run, "no App token: refuse, never a PR the queue cannot prove"
+    assert 'gh pr create --base main --head "${BRANCH}"' in run and 'gh pr merge "${number}" --merge --auto' in run
+    assert "--admin" not in run and "--squash" not in run and "--rebase" not in run, "the queue's own method, no bypass"
+    assert opener["if"] == mint["if"] == "steps.branch.outputs.pushed == 'true'"
+
+
+def test_the_review_workflow_installs_dkify_from_this_tree_with_the_pinned_uv(review):
+    steps = review_steps(review)
+    uv = next(s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@"))
+    assert uv["with"]["version"] == "0.12.23" and uv["with"]["python-version"] == "3.12"
+    install = next(s for s in steps if "uv tool install ./packages/py/dkify" in str(s.get("run", "")))
+    assert "dkify --version" in install["run"]
+    checkout = steps[0]
+    assert str(checkout["uses"]).startswith("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
+    assert checkout["with"]["persist-credentials"] is True, "the dated branch is pushed with the job's token"
