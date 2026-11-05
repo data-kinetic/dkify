@@ -1,4 +1,4 @@
-"""`dkify ci queue --since <w>`: the merge queue's numbers from the runs the hub already produces (feature 022, FR-001).
+"""`dkify ci queue` and `dkify ci review`: CI and CD numbers from the runs the hub already produces (feature 022).
 
 Every metric is computed from four things `gh` returns and nothing else: the `merge_group` runs of `ci.yml`, the
 `proof-receipt-<head>` artifact each queue run uploads, the PRs' issue timelines (`added_to_merge_queue` → `merged`),
@@ -6,7 +6,12 @@ and the run's head branch (`gh-readonly-queue/main/pr-<n>-<base_sha>`), which na
 built on. Each row says which run ids it used and how it was computed; an absent input is `unmeasured`, never a number
 (D-20261104-ci-metrics-from-existing-producers). Nothing here writes, and nothing applies a change anywhere.
 
-The `review` verb (the daily report) builds on these sources in T003.
+`ci review --since <w> [--write] [--issues] [--now <iso>]` (FR-003, FR-007 to FR-009, FR-013) adds the replay runs (job
+timings and the Turbo cache line of their logs) and the `publish.yml` runs (a refused run's `verify` job log names the
+reason), renders the day's metrics table, the deltas against the previous report, the ladder section and at most five
+rule-based recommendations, and with `--write` puts them in `<reports>/YYYY-MM-DD.md` and the capacity block of the plan
+between `dk:generated` markers; `--issues` files each recommendation as one `ci-eval` issue keyed by a body marker. The
+table is computed, never model output, so two runs on the same inputs render the same bytes (FR-008).
 """
 
 from __future__ import annotations
@@ -303,9 +308,478 @@ def render_queue(result: dict) -> str:
         lines.append(f"  {name.ljust(width)}  {str(row['value']).rjust(10)} {row['unit']:<8} runs {inputs}")
     if result["no_receipt"]:
         lines.append(f"  no receipt: {', '.join(str(i) for i in result['no_receipt'])} (counted for wait and group size, not for proof timing)")
+    if result["red_entries"]:
+        red = ", ".join(f"#{entry['pr']} (run {entry['run']})" for entry in result["red_entries"])
+        lines.append(f"  red entries: {red}")
     for item in result["rebuilds"]:
-        lines.append(f"  rebuild after PR #{item['red_entry']} went red: PR(s) {', '.join(f'#{p}' for p in item['rebuilt']) or 'none'} "
-                     f"rebuilt in run(s) {', '.join(str(r) for r in item['runs']) or '—'} (group of {item['group_size']})")
+        if item["rebuilt"]:
+            lines.append(f"  rebuild after PR #{item['red_entry']} went red: PR(s) {', '.join(f'#{p}' for p in item['rebuilt'])} "
+                         f"rebuilt in run(s) {', '.join(str(r) for r in item['runs'])} (group of {item['group_size']})")
+    return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------- the command
+
+
+# ----------------------------------------------------------------------------- review sources (research R1)
+
+CACHE_LINE = re.compile(r"Cached:\s+(\d+) cached,\s+(\d+) total")
+PACKAGE_CACHE = re.compile(r"^(?:\S+\s+)?([@\w./-]+):([\w:-]+): cache (hit|miss)", re.M)
+REFUSAL_LINE = re.compile(r"(?:the landed subject is refused: |queue proof still pending[^:]*: )([a-z_]+)")
+REPLAY_JOB = "replay"
+REVIEW_METRICS = ("replay_p50_cold", "replay_p95_cold", "replay_p50_warm", "replay_p95_warm", "cache_hit_rate",
+                  "queue_wait_p50", "queue_wait_p95", "group_size_mean", "group_size_max", "rebuilds_per_red_entry",
+                  "flake_rate", "landings_per_day", "deployments_per_day", "landing_to_stage_p95", "proof_p50", "proof_p95",
+                  "publish_refusals")
+TABLE_ROW = re.compile(r"^\| (\w+) \| ([^|]*?) \|", re.M)
+LABEL = ("ci-eval", "1D76DB", "A recommendation of the daily CI review (dkify ci review); graduated by a person's label")
+MARKER = "<!-- dk-ci-eval:{id} -->"
+MARKER_RE = re.compile(r"<!-- dk-ci-eval:([\w-]+) -->")
+ISSUE_FIELDS = "number,title,body,labels,state"
+DEFAULTS = {"reports": "common/ci-reviews", "plan": "common/plan/hub-target-plan.md", "replay_p50_cold_s": 600,
+            "queue_wait_p50_s": 600, "group_size_mean_min": 2, "proof_p95_s": 1200, "cache_hit_rate_min_pct": 50,
+            "refusals_max": 0, "landings_min": 3}
+
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def gh_text(*args: str) -> str | None:
+    """A gh call's body as text with terminal escapes removed (a job log carries colours)."""
+    body = gh_bytes(*args)
+    return ANSI.sub("", body.decode("utf-8", errors="replace")) if body is not None else None
+
+
+def job_log(repo: str, job_id: object) -> str:
+    """The job's log; `gh api` refuses to print escape sequences unless told they are wanted."""
+    return gh_text("api", f"repos/{repo}/actions/jobs/{job_id}/logs", "--allow-escape-sequences") or ""
+
+
+def listed_runs(repo: str, start: datetime, end: datetime, *selectors: str) -> list[dict]:
+    """`gh run list <selectors>` narrowed to the runs created inside [start, end), oldest id first."""
+    listed = gh_json("run", "list", *selectors, "--json", RUN_FIELDS, "--limit", "200", repo=repo)
+    runs = []
+    for item in listed if isinstance(listed, list) else []:
+        if not isinstance(item, dict) or item.get("databaseId") is None:
+            continue
+        created = when(item.get("createdAt"))
+        if created is None or not (start <= created < end):
+            continue
+        runs.append({"id": int(item["databaseId"]), "head": str(item.get("headSha") or ""), "event": str(item.get("event") or ""),
+                     "branch": str(item.get("headBranch") or ""), "created": created, "updated": when(item.get("updatedAt")),
+                     "status": str(item.get("status") or ""), "conclusion": str(item.get("conclusion") or "")})
+    return sorted(runs, key=lambda r: r["id"])
+
+
+def jobs_of(repo: str, run_id: int) -> list[dict]:
+    listing = gh_json("api", f"repos/{repo}/actions/runs/{run_id}/jobs")
+    jobs = listing.get("jobs") if isinstance(listing, dict) else None
+    return [j for j in jobs or [] if isinstance(j, dict) and j.get("id") is not None]
+
+
+def replay_runs(repo: str, start: datetime, end: datetime) -> list[dict]:
+    """The `pull_request` and `push` runs of `ci.yml` with their replay job's seconds and the Turbo cache line of its
+    log: `cached`/`total` tasks, so a run is cold (0 cached) or warm, and per-package hits when the log carries them."""
+    runs = listed_runs(repo, start, end, "--workflow", "ci.yml", "--event", "pull_request")
+    runs += listed_runs(repo, start, end, "--workflow", "ci.yml", "--event", "push")
+    out = []
+    for run in sorted(runs, key=lambda r: r["id"]):
+        job = next((j for j in jobs_of(repo, run["id"]) if str(j.get("name") or "").startswith(REPLAY_JOB)), None)
+        row = dict(run, seconds=None, cached=None, total=None, packages={})
+        if job is not None:
+            row["seconds"] = seconds(when(job.get("started_at")), when(job.get("completed_at")))
+            log = job_log(repo, job["id"])
+            if (m := CACHE_LINE.search(log)) is not None:
+                row["cached"], row["total"] = int(m.group(1)), int(m.group(2))
+            for package, _task, outcome in PACKAGE_CACHE.findall(log):
+                hits = row["packages"].setdefault(package, {"hit": 0, "total": 0})
+                hits["total"] += 1
+                hits["hit"] += outcome == "hit"
+        out.append(row)
+    return out
+
+
+def publish_runs(repo: str, start: datetime, end: datetime) -> list[dict]:
+    """`publish.yml` runs; a failed run's `verify` job log names the refusal reason (a refused run uploads nothing)."""
+    out = []
+    for run in listed_runs(repo, start, end, "--workflow", "publish.yml"):
+        row = dict(run, refusal=None)
+        if run["conclusion"] == "failure":
+            failed = next((j for j in jobs_of(repo, run["id"]) if j.get("conclusion") == "failure"), None)
+            log = job_log(repo, failed["id"]) if failed else ""
+            m = REFUSAL_LINE.search(log)
+            row["refusal"] = m.group(1) if m else "unstated"
+        out.append(row)
+    return out
+
+
+# ----------------------------------------------------------------------------- the review (FR-003, FR-007, FR-008)
+
+
+def settings(project: Path) -> dict:
+    from dkify import config
+
+    cfg, _ = config.load(project)
+    found = config.get(cfg, "ci-review", {}) or {}
+    return {key: found.get(key, value) if isinstance(found, dict) else value for key, value in DEFAULTS.items()}
+
+
+def previous_report(reports: Path, today: str) -> Path | None:
+    """The latest dated report before `today` in the reports folder, or None (first run, or a gap)."""
+    dated = sorted(p for p in reports.glob("????-??-??.md") if p.is_file() and p.stem < today)
+    return dated[-1] if dated else None
+
+
+def previous_values(path: Path | None) -> dict[str, object]:
+    """{metric: value} from a report's Metrics table; numbers as numbers, anything else as the text it shows."""
+    if path is None:
+        return {}
+    text = path.read_text(encoding="utf-8")
+    body = text.split("## Metrics", 1)[1] if "## Metrics" in text else ""
+    body = body.split("\n## ", 1)[0]
+    values: dict[str, object] = {}
+    for name, shown in TABLE_ROW.findall(body):
+        if name in ("Metric",):
+            continue
+        shown = shown.strip()
+        try:
+            values[name] = float(shown) if "." in shown else int(shown)
+        except ValueError:
+            values[name] = shown
+    return values
+
+
+def review(project: Path, *, since: str = "24h", now: datetime | None = None) -> dict:
+    """`dk.ci-review.v1`: the day's metrics with their inputs, the deltas, the ladder section and the recommendations.
+    Reads only; `write_report` and `file_issues` act on it."""
+    length = parse_since(since)
+    end = now or parse_now(None)
+    start = end - length
+    repo = repository(project)
+    conf = settings(project)
+    hours = length.total_seconds() / 3600
+    window = {"since": since, "start": iso(start), "end": iso(end), "hours": int(hours) if hours.is_integer() else round(hours, 2)}
+    replays = replay_runs(repo, start, end)
+    publishes = publish_runs(repo, start, end)
+    try:
+        queued = queue(project, since=since, now=end)
+    except CiReviewError as exc:
+        if exc.code != 3:
+            raise
+        queued = None
+    if not replays and not publishes and queued is None:
+        raise CiReviewError(f"nothing to review: no ci.yml or publish.yml run in the last {since} (to {iso(end)})", code=3)
+
+    def pick(name: str) -> dict:
+        if queued is None:
+            return metric(name, "unmeasured", "s", since, [], "no merge_group run in the window")
+        return dict(queued["metrics"][name])
+
+    timed = [r for r in replays if r["seconds"] is not None and r["status"] == "completed"]
+    cold = [r for r in timed if r["cached"] == 0]
+    warm = [r for r in timed if r["cached"] is not None and r["cached"] > 0]
+    cache_runs = [r for r in replays if r["total"]]
+    cached, total = sum(r["cached"] for r in cache_runs), sum(r["total"] for r in cache_runs)
+    packages: dict[str, dict] = {}
+    for r in replays:
+        for package, counts in r["packages"].items():
+            agg = packages.setdefault(package, {"hit": 0, "total": 0})
+            agg["hit"] += counts["hit"]
+            agg["total"] += counts["total"]
+    by_package = {p: round(c["hit"] / c["total"], 3) for p, c in sorted(packages.items()) if c["total"]}
+    refused = [r for r in publishes if r["refusal"]]
+    by_reason: dict[str, list[int]] = {}
+    for r in refused:
+        by_reason.setdefault(r["refusal"], []).append(r["id"])
+    landings = queued["metrics"]["landings_per_hour"]["inputs"] if queued else []
+    replay_method = "the replay job's started_at → completed_at on pull_request and push runs; cold = the log's `Cached: 0 cached`; nearest rank"
+    rows = [
+        metric("replay_p50_cold", percentile([r["seconds"] for r in cold], 0.5) if cold else "unmeasured", "s", since, [r["id"] for r in cold], replay_method),
+        metric("replay_p95_cold", percentile([r["seconds"] for r in cold], 0.95) if cold else "unmeasured", "s", since, [r["id"] for r in cold], replay_method),
+        metric("replay_p50_warm", percentile([r["seconds"] for r in warm], 0.5) if warm else "unmeasured", "s", since, [r["id"] for r in warm], replay_method),
+        metric("replay_p95_warm", percentile([r["seconds"] for r in warm], 0.95) if warm else "unmeasured", "s", since, [r["id"] for r in warm], replay_method),
+        metric("cache_hit_rate", round(cached / total, 3) if total else "unmeasured", "ratio", since, [r["id"] for r in cache_runs],
+               "cached / total Turbo tasks from the replay log's `Cached:` line, summed over the runs"),
+        pick("queue_wait_p50"), pick("queue_wait_p95"), pick("group_size_mean"), pick("group_size_max"), pick("rebuilds_per_red_entry"),
+        metric("flake_rate", "unmeasured", "ratio", since, [], "flake detection (differing outcomes on one checkset) lands with T007"),
+        metric("landings_per_day", round(len(landings) / (hours / 24), 2) if queued else "unmeasured", "PRs", since, landings,
+               "PRs with a `merged` timeline event in the window, over the window's days"),
+        metric("deployments_per_day", "no updater", "pins", since, [], "007-alchemy's updater and the `dk` tenant row do not exist yet (T012)"),
+        metric("landing_to_stage_p95", "no updater", "s", since, [], "007-alchemy's updater and the `dk` tenant row do not exist yet (T012)"),
+        pick("proof_p50"), pick("proof_p95"),
+        metric("publish_refusals", len(refused), "runs", since, [r["id"] for r in publishes],
+               "publish.yml runs whose `verify` job failed; the reason is the job log's refusal line"),
+    ]
+    metrics = {row["name"]: row for row in rows}
+    reports = project / conf["reports"]
+    today = iso(end)[:10]
+    previous = previous_report(reports, today)
+    before = previous_values(previous)
+    deltas = []
+    for name, row in metrics.items():
+        was = before.get(name, "n/a") if before else "n/a"
+        now_value = row["value"]
+        delta = round(now_value - was, 3) if isinstance(was, (int, float)) and isinstance(now_value, (int, float)) else "n/a"
+        deltas.append({"metric": name, "previous": was, "now": now_value, "delta": delta})
+    sha = (paths.git(project, "rev-parse", "HEAD") or "").strip()
+    data = {"schema": "dk.ci-review.v1", "repository": repo, "date": today, "sha": sha, "window": window,
+            "previous": str(previous.relative_to(project)) if previous else None, "metrics": metrics,
+            "refusals_by_reason": {reason: sorted(ids) for reason, ids in sorted(by_reason.items())},
+            "cache_by_package": by_package, "replay_unclassified": [r["id"] for r in timed if r["cached"] is None],
+            "deltas": deltas, "ladder": [], "queue": queued, "settings": conf}
+    data["recommendations"] = recommend(data)
+    return data
+
+
+# ----------------------------------------------------------------------------- recommendations (FR-009; research R5 tiers)
+
+PRINCIPLES = {"verify": "Verify before done", "closed": "Fail closed", "small": "Small, reviewable changes",
+              "clean": "Leave the tree clean", "say": "Say what you could not do"}
+
+
+def recommend(data: dict) -> list[dict]:
+    """At most five rule-based recommendations from the thresholds in `[ci-review]` (the top-level `ci` key is a boolean, so the table cannot nest under it); none when the window holds fewer
+    landings than `landings_min`. Each names the principle it keeps and the one it could strain, its predicate, horizon,
+    tier and phase; prose, if a model ever writes any, never touches the numbers (FR-008, FR-009)."""
+    conf, m = data["settings"], data["metrics"]
+    landings = len(m["landings_per_day"]["inputs"])
+    if landings < int(conf["landings_min"]):
+        return []
+
+    def value(name: str) -> object:
+        return m[name]["value"]
+
+    out: list[dict] = []
+
+    def add(rid: str, title: str, keeps: str, strains: str, predicate: str, horizon: int, why: str) -> None:
+        out.append({"id": rid, "title": title, "keeps": PRINCIPLES[keeps], "strains": PRINCIPLES[strains], "predicate": predicate,
+                    "horizon_days": horizon, "tier": "shadow", "phase": "pre-launch", "why": why, "issue": None})
+
+    gs = value("group_size_mean")
+    if isinstance(gs, (int, float)) and gs < float(conf["group_size_mean_min"]):
+        add("queue-batching", "Raise the merge queue's group size so one proof lands many PRs (research R6 settings)",
+            "closed", "small", f"group_size_mean >= {conf['group_size_mean_min']} and rebuilds_per_red_entry <= 1", 7,
+            f"group_size_mean is {gs} over {landings} landings: every PR pays its own proof")
+    cold = value("replay_p50_cold")
+    if isinstance(cold, (int, float)) and cold > float(conf["replay_p50_cold_s"]):
+        add("replay-reuse", "Reuse the replay's cached task results (intent 017 W1: remote cache, deterministic inputs)",
+            "verify", "closed", "replay_p50_warm < replay_p50_cold and divergence == 0", 7,
+            f"replay_p50_cold is {cold} s, above {conf['replay_p50_cold_s']} s")
+    rate = value("cache_hit_rate")
+    floor = int(conf["cache_hit_rate_min_pct"]) / 100
+    if isinstance(rate, (int, float)) and rate < floor:
+        add("cache-inputs", "Declare each task's inputs in turbo.json so the cache can hit", "verify", "closed",
+            f"cache_hit_rate >= {floor}", 7, f"cache_hit_rate is {rate}, below {floor}")
+    wait = value("queue_wait_p50")
+    if isinstance(wait, (int, float)) and wait > float(conf["queue_wait_p50_s"]):
+        add("queue-wait", "Shorten the queue's proof (split the clean-clone lane; selection in shadow first)", "closed", "small",
+            f"queue_wait_p50 <= {conf['queue_wait_p50_s']}", 14, f"queue_wait_p50 is {wait} s, above {conf['queue_wait_p50_s']} s")
+    tail = value("proof_p95")
+    if isinstance(tail, (int, float)) and tail > float(conf["proof_p95_s"]):
+        add("proof-tail", "Find the proof lane behind the p95 and give it its own budget", "closed", "small",
+            f"proof_p95 <= {conf['proof_p95_s']}", 14, f"proof_p95 is {tail} s, above {conf['proof_p95_s']} s")
+    refusals = value("publish_refusals")
+    if isinstance(refusals, int) and refusals > int(conf["refusals_max"]):
+        reasons = ", ".join(f"{k} ({len(v)})" for k, v in data["refusals_by_reason"].items()) or "unstated"
+        add("publish-refusals", f"Investigate the publish refusals: {reasons}", "closed", "clean", "publish_refusals == 0", 7,
+            f"{refusals} refused publish run(s) in the window")
+    return out[:5]
+
+
+# ----------------------------------------------------------------------------- rendering (the table is bytes-stable)
+
+
+def shown(value: object) -> str:
+    return str(value)
+
+
+def metrics_table(data: dict) -> str:
+    lines = ["| Metric | Value | Unit | Window | Inputs | Method |", "|---|---|---|---|---|---|"]
+    for row in data["metrics"].values():
+        inputs = ", ".join(str(i) for i in row["inputs"]) or "—"
+        lines.append(f"| {row['name']} | {shown(row['value'])} | {row['unit']} | {row['window']} | {inputs} | {row['method']} |")
+    return "\n".join(lines)
+
+
+def render_report(data: dict) -> str:
+    out = [f"# CI review {data['date']}", "",
+           f"**Window**: {data['window']['since']} to {data['window']['end']} · **Sha**: `{data['sha']}` · "
+           f"**Previous**: {('`' + data['previous'] + '`') if data['previous'] else 'none'} · **Repository**: {data['repository']}",
+           "", "Written by `dkify ci review --write`. Every number is computed from the runs named in its Inputs column and "
+           "the Method beside it; `unmeasured` means the inputs were absent, `no updater` that the producer does not exist "
+           "yet. Edit the inputs, not this file.", "",
+           "## Metrics", "", metrics_table(data), ""]
+    out.append("### Publish refusals by reason")
+    out.append("")
+    if data["refusals_by_reason"]:
+        out += [f"- {reason}: {len(ids)} (run{'s' if len(ids) > 1 else ''} {', '.join(str(i) for i in ids)})" for reason, ids in data["refusals_by_reason"].items()]
+    else:
+        out.append("none")
+    out += ["", "### Cache hit rate by package", ""]
+    if data["cache_by_package"]:
+        out += ["| Package | Hit rate |", "|---|---|"] + [f"| {p} | {r} |" for p, r in data["cache_by_package"].items()]
+    else:
+        out.append("unmeasured — the replay log carries only Turbo's total until intent 017's per-task cache markers land")
+    if data["replay_unclassified"]:
+        out += ["", f"Replay runs without a cache line (counted in neither cold nor warm): {', '.join(str(i) for i in data['replay_unclassified'])}"]
+    out += ["", "## Deltas", ""]
+    if data["previous"]:
+        out += ["| Metric | Previous | Now | Delta |", "|---|---|---|---|"]
+        out += [f"| {d['metric']} | {shown(d['previous'])} | {shown(d['now'])} | {shown(d['delta'])} |" for d in data["deltas"]]
+    else:
+        out.append("n/a (first report, or a gap: no earlier dated report in the folder)")
+    out += ["", "## Ladder", ""]
+    if data["ladder"]:
+        out += [f"- {entry}" for entry in data["ladder"]]
+    else:
+        out.append("No entries (the ladder lands with T009; a gap is neither validated nor refuted).")
+    out += ["", "## Recommendations", ""]
+    if data["recommendations"]:
+        for n, rec in enumerate(data["recommendations"], 1):
+            issue = f"#{rec['issue']}" if rec.get("issue") else "not filed"
+            out.append(f"{n}. **{rec['title']}** (`{rec['id']}`, tier {rec['tier']}, horizon {rec['horizon_days']} days, phase "
+                       f"{rec['phase']}, issue {issue}) — keeps: {rec['keeps']}; could strain: {rec['strains']}; predicate: "
+                       f"`{rec['predicate']}`; why: {rec['why']}")
+    else:
+        floor = data["settings"]["landings_min"]
+        out.append(f"None: fewer than {floor} landings in the window, or no threshold crossed.")
+    return "\n".join(out) + "\n"
+
+
+CAPACITY_ROWS = ("queue_wait_p50", "queue_wait_p95", "group_size_mean", "group_size_max", "rebuilds_per_red_entry",
+                 "landings_per_day", "proof_p50", "proof_p95", "replay_p50_cold", "replay_p50_warm", "cache_hit_rate",
+                 "publish_refusals")
+
+
+def capacity_block(data: dict, report_rel: str) -> str:
+    lines = [f"### Measured by `dkify ci review` — {data['date']}, window {data['window']['since']}", "",
+             "| Metric | Value | Unit | Inputs |", "|---|---|---|---|"]
+    for name in CAPACITY_ROWS:
+        row = data["metrics"][name]
+        lines.append(f"| {name} | {shown(row['value'])} | {row['unit']} | {', '.join(str(i) for i in row['inputs']) or '—'} |")
+    lines += ["", f"From `{report_rel}`; rewritten by every `dkify ci review --write`, never by hand (FR-003)."]
+    return "\n".join(lines)
+
+
+def write_report(project: Path, data: dict) -> dict:
+    """`<reports>/YYYY-MM-DD.md` and the plan's capacity block between the dk:generated markers (write-temp-then-replace).
+    Returns what was written; the plan is skipped (and said so) when it has no markers or `[ci-review] plan` is empty."""
+    import os
+
+    from dkify import context
+
+    conf = data["settings"]
+    reports = project / conf["reports"]
+    reports.mkdir(parents=True, exist_ok=True)
+    target = reports / f"{data['date']}.md"
+    text = render_report(data)
+    changed = not target.is_file() or target.read_text(encoding="utf-8") != text
+    if changed:
+        tmp = target.with_suffix(".md.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, target)
+    written = {"report": str(target.relative_to(project)), "report_changed": changed, "plan": None, "plan_changed": False, "plan_skipped": None}
+    plan_rel = str(conf["plan"] or "")
+    plan = project / plan_rel if plan_rel else None
+    if plan is None:
+        written["plan_skipped"] = "[ci-review] plan is empty"
+    elif not plan.is_file():
+        written["plan_skipped"] = f"{plan_rel} does not exist"
+    else:
+        existing = plan.read_text(encoding="utf-8")
+        if context.MD_START not in existing or context.MD_END not in existing:
+            written["plan_skipped"] = f"{plan_rel} has no dk:generated markers; add them where the capacity table belongs"
+        else:
+            updated = context.replace_block(existing, capacity_block(data, written["report"]), context.MD_START, context.MD_END)
+            if updated != existing:
+                tmp = plan.with_suffix(plan.suffix + ".tmp")
+                tmp.write_text(updated, encoding="utf-8")
+                os.replace(tmp, plan)
+            written["plan"], written["plan_changed"] = plan_rel, updated != existing
+    return written
+
+
+# ----------------------------------------------------------------------------- issues (FR-009; the 021 marker pattern)
+
+
+def issue_body(rec: dict, data: dict) -> str:
+    return "\n".join([
+        MARKER.format(id=rec["id"]),
+        f"**Recommendation of the CI review** ({data['date']}, window {data['window']['since']}, `{data['repository']}` at `{data['sha'][:12]}`).",
+        "",
+        f"- Keeps: {rec['keeps']}",
+        f"- Could strain: {rec['strains']}",
+        f"- Validation predicate: `{rec['predicate']}`",
+        f"- Horizon: {rec['horizon_days']} days · Tier: {rec['tier']} · Phase: {rec['phase']}",
+        f"- Why today: {rec['why']}",
+        "",
+        "Graduation needs a person's `ladder:graduate` label; a refuted day reverts the tier automatically "
+        "(D-20261104-ladder-predicates-and-labels). Nothing in this issue is applied by the review; a person makes the change.",
+    ]) + "\n"
+
+
+def file_issues(data: dict, *, dry_run: bool = False) -> dict:
+    """One `ci-eval` issue per recommendation, idempotent by the body marker: create when none carries it, edit when the
+    body moved, leave alone when equal. Failures are listed under `not_filed`; the report is written regardless."""
+    outcome = {"created": [], "updated": [], "existing": [], "not_filed": [], "dry_run": dry_run}
+    if not data["recommendations"]:
+        return outcome
+    try:
+        listed = gh_json("issue", "list", "--state", "all", "--search", "dk-ci-eval in:body", "--json", ISSUE_FIELDS, "--limit", "200")
+    except CiReviewError as exc:
+        outcome["not_filed"].append({"id": "*", "why": str(exc)})
+        return outcome
+    by_marker: dict[str, dict] = {}
+    for issue in listed if isinstance(listed, list) else []:
+        for m in MARKER_RE.finditer(str(issue.get("body") or "")):
+            by_marker.setdefault(m.group(1), issue)
+    if not dry_run:
+        try:
+            gh_json("label", "create", LABEL[0], "--color", LABEL[1], "--description", LABEL[2], "--force")
+        except CiReviewError as exc:
+            outcome["not_filed"].append({"id": "label", "why": str(exc)})
+    for rec in data["recommendations"]:
+        body = issue_body(rec, data)
+        have = by_marker.get(rec["id"])
+        try:
+            if have is None:
+                if dry_run:
+                    outcome["created"].append({"id": rec["id"], "number": None})
+                    continue
+                url = str(gh_json("issue", "create", "--title", rec["title"], "--label", LABEL[0], "--label", rec["phase"], "--body", body) or "")
+                number = int(m.group(1)) if (m := re.search(r"/issues/(\d+)", url)) else None
+                rec["issue"] = number
+                outcome["created"].append({"id": rec["id"], "number": number})
+                emit.event("ci.review.issue", f"created #{number}: {rec['title']}", id=rec["id"], number=number, status="created")
+                continue
+            number = int(have["number"])
+            rec["issue"] = number
+            if str(have.get("body") or "") == body:
+                outcome["existing"].append({"id": rec["id"], "number": number})
+                continue
+            if not dry_run:
+                gh_json("issue", "edit", str(number), "--body", body)
+            outcome["updated"].append({"id": rec["id"], "number": number})
+            emit.event("ci.review.issue", f"updated #{number}: {rec['title']}", id=rec["id"], number=number, status="updated")
+        except CiReviewError as exc:
+            outcome["not_filed"].append({"id": rec["id"], "why": str(exc)})
+    return outcome
+
+
+def render_review(data: dict, written: dict | None, issues: dict | None) -> str:
+    lines = [f"CI review {data['date']} — {data['repository']}, window {data['window']['since']} to {data['window']['end']}"]
+    width = max(len(name) for name in data["metrics"])
+    for name, row in data["metrics"].items():
+        lines.append(f"  {name.ljust(width)}  {shown(row['value']).rjust(10)} {row['unit']}")
+    lines.append(f"Recommendations: {len(data['recommendations'])}" + "".join(f"\n  - {r['id']}: {r['title']}" for r in data["recommendations"]))
+    if written:
+        lines.append(f"Written: {written['report']}" + (f" and {written['plan']}" if written["plan"] else "") +
+                     (f" (plan skipped: {written['plan_skipped']})" if written["plan_skipped"] else ""))
+    else:
+        lines.append("Not written (no --write)")
+    if issues:
+        lines.append(f"Issues: {len(issues['created'])} created, {len(issues['updated'])} updated, {len(issues['existing'])} existing, "
+                     f"{len(issues['not_filed'])} not filed")
     return "\n".join(lines)
 
 
@@ -316,9 +790,23 @@ def run(args: argparse.Namespace) -> int:
     """`dkify ci <action>` for the actions that are not `checkset`."""
     project = paths.require_project()
     try:
+        since = args.since or ("24h" if args.action == "review" else "7d")
         if args.action == "queue":
-            result = queue(project, since=args.since, now=parse_now(args.now))
+            result = queue(project, since=since, now=parse_now(args.now))
             emit.result(result, render_queue(result))
+            return 0
+        if args.action == "review":
+            now = parse_now(args.now)
+            data = review(project, since=since, now=now)
+            written = write_report(project, data) if args.write else None
+            if written:
+                emit.event("ci.review.write", f"wrote {written['report']}" + (f" and {written['plan']}" if written["plan"] else ""), **written)
+            issues = file_issues(data) if args.issues else None
+            if written and issues and (issues["created"] or issues["updated"]):
+                written = write_report(project, data)  # the issue numbers are part of the report
+            result = dict(data, written=written, issues=issues)
+            result.pop("queue", None)
+            emit.result(result, render_review(data, written, issues))
             return 0
         raise CiReviewError(f"ci {args.action}: not a verb of this build", code=2)
     except CiReviewError as exc:

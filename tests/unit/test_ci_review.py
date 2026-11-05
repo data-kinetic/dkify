@@ -1,0 +1,343 @@
+"""`dkify ci review --since <w> [--write] [--issues] [--now]`: the daily report from the recorded two days of CI (FR-003,
+FR-007, FR-008, FR-009, FR-013, SC-003; research R1, R2). The recording is `fixtures/ci-review/scenario.json` (T001); the
+stub `gh` here also answers prefix keys (`issue create*`) and sequences, so the issue path can be replayed twice.
+
+Nothing reaches the network; the report is rendered from computed numbers, so the metrics table is byte-stable."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from dkify import ci_review
+from test_ci_queue import FIXTURES, NOW, SCENARIO, git
+
+STUB = """\
+import io, json, os, sys, zipfile
+path = os.environ["CI_REVIEW_SCENARIO"]
+scenario = json.load(open(path))["calls"]
+state_path = path + ".state"
+state = json.load(open(state_path)) if os.path.exists(state_path) else {}
+argv = sys.argv[1:]
+drop_next = {"--json", "--limit", "-R", "--repo", "-H", "--jq", "-q", "--method", "-X", "-f", "-F"}
+keep, skip = [], False
+for a in argv:
+    if skip:
+        skip = False
+        continue
+    if a in drop_next:
+        skip = True
+        continue
+    if a in ("--paginate", "--slurp", "--allow-escape-sequences"):
+        continue
+    keep.append(a)
+key = " ".join(keep)
+with open(path + ".calls", "a") as fh:
+    fh.write(key + "\\n")
+match = key if key in scenario else None
+if match is None:
+    prefixes = sorted((k for k in scenario if k.endswith("*") and key.startswith(k[:-1])), key=len)
+    match = prefixes[-1] if prefixes else None
+if match is None:
+    sys.stderr.write("stub gh: no recording for %r\\n" % key)
+    sys.exit(1)
+resp = scenario[match]
+if isinstance(resp, dict) and "__seq__" in resp:
+    i = state.get(match, 0)
+    resp = resp["__seq__"][min(i, len(resp["__seq__"]) - 1)]
+    state[match] = i + 1
+    json.dump(state, open(state_path, "w"))
+if isinstance(resp, dict) and "__zip__" in resp:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, body in resp["__zip__"].items():
+            z.writestr(name, json.dumps(body))
+    sys.stdout.buffer.write(buf.getvalue())
+elif isinstance(resp, dict) and "__text__" in resp:
+    sys.stdout.write(resp["__text__"])
+else:
+    sys.stdout.write(json.dumps(resp))
+"""
+
+PLAN = ("# Plan\n\n## What CI costs today\n\nHand-written numbers from 2 Nov stay here.\n\n"
+        "<!-- dk:generated:start -->\n<!-- dk:generated:end -->\n\n## Design rule\n\nMore hand text.\n")
+
+
+class Project:
+    def __init__(self, root: Path, scenario: Path) -> None:
+        self.root, self.scenario = root, scenario
+
+    def extend(self, extra: dict) -> None:
+        data = json.loads(self.scenario.read_text())
+        data["calls"].update(extra)
+        self.scenario.write_text(json.dumps(data))
+        for suffix in (".state", ".calls"):
+            Path(str(self.scenario) + suffix).unlink(missing_ok=True)
+
+    def calls(self) -> list[str]:
+        log = Path(str(self.scenario) + ".calls")
+        return log.read_text().splitlines() if log.exists() else []
+
+    def reset_calls(self) -> None:
+        Path(str(self.scenario) + ".calls").unlink(missing_ok=True)
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
+    root = tmp_path / "proj"
+    (root / ".dk").mkdir(parents=True)
+    (root / ".dk" / "config.toml").write_text('agents = ["claude"]\n')
+    (root / "common" / "plan").mkdir(parents=True)
+    (root / "common" / "plan" / "hub-target-plan.md").write_text(PLAN)
+    git(root, "init", "-q", "-b", "main")
+    git(root, "-c", "user.email=t@example.com", "-c", "user.name=T", "add", "-A")
+    git(root, "-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "init")
+    git(root, "remote", "add", "origin", "https://github.com/data-kinetic/dk.git")
+    scenario = tmp_path / "scenario.json"
+    shutil.copy(FIXTURES / "scenario.json", scenario)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    stub = bindir / "gh"
+    stub.write_text(f"#!{sys.executable}\n" + textwrap.dedent(STUB))
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("CI_REVIEW_SCENARIO", str(scenario))
+    monkeypatch.setenv("DKIFY_HOME", str(tmp_path / "dkhome"))
+    monkeypatch.chdir(root)
+    from dkify import emit
+
+    emit.configure(json_mode=False, project=root)
+    return Project(root, scenario)
+
+
+def section(text: str, heading: str) -> str:
+    assert heading in text, heading
+    rest = text.split(heading, 1)[1]
+    cut = [rest.index(h) for h in ("\n## ", "\n### ") if h in rest]
+    return rest[: min(cut)] if cut else rest
+
+
+# ----------------------------------------------------------------------------- the report (FR-007)
+
+
+def test_the_report_has_its_sections_in_order_and_one_row_per_metric(project: Project) -> None:
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    text = ci_review.render_report(data)
+    order = ["# CI review 2026-11-05", "## Metrics", "### Publish refusals by reason", "### Cache hit rate by package",
+             "## Deltas", "## Ladder", "## Recommendations"]
+    positions = [text.index(h) for h in order]
+    assert positions == sorted(positions)
+    rows = [line.split(" | ")[0][2:] for line in section(text, "## Metrics").splitlines() if line.startswith("| ") and not line.startswith("| Metric")]
+    assert rows == list(ci_review.REVIEW_METRICS)
+    assert list(data["metrics"]) == list(ci_review.REVIEW_METRICS)
+    for row in data["metrics"].values():
+        assert set(row) == {"name", "value", "unit", "window", "inputs", "method"} and row["method"]
+    assert data["metrics"]["landings_per_day"]["value"] == round(4 / 7, 2) and data["metrics"]["queue_wait_p50"]["value"] == 1051
+    assert data["metrics"]["deployments_per_day"]["value"] == "no updater" and data["metrics"]["landing_to_stage_p95"]["value"] == "no updater"
+    assert data["metrics"]["flake_rate"]["value"] == "unmeasured" and "T007" in data["metrics"]["flake_rate"]["method"]
+    assert "No entries" in section(text, "## Ladder")
+
+
+def test_review_is_reproducible(project: Project) -> None:
+    """FR-008: the same inputs render the same table bytes; a second --write changes nothing."""
+    first = ci_review.review(project.root, since="7d", now=NOW)
+    second = ci_review.review(project.root, since="7d", now=NOW)
+    assert ci_review.metrics_table(first) == ci_review.metrics_table(second)
+    assert ci_review.render_report(first) == ci_review.render_report(second)
+    written = ci_review.write_report(project.root, first)
+    report = project.root / written["report"]
+    bytes_first = report.read_bytes()
+    again = ci_review.write_report(project.root, second)
+    assert again["report_changed"] is False and again["plan_changed"] is False and report.read_bytes() == bytes_first
+
+
+def test_review_reports_a_planted_refusal(project: Project) -> None:
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    refusals = data["metrics"]["publish_refusals"]
+    assert refusals["value"] == 1 and refusals["inputs"] == [6001, 6002, 6003] and refusals["unit"] == "runs"
+    assert data["refusals_by_reason"] == {"queue_proof_pending": [6002]}
+    text = ci_review.render_report(data)
+    assert "- queue_proof_pending: 1 (run 6002)" in section(text, "### Publish refusals by reason")
+    assert any(c == "api repos/data-kinetic/dk/actions/jobs/60021/logs" for c in project.calls()), "the reason is read from the failed job's log"
+
+
+def test_replay_timing_is_split_cold_and_warm_by_the_cache_line_and_the_hit_rate_is_summed(project: Project) -> None:
+    """Cold: 7001 840 s, 7003 900, 7005 780, 8001 780, 8002 840, 8003 720 → p50 780, p95 900. Warm: 7002 660, 7004 600."""
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    m = data["metrics"]
+    assert (m["replay_p50_cold"]["value"], m["replay_p95_cold"]["value"]) == (780, 900)
+    assert m["replay_p50_cold"]["inputs"] == [7001, 7003, 7005, 8001, 8002, 8003]
+    assert (m["replay_p50_warm"]["value"], m["replay_p95_warm"]["value"]) == (600, 660) and m["replay_p50_warm"]["inputs"] == [7002, 7004]
+    assert m["cache_hit_rate"]["value"] == round(21 / 168, 3) and m["cache_hit_rate"]["inputs"] == [7001, 7002, 7003, 7004, 7005, 8001, 8002, 8003]
+    assert data["cache_by_package"] == {} and data["replay_unclassified"] == []
+    text = ci_review.render_report(data)
+    assert "unmeasured — the replay log carries only Turbo's total" in section(text, "### Cache hit rate by package")
+
+
+def test_deltas_stand_against_the_previous_dated_report_or_say_na(project: Project) -> None:
+    first = ci_review.review(project.root, since="7d", now=NOW)
+    assert first["previous"] is None and all(d["delta"] == "n/a" and d["previous"] == "n/a" for d in first["deltas"])
+    assert "n/a (first report" in section(ci_review.render_report(first), "## Deltas")
+    reports = project.root / "common" / "ci-reviews"
+    reports.mkdir(parents=True)
+    shutil.copy(FIXTURES / "previous-report.md", reports / "2026-11-04.md")
+    (reports / "2026-11-05.md").write_text("# today's own file is never its own previous\n")
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    assert data["previous"] == "common/ci-reviews/2026-11-04.md"
+    by = {d["metric"]: d for d in data["deltas"]}
+    assert by["queue_wait_p50"] == {"metric": "queue_wait_p50", "previous": 1200, "now": 1051, "delta": -149}
+    assert by["replay_p50_warm"]["previous"] == "unmeasured" and by["replay_p50_warm"]["delta"] == "n/a"
+    assert by["deployments_per_day"]["delta"] == "n/a" and by["cache_hit_rate"]["delta"] == round(21 / 168 - 0.0, 3)
+    text = ci_review.render_report(data)
+    assert "| queue_wait_p50 | 1200 | 1051 | -149 |" in section(text, "## Deltas")
+
+
+# ----------------------------------------------------------------------------- recommendations (FR-009)
+
+
+def test_recommendations_are_rule_based_capped_at_five_and_complete(project: Project) -> None:
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    recs = data["recommendations"]
+    assert [r["id"] for r in recs] == ["queue-batching", "replay-reuse", "cache-inputs", "queue-wait", "publish-refusals"]
+    for rec in recs:
+        assert set(rec) == {"id", "title", "keeps", "strains", "predicate", "horizon_days", "tier", "phase", "why", "issue"}
+        assert rec["keeps"] != rec["strains"] and rec["tier"] == "shadow" and rec["phase"] == "pre-launch"
+        assert isinstance(rec["horizon_days"], int) and rec["predicate"] and rec["issue"] is None
+    assert "queue_proof_pending (1)" in recs[-1]["title"]
+    text = ci_review.render_report(data)
+    assert "1. **Raise the merge queue's group size" in section(text, "## Recommendations") and "issue not filed" in text
+
+
+def test_too_few_landings_make_no_recommendation_and_the_floor_is_configurable(project: Project) -> None:
+    day = ci_review.review(project.root, since="24h", now=NOW)
+    assert day["recommendations"] == [] and len(day["metrics"]["landings_per_day"]["inputs"]) == 1
+    assert "None: fewer than 3 landings" in ci_review.render_report(day)
+    (project.root / ".dk" / "config.toml").write_text('agents = ["claude"]\n\n[ci-review]\nlandings_min = 1\nreplay_p50_cold_s = 100000\n')
+    again = ci_review.review(project.root, since="24h", now=NOW)
+    assert again["settings"]["landings_min"] == 1 and again["recommendations"], "one landing is enough when the floor says so"
+    assert "replay-reuse" not in [r["id"] for r in again["recommendations"]], "a raised threshold silences its rule"
+
+
+# ----------------------------------------------------------------------------- --write (FR-003, FR-013)
+
+
+def test_write_puts_the_report_in_the_folder_and_the_capacity_block_between_the_plan_markers(project: Project) -> None:
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    written = ci_review.write_report(project.root, data)
+    assert written["report"] == "common/ci-reviews/2026-11-05.md" and written["report_changed"] is True
+    assert written["plan"] == "common/plan/hub-target-plan.md" and written["plan_changed"] is True and written["plan_skipped"] is None
+    plan = (project.root / "common" / "plan" / "hub-target-plan.md").read_text()
+    assert plan.startswith("# Plan\n\n## What CI costs today\n\nHand-written numbers from 2 Nov stay here.\n") and plan.endswith("## Design rule\n\nMore hand text.\n")
+    block = plan.split("<!-- dk:generated:start -->", 1)[1].split("<!-- dk:generated:end -->", 1)[0]
+    assert "### Measured by `dkify ci review` — 2026-11-05, window 7d" in block and "| queue_wait_p50 | 1051 | s |" in block
+    assert "`common/ci-reviews/2026-11-05.md`" in block and (project.root / "common" / "ci-reviews" / "2026-11-05.md").is_file()
+    assert "never by hand" in block
+    report = (project.root / written["report"]).read_text()
+    assert report == ci_review.render_report(data)
+
+
+def test_a_plan_without_markers_is_left_alone_and_said_so(project: Project) -> None:
+    plan = project.root / "common" / "plan" / "hub-target-plan.md"
+    plan.write_text("# Plan\n\nno markers here\n")
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    written = ci_review.write_report(project.root, data)
+    assert written["plan"] is None and "markers" in written["plan_skipped"] and plan.read_text() == "# Plan\n\nno markers here\n"
+    assert (project.root / written["report"]).is_file(), "the report is written regardless"
+
+
+# ----------------------------------------------------------------------------- --issues (FR-009; marker idempotence)
+
+
+def issue_rows(data: dict, numbers: dict[str, int], *, moved: str | None = None) -> list[dict]:
+    rows = []
+    for rec in data["recommendations"]:
+        body = ci_review.issue_body(rec, data)
+        if rec["id"] == moved:
+            body = body.replace("- Why today", "- Why yesterday")
+        rows.append({"number": numbers[rec["id"]], "title": rec["title"], "body": body, "state": "OPEN", "labels": [{"name": "ci-eval"}]})
+    return rows
+
+
+def test_issues_are_created_once_then_left_alone_and_edited_only_when_the_body_moved(project: Project) -> None:
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    numbers = {rec["id"]: 70 + i for i, rec in enumerate(data["recommendations"])}
+    project.extend({
+        "label create*": "",
+        "issue list --state all --search dk-ci-eval in:body": {"__seq__": [[], issue_rows(data, numbers), issue_rows(data, numbers, moved="cache-inputs")]},
+        "issue create*": {"__seq__": [f"https://github.com/data-kinetic/dk/issues/{n}" for n in numbers.values()]},
+        "issue edit*": "",
+    })
+    first = ci_review.file_issues(data)
+    assert [c["number"] for c in first["created"]] == list(numbers.values()) and first["updated"] == [] and first["not_filed"] == []
+    assert [rec["issue"] for rec in data["recommendations"]] == list(numbers.values())
+    made = project.calls()
+    assert sum(c.startswith("issue create ") for c in made) == 5 and not any(c.startswith("issue edit") for c in made)
+    create = next(c for c in made if c.startswith("issue create "))
+    assert "--label ci-eval --label pre-launch" in create and "<!-- dk-ci-eval:queue-batching -->" in create
+    assert any(c.startswith("label create ci-eval") for c in made)
+    text = ci_review.render_report(data)
+    assert "issue #70)" in text, "the report names the issue once it exists"
+
+    project.reset_calls()
+    second = ci_review.file_issues(ci_review.review(project.root, since="7d", now=NOW))
+    assert len(second["existing"]) == 5 and second["created"] == second["updated"] == []
+    assert not any(c.startswith(("issue create", "issue edit")) for c in project.calls())
+
+    project.reset_calls()
+    third = ci_review.file_issues(ci_review.review(project.root, since="7d", now=NOW))
+    assert [u["id"] for u in third["updated"]] == ["cache-inputs"] and len(third["existing"]) == 4
+    edits = [c for c in project.calls() if c.startswith("issue edit")]
+    assert len(edits) == 1 and edits[0].startswith(f"issue edit {numbers['cache-inputs']} --body")
+
+
+def test_an_issue_that_cannot_be_filed_is_listed_and_the_rest_still_are(project: Project) -> None:
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    project.extend({"label create*": "", "issue list --state all --search dk-ci-eval in:body": [],
+                    "issue create*": {"__seq__": ["https://github.com/data-kinetic/dk/issues/90", {"__exit__": 1}]}})
+    # the stub has no __exit__ support: an unknown dict answer is printed as JSON, which has no issue number → not a number
+    outcome = ci_review.file_issues(data)
+    assert outcome["created"][0] == {"id": "queue-batching", "number": 90}
+    assert all(c["number"] is None for c in outcome["created"][1:]), "a create without a URL leaves no number"
+    written = ci_review.write_report(project.root, data)
+    assert (project.root / written["report"]).is_file()
+
+
+# ----------------------------------------------------------------------------- the command
+
+
+def test_the_command_writes_only_with_write_and_refuses_before_any_write_without_gh(project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    from dkify import cli
+
+    assert cli.main(["--json", "ci", "review", "--since", "7d", "--now", "2026-11-05T00:00:00Z"]) == 0
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.strip()]
+    result = next(line for line in lines if line.get("event") == "result")
+    assert result["schema"] == "dk.ci-review.v1" and result["written"] is None and result["issues"] is None
+    assert len(result["recommendations"]) == 5 and "queue" not in result
+    assert not (project.root / "common" / "ci-reviews").exists()
+
+    assert cli.main(["ci", "review", "--now", "2026-11-05T00:00:00Z", "--write"]) == 0, "24h is the default window"
+    out = capsys.readouterr().out
+    assert "Written: common/ci-reviews/2026-11-05.md and common/plan/hub-target-plan.md" in out and "Recommendations: 0" in out
+    assert (project.root / "common" / "ci-reviews" / "2026-11-05.md").is_file()
+
+    (project.root / "common" / "ci-reviews" / "2026-11-05.md").unlink()
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    assert cli.main(["--json", "ci", "review", "--since", "7d", "--write", "--issues", "--now", "2026-11-05T00:00:00Z"]) == 2
+    assert "gh" in capsys.readouterr().out
+    assert not (project.root / "common" / "ci-reviews" / "2026-11-05.md").exists(), "refused before any write"
+
+
+def test_an_empty_window_exits_three(project: Project, capsys) -> None:
+    from dkify import cli
+
+    assert cli.main(["--json", "ci", "review", "--since", "1h", "--now", "2026-11-05T00:00:00Z"]) == 3
+    assert "nothing to review" in capsys.readouterr().out

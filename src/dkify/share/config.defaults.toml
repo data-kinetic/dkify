@@ -200,5 +200,20 @@ share = "ask"
 # Where `dkify feedback send --yes` files incidents.
 repo = "data-kinetic/dkify"
 
+[ci-review]
+# Where `dkify ci review --write` puts the dated report (YYYY-MM-DD.md); the previous report for the deltas is the latest dated file there.
+reports = "common/ci-reviews"
+# The plan whose capacity table the review rewrites between dk:generated markers (the markers are placed by hand once); "" writes none.
+plan = "common/plan/hub-target-plan.md"
+# Fewer landings than this in the window: no recommendation is made (too little signal).
+landings_min = 3
+# Thresholds the rule-based recommendations fire on (at most five per report, each with the principle it keeps and the one it could strain).
+replay_p50_cold_s = 600
+queue_wait_p50_s = 600
+proof_p95_s = 1200
+group_size_mean_min = 2
+cache_hit_rate_min_pct = 50
+refusals_max = 0
+
 # Principle tags, one [tags.<ID>] table each: title, severity (error|warn|info), active, scope = { include = [globs], exclude = [globs] }, fix, and enforce = a list of rules, each with exactly one of grep = "<regex>" (must = "absent"|"present"), command = "<shell>" (must_exit, timeout_s), file_exists = "<path>" (must = true|false) or manual = "<why>" (always SKIP), or one of three that read each in-scope file: max_lines = <n> (a file longer than n lines, blank ones too, is a violation), unique = "<regex>" (a match, or its first group, that repeats within one file) and paths_exist = "<regex>" (a repository path the match names that does not exist and is not git-ignored); these three SKIP, never PASS, when no file is in scope, and do not read fenced code or a line with `dk:allow <ID> <reason>`. Every rule takes an optional message and an optional scope = { include, exclude } that narrows the tag's own. `dkify tag add` writes one, or copies one dkify ships (`dkify tag list` names those still available, e.g. `dkify tag add MEMHY`: memory and context files tell the truth); `dkify tag list` shows what is refused; `dkify tag check --root DIR` runs the tags over DIR's files, for planted and control fixtures; `dkify tag check --self-test` runs every shipped tag (MEMHY, NOLOG, SECRT, NSHLL, TYPED, ZVAL, IDMPT, IMMUT) against its own control and violation fixtures and fails if a rule has stopped catching its violation.
 [tags]

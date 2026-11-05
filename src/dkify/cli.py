@@ -282,13 +282,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_feature)
 
     p = sub.add_parser("ci", help="checkset: the hash of the inputs of a gate run (the verdict's `checkset`); "
-                                  "queue: the merge queue's wait, group size, rebuilds and proof timing from its runs")
-    p.add_argument("action", choices=["checkset", "queue"],
-                   help="checkset (the digest), or queue (`--since 7d`: the merge queue's metrics with the run ids used)")
-    p.add_argument("--since", default="7d", metavar="WINDOW",
-                   help="queue: how far back to read, as hours or days — `24h`, `7d` (default 7d)")
+                                  "queue: the merge queue's wait, group size, rebuilds and proof timing from its runs; "
+                                  "review: the daily CI/CD report with deltas and at most five recommendations")
+    p.add_argument("action", choices=["checkset", "queue", "review"],
+                   help="checkset (the digest); queue (`--since 7d`: the merge queue's metrics with the run ids used); "
+                        "review (`--since 24h`: the metrics table, deltas, ladder and recommendations)")
+    p.add_argument("--since", metavar="WINDOW",
+                   help="how far back to read, as hours or days — `24h`, `7d` (default: 7d for queue, 24h for review)")
     p.add_argument("--now", metavar="ISO",
-                   help="queue: the end of the window (ISO-8601, UTC); the clock when absent — for replays and tests")
+                   help="the end of the window (ISO-8601, UTC); the clock when absent — for replays and tests")
+    p.add_argument("--write", action="store_true",
+                   help="review: write <reports>/YYYY-MM-DD.md and the plan's capacity block ([ci-review] reports, plan)")
+    p.add_argument("--issues", action="store_true",
+                   help="review: file each recommendation as one `ci-eval` issue, keyed by a body marker (create or update)")
     p.set_defaults(fn=cmd_ci)
 
     p = sub.add_parser("path", help="print the resolved path of a shared file (override > machine > central > packaged)")
