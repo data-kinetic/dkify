@@ -19,7 +19,7 @@ from dkify import emit, paths
 PERSON_SET = ("deferred", "superseded")
 NUMBER = re.compile(r"^(\d{3,})-")
 ACTIVE = re.compile(r"^\*\*Status\*\*:\s*Active\b", re.M)
-HELD_NOTE = re.compile(r"\((?:deferred|blocked)\s*[—\-–:]\s*(.*?)\)")
+HELD_NOTE = re.compile(r"\((?:deferred|blocked)\s*[—\-–:]\s*(.*?)\)(?=\s*\[|\s*$)")  # up to the note's own close
 BLOCKER_HEADING = re.compile(r"^##\s+(?P<id>T\d+-B\d+|B\d+)\s*[—\-–]\s*(?P<title>.+?)\s*(?:\((?P<date>\d{4}-\d{2}-\d{2})\))?\s*$", re.M)
 ROADMAP_ROW = re.compile(r"^\|\s*`(?P<id>\d{3})-(?P<slug>[a-z0-9-]+)`\s*\|(?P<rest>.*)\|\s*$", re.M)
 PARKED_ROW = re.compile(r"^\|(?P<cells>.+)\|\s*$", re.M)
@@ -67,7 +67,9 @@ class Evidence:
         stage = f"; stage {self.stage_state}" if self.stage_state else ""
         blockers = f"; {self.blockers} active blocker(s)" if self.blockers else ""
         held = f", {len(self.held)} held ({', '.join(self.held)})" if self.held else ""
-        return (f"{self.feature}: {self.landed}/{self.total} ticked{held}, {len(self.open)} open{stage}{blockers}; "
+        held_open = [f"{tid}: {self.held_reasons.get(tid, 'held')}" for tid in self.held if tid in self.open]
+        still = f"; held but open: {'; '.join(held_open)}" if held_open else ""
+        return (f"{self.feature}: {self.landed}/{self.total} ticked{held}, {len(self.open)} open{still}{stage}{blockers}; "
                 f"{where}, {merge}")
 
     def as_dict(self) -> dict:
@@ -148,7 +150,13 @@ class Report:
 
 
 def default_branch(project: Path) -> str | None:
-    """`origin/HEAD`'s target when the clone knows it, else the first of origin/main, origin/master, main, master."""
+    """The configured default branch (`tags.default_branch`: `origin/HEAD` from disk, else main/master; R1), else
+    `origin/HEAD` by git, else the first of origin/main, origin/master, main, master that exists."""
+    from dkify import tags
+
+    configured = tags.default_branch(project)
+    if configured and paths.git(project, "rev-parse", "--verify", "-q", f"{configured}^{{commit}}") is not None:
+        return configured
     head = paths.git(project, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
     if head:
         return head.strip().removeprefix("refs/remotes/")
@@ -170,10 +178,16 @@ def refs(project: Path) -> list[str]:
 
 
 def is_ancestor(project: Path, commit: str, branch: str) -> bool | None:
-    out = paths.git(project, "merge-base", "--is-ancestor", commit, branch, ok=(0, 1))
+    """One git call: the merge base equals the commit when the commit is on the branch; exit 1 (no common history)
+    is False; any other failure is None (unknown, and `complete` is never set from it)."""
+    out = paths.git(project, "merge-base", commit, branch, ok=(0, 1))
     if out is None:
         return None
-    return paths.git(project, "merge-base", "--is-ancestor", commit, branch) is not None
+    base = out.strip()
+    if not base:
+        return False
+    full = paths.git(project, "rev-parse", "--verify", "-q", f"{commit}^{{commit}}")
+    return bool(full) and base == full.strip()
 
 
 def _read(project: Path, ref: str | None, rel: str) -> str | None:
@@ -211,13 +225,16 @@ def evidence(project: Path, name: str, default: str | None) -> Evidence | None:
     rows = tasks.parse_text(text, Path(rel) / "tasks.md").rows if text else []
     landed = [r.id for r in rows if r.done]
     held = [r.id for r in rows if r.held]
-    open_rows = [r.id for r in rows if not r.done and not r.held]
+    reasons = {r.id: (m[1].strip() if (m := HELD_NOTE.search(r.raw)) else "") for r in rows if r.held}
+    # FR-001: only a ticked row or a ⏸ deferred row with a reason counts towards complete; a ⛔ blocked row, and a
+    # held row with no reason, are open work (T011, judge finding)
+    open_rows = [r.id for r in rows if not r.done and not (r.held == "deferred" and reasons.get(r.id))]
     stage_text = _read(project, ref, f"{rel}/stage-status.md")
     stage_state = stage.parse_text(stage_text).pipeline_state if stage_text else None
     blockers_text = _read(project, ref, f"{rel}/memory/blockers.md") or ""
     entries = active_blockers(blockers_text)
     blockers = len(entries)
-    reasons = {r.id: (m[1].strip() if (m := HELD_NOTE.search(r.raw)) else r.held or "held") for r in rows if r.held}
+    reasons = {rid: (why or f"{next(r.held for r in rows if r.id == rid)} without a reason") for rid, why in reasons.items()}
     last = merged = None
     landing = None
     pr = None
@@ -417,7 +434,8 @@ def parked(project: Path) -> list[dict]:
                or re.search(r"`(\d{3})`", returns) or re.search(r"\b(\d{3})'s\b", returns))
         if not hit:
             continue
-        out.append({"intent": hit[1], "item": cells[0], "status": status, "returns_when": returns, "earliest": earliest})
+        out.append({"intent": hit[1], "item": _plain(cells[0]), "status": _plain(status), "returns_when": _plain(returns),
+                    "earliest": _plain(earliest)})
     return sorted(out, key=lambda r: (r["intent"], r["item"]))
 
 
@@ -440,15 +458,21 @@ def board(project: Path, report: Report | None = None) -> dict:
             for tid in e.held:
                 reason = e.held_reasons.get(tid, "held")
                 tag, _, release = reason.partition(":")
-                blockers.append({"intent": s.id, "feature": e.feature, "id": tid, "kind": "held", "reason": reason,
-                                 "tag": tag.strip() if release else "", "release": release.strip() or reason})
+                blockers.append({"intent": s.id, "feature": e.feature, "id": tid, "kind": "held", "reason": _plain(reason),
+                                 "tag": tag.strip() if release else "", "release": _plain(release.strip() or reason)})
             for entry in e.blocker_entries:
                 blockers.append({"intent": s.id, "feature": e.feature, "id": entry["id"], "kind": "blocker",
-                                 "reason": entry["title"], "tag": "", "release": entry["needs"] or "a person"})
+                                 "reason": _plain(entry["title"]), "tag": "", "release": _plain(entry["needs"] or "a person")})
     sources = [p for p in (".dk/intents", "_attic/roadmap.md", "common/parked-items.md") if (project / p).exists()]
     return {"schema": BOARD_SCHEMA, "swept": {"date": report.date, "sha": report.sha}, "default_branch": report.default_branch,
             "intents": intents, "reserved": reserved(project, present), "blockers": blockers, "parked": parked(project),
             "drift": [s.id for s in report.states if s.lagging], "path": [], "next": None, "sources": sources}
+
+
+def _plain(text: object) -> str:
+    """Free text copied into the board (a held reason, a blocker's title or needs, a parked cell) loses its backticks:
+    the block may name only paths it read (FR-006, R2), and a quoted `path` in someone's note is not one."""
+    return str(text or "").replace("`", "")
 
 
 def _cell(text: object) -> str:
@@ -457,8 +481,7 @@ def _cell(text: object) -> str:
 
 def render_board(data: dict) -> str:
     """The markdown between the markers: deterministic for the same data."""
-    out = [f"Generated by `dkify intent status --write` from the sweep of {data['swept']['date']}"
-           + (f" at `{data['swept']['sha']}`" if data["swept"]["sha"] else "") + ". Read: "
+    out = ["Generated by `dkify intent status --write` from a sweep of the tree (its date and commit are in Resume). Read: "
            + ", ".join(f"`{p}`" for p in data.get("sources", [])) + ".", ""]
     out += ["## Intents", "", "| Id | Title | Status | Kind | Appetite | Feature | Tasks | Stage | Blockers | Last PR |",
             "|---|---|---|---|---|---|---|---|---|---|"]
@@ -502,7 +525,8 @@ def render_board(data: dict) -> str:
         out.append("")
         for b in data["blockers"]:
             glyph = "⏸" if b["kind"] == "held" else "⛔"
-            out.append(f"- {b['feature']} {b['id']} {glyph} — {b['reason']} — release: {b['release']}")
+            tail = "" if b["release"] in b["reason"] else f" — release: {b['release']}"
+            out.append(f"- {b['feature']} {b['id']} {glyph} — {b['reason']}{tail}")
     else:
         out.append("None.")
     out += ["", "## Resume", "",

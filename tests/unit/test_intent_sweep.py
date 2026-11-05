@@ -268,3 +268,28 @@ def test_the_command_exits_one_while_something_would_change_and_zero_after(tmp_p
     capsys.readouterr()
     assert cli.main(["--json", "intent", "sweep", "--dry-run"]) == 0
     assert intent.Document(intents(root)["003"]).meta["status"] == "complete"
+
+
+
+def test_a_blocked_row_or_a_reasonless_held_row_is_open_work(tmp_path: Path) -> None:
+    """FR-001 (T011, judge finding on T002): only a ticked row or a ⏸ deferred row with a reason counts; ⛔ is open."""
+    sweep = sweep_module()
+    root = build(tmp_path)
+    nineteen = root / ".dk" / "specs" / "019-open-work-closeout" / "tasks.md"
+    nineteen.write_text(nineteen.read_text().replace("- [x] T014 ", "- [ ] ⛔ T014 (blocked — waits on the GHCR credential) ", 1))
+    three = root / ".dk" / "specs" / "003-dkify-320-clean-break" / "tasks.md"
+    three.write_text(three.read_text().replace("- [x] T014 ", "- [ ] ⏸ T014 ", 1))   # held, no reason at all
+    states = by_id(sweep.sweep(root, dry_run=True))
+    assert states["019"].derived == "in-progress" and "1 open" in " ".join(states["019"].evidence)
+    assert states["003"].derived == "in-progress" and "without a reason" in " ".join(states["003"].evidence)
+    assert states["004"].derived == "complete", "the control: a feature with every row ticked still completes"
+
+
+def test_a_held_note_with_a_parenthesis_is_read_whole(tmp_path: Path) -> None:
+    sweep = sweep_module()
+    root = build(tmp_path)
+    six = root / ".dk" / "specs" / "006-replay-under-six" / "tasks.md"
+    six.write_text(six.read_text().replace("(deferred — dependent-task: needs 10 PRs after the landing)",
+                                           "(deferred — dependent-task: needs 10 PRs after the landing (PRs #19–#34 exist))", 1))
+    state = by_id(sweep.sweep(root, dry_run=True))["005"]
+    assert state.features[0].held_reasons["T011"] == "dependent-task: needs 10 PRs after the landing (PRs #19–#34 exist)"
