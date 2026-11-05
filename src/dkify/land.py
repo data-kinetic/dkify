@@ -397,8 +397,21 @@ def cmd_issues(args: argparse.Namespace) -> int:
 
 
 def cmd_pr(args: argparse.Namespace) -> int:
-    emit.event("error", "`land pr` is not built yet (feature 021-land-step, T004)", log=False)
-    return 2
+    from dkify import features, paths, report
+
+    project = paths.require_project()
+    try:
+        fdir = features.resolve(project, args.feature)
+        landing = pr(project, fdir, yes=args.yes, timeout_s=report.parse_duration(args.timeout))
+    except (features.FeatureError, LandError) as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    except Refused as exc:
+        emit.event("land.refused", str(exc), log=False, code=exc.code)
+        return exc.code
+    emit.result(landing, f"merged: PR #{landing['pr']} as {landing['merge_sha'][:7]}; replay run {landing['run']}; "
+                         f"merge-group run {landing['queue_run']}; {landing['ticked']} checklist item(s) ticked")
+    return 0
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -666,3 +679,330 @@ def issues(project: Path, fdir: Path, *, dry_run: bool = False) -> dict:
 def summary(report: dict) -> str:
     return (f"{len(report['existing'])} existing, {len(report['created'])} created, {len(report['updated'])} updated, "
             f"{len(report['skipped_owned'])} owned elsewhere" + (" (dry run: nothing written)" if report["dry_run"] else ""))
+
+
+# ----------------------------------------------------------------------------- pr
+
+LAND_JSON = "memory/land.json"
+LAND_SCHEMA = "dk.land.v1"
+MAX_ATTEMPTS = 3
+ACCEPTED, RED, CANCELLED, IN_PROGRESS, OTHER_SHA, NO_RUN = "accepted", "red", "cancelled", "in_progress", "other_sha", "no_run"
+PR_FIELDS = "number,state,isDraft,headRefOid,headRefName,baseRefName,mergeCommit,mergeStateStatus,autoMergeRequest,reviewDecision,url"
+RUN_FIELDS = "databaseId,headSha,headBranch,status,conclusion,event,name,url"
+
+
+class Refused(Exception):
+    """`land pr` stopped before it was done: the message says why; `code` is the exit code."""
+
+    def __init__(self, message: str, code: int = 1):
+        super().__init__(message)
+        self.code = code
+
+
+def _git(project: Path, *args: str, timeout: float = 120) -> tuple[int, str, str]:
+    from dkify import proc
+
+    code, out, err, timed_out = proc.run(["git", *args], cwd=project, timeout=timeout, watchdog=False)
+    if timed_out:
+        return 124, out.decode(errors="replace"), f"git {' '.join(args)} timed out after {timeout:.0f}s"
+    return code, out.decode(errors="replace"), err.decode(errors="replace")
+
+
+def load_state(fdir: Path) -> dict:
+    from dkify import paths
+
+    return paths.json_doc(fdir / LAND_JSON, LAND_SCHEMA) or {}
+
+
+def save_state(fdir: Path, **fields: object) -> dict:
+    import json
+    import os
+    import time
+
+    state = {**load_state(fdir), **fields, "schema": LAND_SCHEMA, "updated": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    path = fdir / LAND_JSON
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return state
+
+
+def proof(runs: list, head: str, pr_number: int | None = None) -> tuple[str, dict | None]:
+    """What the branch's `ci.yml` pull_request runs prove for `head`: ACCEPTED only for `completed`/`success` on
+    that sha; RED, CANCELLED, IN_PROGRESS for the newest run on it; OTHER_SHA when every run is on another commit;
+    NO_RUN when there is none. Never an exit code's word."""
+    mine = [r for r in runs if isinstance(r, dict) and str(r.get("event") or "pull_request") == "pull_request"]
+    on_head = [r for r in mine if str(r.get("headSha") or "") == head]
+    if not on_head:
+        return (OTHER_SHA if mine else NO_RUN), (mine[0] if mine else None)
+    run = on_head[0]
+    status, conclusion = str(run.get("status") or ""), str(run.get("conclusion") or "")
+    if status == "completed" and conclusion == "success":
+        return ACCEPTED, run
+    if status == "completed" and conclusion == "cancelled":
+        return CANCELLED, run
+    if status != "completed":
+        return IN_PROGRESS, run
+    return RED, run
+
+
+def scopes() -> set[str] | None:
+    """The token's OAuth scopes from `gh api -i user`'s `X-Oauth-Scopes` header; None when the token has none
+    to show (a fine-grained or app token)."""
+    text = _gh("api", "-i", "user")
+    for line in str(text or "").splitlines():
+        name, _, value = line.partition(":")
+        if name.strip().lower() == "x-oauth-scopes":
+            return {s.strip() for s in value.split(",") if s.strip()}
+    return None
+
+
+def workflows_changed(project: Path, base: str) -> list[str]:
+    code, out, _ = _git(project, "diff", "--name-only", f"origin/{base}...HEAD", "--", ".github/workflows/")
+    if code != 0:
+        code, out, _ = _git(project, "diff", "--name-only", "HEAD~1", "--", ".github/workflows/")
+    return [line for line in out.split() if line] if code == 0 else []
+
+
+def failing_gate(run_id: int) -> tuple[str | None, str | None]:
+    """(job, step) that failed in the run, from `gh run view --json jobs`."""
+    view = _gh("run", "view", str(run_id), "--json", "jobs")
+    for job in (view or {}).get("jobs", []) if isinstance(view, dict) else []:
+        if job.get("conclusion") in ("failure", "timed_out", "cancelled"):
+            step = next((s.get("name") for s in job.get("steps") or [] if s.get("conclusion") in ("failure", "timed_out")), None)
+            return str(job.get("name")), (str(step) if step else None)
+    return None, None
+
+
+def save_log(project: Path, feature: str, run_id: int) -> str | None:
+    """`gh run view --log-failed` saved under .dk/runs/land/ so the skill can read the gate's output."""
+    try:
+        text = _gh("run", "view", str(run_id), "--log-failed")
+    except LandError:
+        return None
+    path = project / ".dk" / "runs" / "land" / f"{feature}-{run_id}.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(text or ""), encoding="utf-8")
+    return path.relative_to(project).as_posix()
+
+
+def tick_replay_items(fdir: Path, run_id: int, head: str, conclusion: str = "success") -> int:
+    """Every unticked pre-merge item that cites "CI replay" is ticked with the run id and the head sha."""
+    import os
+
+    path = fdir / "checklists" / "pre-merge.md"
+    if not path.is_file():
+        return 0
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    count = 0
+    for i, line in enumerate(lines):
+        if line.startswith("- [ ]") and "ci replay" in line.lower():
+            body = line.rstrip("\r\n")
+            lines[i] = f"- [x]{body[5:]} — CI replay run {run_id} on {head[:7]} completed {conclusion}" + line[len(body):]
+            count += 1
+    if count:
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text("".join(lines), encoding="utf-8")
+        os.replace(tmp, path)
+    return count
+
+
+def record_landing(fdir: Path, pr_number: int, merge_sha: str, replay_run: int | None, queue_run: int | None,
+                   head: str) -> str:
+    """One line under `## Pointers` in memory/context.md (the section is added when missing); the line is returned."""
+    import os
+    import time
+
+    path = fdir / "memory" / "context.md"
+    line = (f"- Landing: PR #{pr_number} merged as `{merge_sha}` on {time.strftime('%Y-%m-%d')}; replay run "
+            f"{replay_run or 'unknown'} on `{head[:7]}`; merge-group run {queue_run or 'none found'}")
+    text = path.read_text(encoding="utf-8") if path.is_file() else f"# Feature memory: {fdir.name}\n"
+    if line in text:
+        return line
+    if "## Pointers" in text:
+        head_part, _, tail = text.partition("## Pointers")
+        tail = tail.rstrip("\n") + "\n" + line + "\n"
+        text = head_part + "## Pointers" + tail
+    else:
+        text = text.rstrip("\n") + "\n\n## Pointers\n\n" + line + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+    return line
+
+
+def _pr_view(number: int) -> dict:
+    view = _gh("pr", "view", str(number), "--json", PR_FIELDS)
+    if not isinstance(view, dict):
+        raise LandError(f"gh pr view {number}: unexpected output")
+    return view
+
+
+def _find_pr(branch: str) -> dict | None:
+    listed = _gh("pr", "list", "--head", branch, "--state", "all", "--json", "number,state,isDraft,url,headRefOid") or []
+    if not isinstance(listed, list):
+        return None
+    for wanted in ("OPEN", "MERGED"):
+        for item in listed:
+            if isinstance(item, dict) and item.get("state") == wanted:
+                return item
+    return None
+
+
+def _queue_run(pr_number: int) -> dict | None:
+    runs = _gh("run", "list", "--event", "merge_group", "--json", RUN_FIELDS, "--limit", "50") or []
+    for run in runs if isinstance(runs, list) else []:
+        if isinstance(run, dict) and f"/pr-{pr_number}-" in str(run.get("headBranch") or ""):
+            return run
+    return None
+
+
+def _spec_title(fdir: Path) -> str:
+    spec = fdir / "spec.md"
+    if spec.is_file():
+        for line in spec.read_text(encoding="utf-8").splitlines():
+            if line.startswith("# "):
+                return line[2:].split(":", 1)[-1].strip()
+    return fdir.name
+
+
+def _landed(project: Path, fdir: Path, view: dict, head: str, replay: dict | None) -> dict:
+    number = int(view["number"])
+    merge_sha = str((view.get("mergeCommit") or {}).get("oid") or "")
+    queue = _queue_run(number)
+    run_id = int(replay["databaseId"]) if replay and replay.get("databaseId") is not None else None
+    queue_id = int(queue["databaseId"]) if queue and queue.get("databaseId") is not None else None
+    ticked = tick_replay_items(fdir, run_id, head) if run_id else 0
+    line = record_landing(fdir, number, merge_sha, run_id, queue_id, head)
+    save_state(fdir, pr=number, head=head, state="merged", merged=merge_sha, run=run_id, queue_run=queue_id)
+    emit.event("land.merged", f"#{number} merged as {merge_sha[:7]}; replay run {run_id}; merge-group run {queue_id}; "
+               f"{ticked} checklist item(s) ticked", pr=number, merge_sha=merge_sha, run=run_id, queue_run=queue_id, ticked=ticked)
+    return {"state": "merged", "pr": number, "head": head, "merge_sha": merge_sha, "run": run_id, "queue_run": queue_id,
+            "ticked": ticked, "context_line": line}
+
+
+def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interval: float = 30.0) -> dict:
+    """Push once, open or ready the PR, enqueue, wait by reading state, then read the PR and its run back before
+    saying anything. Raises Refused (exit 1 or 2) when it stops; returns the landing when it merged."""
+    from dkify import paths, watch
+
+    feature = fdir.name
+    repo = preflight()
+    branch = paths.current_branch(project)
+    if not branch:
+        raise Refused("not on a branch (detached HEAD); check the feature branch out first", 2)
+    code, out, err = _git(project, "rev-parse", "HEAD")
+    if code != 0:
+        raise Refused(f"git rev-parse HEAD failed: {err.strip()}", 2)
+    head = out.strip()
+    state = load_state(fdir)
+    found = _find_pr(branch)
+    view = _pr_view(int(found["number"])) if found else None
+    if view and view.get("state") == "MERGED":
+        runs = _gh("run", "list", "--branch", branch, "--json", RUN_FIELDS, "--limit", "30") or []
+        verdict, run = proof(runs if isinstance(runs, list) else [], str(view.get("headRefOid") or head))
+        return _landed(project, fdir, view, str(view.get("headRefOid") or head), run if verdict == ACCEPTED else None)
+    if state.get("state") == "waiting" and state.get("head") and state.get("head") != head:
+        raise Refused(f"a wait is in progress on {str(state['head'])[:7]} (PR #{state.get('pr')}, run {state.get('run')}); "
+                      f"a push of {head[:7]} now would supersede the run being watched. Let it finish, or remove "
+                      f"{fdir.relative_to(project).as_posix()}/{LAND_JSON} if that wait is dead")
+    if state.get("state") == "red" and int(state.get("attempt") or 0) >= MAX_ATTEMPTS:
+        logs = ", ".join(str(p) for p in state.get("logs") or []) or "none saved"
+        raise Refused(f"hand over: {MAX_ATTEMPTS} red attempts on PR #{state.get('pr')} (logs: {logs}); a person decides next")
+    base = str((view or {}).get("baseRefName") or repo.branch)
+    changed = workflows_changed(project, base)
+    code, remote_sha, _ = _git(project, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}")
+    needs_push = code != 0 or remote_sha.strip() != head
+    if needs_push and changed:
+        have = scopes()
+        if have is None or "workflow" not in have:
+            raise Refused(f"the branch changes {', '.join(changed)} and the token lacks the `workflow` scope "
+                          f"(have: {', '.join(sorted(have)) if have else 'none shown'}); `gh auth refresh -h github.com -s workflow`, "
+                          "or push with an account that has it, then run again", 2)
+    attempt = int(state.get("attempt") or 0) + (1 if state.get("state") in (None, "", "red", "superseded") or needs_push else 0)
+    attempt = max(attempt, 1)
+    plan = [f"push {branch} ({head[:7]}) to origin" if needs_push else f"origin/{branch} is already at {head[:7]}",
+            f"PR #{view['number']}" + (" (draft → ready)" if view.get("isDraft") else "") if view else f"open a PR {branch} → {base}",
+            f"enqueue with the repository's merge method (attempt {attempt} of {MAX_ATTEMPTS})",
+            f"wait until it merges (timeout {timeout_s or 'none'} s), then read the PR and its run back"]
+    emit.event("land.plan", "plan: " + "; ".join(plan), plan=plan, attempt=attempt, head=head)
+    if not yes:
+        import sys
+
+        if not sys.stdin.isatty():
+            raise Refused("enqueueing needs the person's word: pass --yes (stdin is not a terminal, so there is nobody to ask)", 2)
+        answer = input("Push, open and enqueue this PR? [y/N] ").strip().lower()
+        if answer not in ("y", "yes"):
+            raise Refused("not confirmed; nothing pushed", 1)
+    if needs_push:
+        code, out, err = _git(project, "push", "-u", "origin", branch, timeout=300)
+        if code != 0:
+            raise Refused(f"git push -u origin {branch} failed (exit {code}): {err.strip()[-800:]}")
+        emit.event("land.push", f"pushed {branch} at {head[:7]}", branch=branch, head=head)
+    if view is None:
+        title = f"{feature}: {_spec_title(fdir)}"[:120]
+        rel = fdir.relative_to(project).as_posix()
+        body = (f"Feature `{feature}` — spec `{rel}/spec.md`, plan `{rel}/plan.md`, checklist `{rel}/checklists/pre-merge.md`.\n\n"
+                f"Opened by `dkify land pr`; it merges on green through the repository's merge method.\n")
+        url = str(_gh("pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body) or "")
+        number = int(m[1]) if (m := re.search(r"/pull/(\d+)", url)) else None
+        if number is None:
+            raise Refused(f"gh pr create did not name the new PR (got {url!r})")
+        emit.event("land.pr", f"opened #{number}: {title}", pr=number, url=url, status="created")
+        view = _pr_view(number)
+    number = int(view["number"])
+    if view.get("isDraft"):
+        _gh("pr", "ready", str(number))
+        emit.event("land.pr", f"#{number} marked ready", pr=number, status="ready")
+    if str(view.get("reviewDecision") or "") == "REVIEW_REQUIRED":
+        save_state(fdir, pr=number, head=head, attempt=attempt, state="review_required", run=None)
+        raise Refused(f"review required on #{number}: a person approves; `land pr` never approves or bypasses")
+    direct = False
+    if not view.get("autoMergeRequest"):
+        try:
+            _gh("pr", "merge", str(number), "--merge", "--auto")
+            emit.event("land.enqueued", f"#{number}: auto-merge requested (merge commit)", pr=number, method="auto")
+        except LandError as exc:
+            text = str(exc).lower()
+            if "auto-merge" in text or "automerge" in text or "not allowed" in text or "disabled" in text:
+                direct = True
+                emit.event("land.enqueued", f"#{number}: auto-merge is not allowed here; it is merged once the checks are green",
+                           pr=number, method="direct")
+            else:
+                raise
+    else:
+        emit.event("land.enqueued", f"#{number}: auto-merge already requested", pr=number, method="auto")
+    save_state(fdir, pr=number, head=head, attempt=attempt, state="waiting", run=None, merged=None)
+    code = watch.watch_pr(project, str(number), "clean" if direct else "merged", interval, timeout_s)
+    if direct and code in (watch.OK, watch.FINDINGS):
+        _gh("pr", "merge", str(number), "--merge")
+        emit.event("land.enqueued", f"#{number}: merge requested (checks green)", pr=number, method="direct")
+        code = watch.watch_pr(project, str(number), "merged", interval, timeout_s)
+    # the read-back: the PR and the run on this head, whatever the watcher's code said
+    view = _pr_view(number)
+    runs = _gh("run", "list", "--branch", branch, "--json", RUN_FIELDS, "--limit", "30") or []
+    verdict, run = proof(runs if isinstance(runs, list) else [], head)
+    run_id = int(run["databaseId"]) if run and run.get("databaseId") is not None else None
+    emit.event("land.proof", f"replay on {head[:7]}: {verdict}" + (f" (run {run_id})" if run_id else ""), head=head,
+               verdict=verdict, run=run_id)
+    if view.get("state") == "MERGED":
+        return _landed(project, fdir, view, head, run if verdict == ACCEPTED else None)
+    if code == watch.TIMEOUT:
+        save_state(fdir, pr=number, head=head, attempt=attempt, state="waiting", run=run_id)
+        raise Refused(f"timed out waiting for #{number} to merge; replay on {head[:7]}: {verdict}; run `dkify land pr` again to resume", 4)
+    if verdict == RED:
+        job, step = failing_gate(run_id) if run_id else (None, None)
+        log = save_log(project, feature, run_id) if run_id else None
+        logs = [*(state.get("logs") or []), *([log] if log else [])]
+        save_state(fdir, pr=number, head=head, attempt=attempt, state="red", run=run_id, gate=step or job, log=log, logs=logs)
+        emit.event("land.red", f"#{number} red: run {run_id} on {head[:7]} failed at {step or job or 'an unnamed job'}; log {log}",
+                   pr=number, run=run_id, gate=step or job, log=log, attempt=attempt)
+        raise Refused(f"red: run {run_id} on {head[:7]} failed at {step or job or 'an unnamed job'} (log: {log or 'not saved'}); "
+                      f"attempt {attempt} of {MAX_ATTEMPTS}. Nothing is retried: fix, re-verify locally, push once, run again")
+    save_state(fdir, pr=number, head=head, attempt=attempt, state="superseded" if verdict == CANCELLED else "not_proven", run=run_id)
+    detail = {CANCELLED: f"run {run_id} was cancelled (superseded by a later push)", IN_PROGRESS: f"run {run_id} is still running",
+              OTHER_SHA: f"the newest run is on {str((run or {}).get('headSha') or '')[:7]}, not this head",
+              NO_RUN: "no pull_request run of ci.yml exists for this branch"}.get(verdict, verdict)
+    raise Refused(f"not proven: #{number} is {view.get('state')} and the replay on {head[:7]} is not a green run on this head — {detail}")
