@@ -56,6 +56,8 @@ def plant(root: Path, name: str) -> Path:
     ("continue-on-error.yml", "continue-on-error", "continue-on-error: true"),
     ("paths.yml", "paths", "paths-ignore:"),
     ("stale-head.yml", "stale-head", "gh pr merge"),
+    ("indent.yml", "continue-on-error", "continue-on-error: true"),
+    ("flow.yml", "paths", "paths:"),
 ])
 def test_each_planted_workflow_fails_the_leg_naming_the_file_and_the_line(project: Path, name: str, rule: str, needle: str) -> None:
     plant(project, name)
@@ -147,3 +149,24 @@ def test_the_leg_runs_after_harness_inside_dkify_check(project: Path) -> None:
     plant(project, "retry.yml")
     legs = {l["leg"]: l for l in check.run(project)}
     assert legs["guardrails"]["status"] == "FAIL" and legs["guardrails"]["findings"][0]["rule"] == "retry"
+
+
+# ----------------------------------------------------------------------------- T015 (judge on T006): the blind spots
+
+
+def test_a_pinned_head_merge_a_continued_auto_and_shell_text_are_not_findings(project: Path) -> None:
+    (project / ".github" / "workflows" / "land.yml").write_text(
+        "name: land\non:\n  workflow_dispatch:\njobs:\n  replay:\n    runs-on: ubuntu-latest\n    steps:\n"
+        "      - run: gh pr merge \"${N}\" --merge --match-head-commit \"${SHA}\"\n"
+        "      - run: |\n          gh pr merge \"${N}\" \\\n            --merge --auto\n"
+        "      - run: |\n          retries: 3\n          echo \"it's\" # gh pr merge is only mentioned here\n")
+    out = leg(project)
+    assert out["status"] == "PASS", out["findings"]
+
+
+def test_required_jobs_come_from_config_when_a_project_sets_them(project: Path) -> None:
+    (project / ".github" / "workflows" / "ci.yml").write_text(
+        "name: ci\non:\n  pull_request:\n    paths: ['src/**']\njobs:\n  verify:\n    continue-on-error: true\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n")
+    assert leg(project)["status"] == "PASS", "no `replay` job: not a gate workflow by the default"
+    out = check.leg_guardrails(project, {"cfg": {"check": {"required_jobs": ["verify"]}}, "violations": []})
+    assert out["status"] == "FAIL" and sorted(f["rule"] for f in out["findings"]) == ["continue-on-error", "paths"] and out["required_jobs"] == ["verify"]

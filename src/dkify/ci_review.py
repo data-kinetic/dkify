@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import math
+from collections.abc import Callable
 import re
 import shutil
 import subprocess
@@ -313,6 +314,7 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
                "queue run createdAt → updatedAt, only for runs whose proof-receipt artifact exists; nearest rank"),
     ]
     return {"schema": "dk.ci-queue.v1", "repository": repo, "window": window, "runs": ids, "groups": groups,
+            "heads": {str(run["id"]): run["head"] for run in runs},
             "red_entries": red, "rebuilds": rebuilds, "no_receipt": no_receipt,
             "unreadable_timelines": [pr for pr, entry in entries.items() if not entry["readable"]], "notes": notes,
             "metrics": {row["name"]: row for row in rows}}
@@ -379,9 +381,20 @@ def job_log(repo: str, job_id: object) -> str:
 
 
 def jobs_of(repo: str, run_id: int) -> list[dict]:
-    listing = gh_json("api", f"repos/{repo}/actions/runs/{run_id}/jobs")
+    """Every job of every attempt of the run (`filter=all`): a re-run that turned red into green keeps the run id, and
+    its first attempt is the evidence a flake needs."""
+    listing = gh_json("api", f"repos/{repo}/actions/runs/{run_id}/jobs", "-F", "filter=all")
     jobs = listing.get("jobs") if isinstance(listing, dict) else None
     return [j for j in jobs or [] if isinstance(j, dict) and j.get("id") is not None]
+
+
+def attempts_of(jobs: list[dict]) -> dict[int, dict[str, str]]:
+    """{run_attempt: {job name: conclusion}}; a job without `run_attempt` is attempt 1."""
+    out: dict[int, dict[str, str]] = {}
+    for j in jobs:
+        if j.get("name"):
+            out.setdefault(int(j.get("run_attempt") or 1), {})[str(j["name"])] = str(j.get("conclusion") or "")
+    return out
 
 
 def replay_runs(repo: str, start: datetime, end: datetime, notes: list[str] | None = None) -> list[dict]:
@@ -392,9 +405,9 @@ def replay_runs(repo: str, start: datetime, end: datetime, notes: list[str] | No
     out = []
     for run in sorted(runs, key=lambda r: r["id"]):
         jobs = jobs_of(repo, run["id"])
-        job = next((j for j in jobs if str(j.get("name") or "").startswith(REPLAY_JOB)), None)
-        row = dict(run, seconds=None, cached=None, total=None, packages={},
-                   jobs={str(j.get("name")): str(j.get("conclusion") or "") for j in jobs if j.get("name")})
+        latest = max((int(j.get("run_attempt") or 1) for j in jobs), default=1)
+        job = next((j for j in jobs if str(j.get("name") or "").startswith(REPLAY_JOB) and int(j.get("run_attempt") or 1) == latest), None)
+        row = dict(run, seconds=None, cached=None, total=None, packages={}, attempts=attempts_of(jobs))
         if job is not None:
             row["seconds"] = seconds(when(job.get("started_at")), when(job.get("completed_at")))
             log = job_log(repo, job["id"])
@@ -426,31 +439,37 @@ def publish_runs(repo: str, start: datetime, end: datetime, notes: list[str] | N
 
 
 def flakes_of(runs: list[dict], today: str) -> tuple[list[dict], list[int], int]:
-    """A job whose conclusion differs across completed runs of one commit (same `head`, so the same tree and checkset)
-    is a flake: name, the run ids on each side, the commit, and a proposed quarantine date. Also returned: the
-    comparable set (the ids of every run whose commit has more than one completed run) and the number of (commit, job)
-    pairs observed in it, the flake rate's denominator."""
+    """A job whose conclusion differs across completed attempts of one commit, compared within one kind of run (a
+    `pull_request` run checks out the merge ref, a `push` or `merge_group` run the commit itself), is a flake: name,
+    the attempts on each side (`<run>` or `<run>#<attempt>`), the commit, and a proposed quarantine date. Also returned:
+    the comparable set (every run whose commit has more than one completed attempt of its kind) and the number of
+    (commit, job) pairs observed in it, the flake rate's denominator."""
     from datetime import date, timedelta
 
-    by_head: dict[str, list[dict]] = {}
+    by_key: dict[tuple[str, str], list[tuple[str, int, dict]]] = {}
     for run in runs:
-        if run.get("status") == "completed" and run.get("head") and run.get("jobs"):
-            by_head.setdefault(run["head"], []).append(run)
+        if run.get("status") != "completed" or not run.get("head"):
+            continue
+        kind = "pull_request" if run.get("event") == "pull_request" else "landed"
+        for attempt, jobs in sorted((run.get("attempts") or {}).items()):
+            if jobs:
+                label = str(run["id"]) if attempt == 1 else f"{run['id']}#{attempt}"
+                by_key.setdefault((run["head"], kind), []).append((label, int(run["id"]), jobs))
     until = (date.fromisoformat(today) + timedelta(days=QUARANTINE_DAYS)).isoformat()
     flakes, comparable, observed = [], [], 0
-    for head, group in sorted(by_head.items()):
+    for (head, _kind), group in sorted(by_key.items()):
         if len(group) < 2:
             continue
-        comparable += [r["id"] for r in group]
-        for name in sorted({n for r in group for n in r["jobs"]}):
-            seen = {r["id"]: r["jobs"][name] for r in group if name in r["jobs"] and r["jobs"][name] not in ("", "skipped", "cancelled")}
+        comparable += [rid for _, rid, _ in group]
+        for name in sorted({n for _, _, jobs in group for n in jobs}):
+            seen = {label: jobs[name] for label, _, jobs in group if name in jobs and jobs[name] not in ("", "skipped", "cancelled")}
             if len(seen) < 2:
                 continue
             observed += 1
-            outcomes = set(seen.values())
-            if len(outcomes) > 1:
+            if len(set(seen.values())) > 1:
                 flakes.append({"name": name, "id": re.sub(r"[^\w.-]+", "-", name).strip("-").lower()[:60], "commit": head,
-                               "runs": sorted(seen), "outcomes": {str(k): v for k, v in sorted(seen.items())}, "until": until})
+                               "runs": sorted({rid for label, rid, jobs in group if label in seen}), "outcomes": dict(sorted(seen.items())),
+                               "until": until, "issue": None})
     return flakes, sorted(set(comparable)), observed
 
 
@@ -541,20 +560,35 @@ def snapshot(data: dict) -> dict:
     return {name: row["value"] for name, row in data["metrics"].items()}
 
 
-def evaluate_ladder(ladder: dict, data: dict, has_label: object) -> list[dict]:
+def evaluate_ladder(ladder: dict, data: dict, has_label: Callable[[object], bool]) -> list[dict]:
     """One review day over every change (mutates `ladder`): a true predicate is a validated day; a false one reverts a
     tier, resets the count and asks for an issue with the day's numbers; `unmeasured` counts nothing. N validated days
     make a change eligible; it graduates only when `has_label(issue)` says the person put `ladder:graduate` on its
-    issue, and only then does the baseline change (FR-011)."""
+    issue, and only then does the baseline change (FR-011). A day already recorded (`last.date` is today) is reported
+    from the record and changes nothing: a rerun never counts or reverts twice. A predicate the language refuses marks
+    that entry `refused` and the day goes on."""
     today = data["date"]
     results = []
     for change in ladder["changes"]:
         before = change.get("tier", "shadow")
-        verdict = evaluate_predicate(change.get("predicate", ""), data)
-        res = {"id": change["id"], "title": change.get("title", ""), "tier_before": before, "tier": before, "result": verdict["result"],
-               "values": verdict["values"], "predicate": change.get("predicate", ""), "validated_days": change.get("validated_days", 0),
+        last = change.get("last") or {}
+        res = {"id": change["id"], "title": change.get("title", ""), "tier_before": before, "tier": before, "result": None,
+               "values": {}, "predicate": change.get("predicate", ""), "validated_days": change.get("validated_days", 0),
                "horizon_days": change.get("horizon_days", TIER_HORIZON_DAYS.get(before, 7)), "eligible": False, "graduated": False,
-               "issue": None, "issue_number": change.get("issue")}
+               "issue": None, "issue_number": change.get("issue"), "repeated": False, "refused": None}
+        if last.get("date") == today:
+            res.update({"result": last.get("result", "unmeasured"), "repeated": True,
+                        "eligible": tier_above(before) is not None and int(change.get("validated_days", 0)) >= int(res["horizon_days"])})
+            results.append(res)
+            continue
+        try:
+            verdict = evaluate_predicate(change.get("predicate", ""), data)
+        except CiReviewError as exc:
+            res.update({"result": "refused", "refused": str(exc)})
+            change["last"] = {"result": "refused", "date": today}
+            results.append(res)
+            continue
+        res.update({"result": verdict["result"], "values": verdict["values"]})
         change["last"] = {"result": verdict["result"], "date": today}
         if verdict["result"] == "validated":
             change["validated_days"] = int(change.get("validated_days", 0)) + 1
@@ -571,15 +605,34 @@ def evaluate_ladder(ladder: dict, data: dict, has_label: object) -> list[dict]:
             below = tier_below(before)
             change.update({"tier": below, "validated_days": 0, "horizon_days": TIER_HORIZON_DAYS[below]})
             change.setdefault("history", []).append({"date": today, "event": "reverted", "from": before, "to": below, "values": verdict["values"]})
-            shown = "; ".join(f"{k} = {v}" for k, v in verdict["values"].items())
             res["tier"] = below
-            res["issue"] = {"id": f"ladder-{change['id']}", "phase": "pre-launch",
-                            "title": f"Ladder: {change['id']} refuted on {today} ({before} → {below})",
-                            "body": f"Predicate `{change.get('predicate', '')}` was false on {today}: {shown}. The change was {before}; it is {below} now and its "
-                                    f"validated-day count is 0 (D-20261104-ladder-predicates-and-labels). Baseline unchanged."
-                                    + (" An enforced change that refutes reverts to canary; nothing re-enforces it without the ladder." if before == "enforced" else "")}
+            res["issue"] = ladder_issue(change, res, data)  # the refutation goes to the change's own issue, with the day's numbers
         results.append(res)
     return results
+
+
+def ladder_issue(change: dict, res: dict, data: dict) -> dict:
+    """The change's one issue (`<!-- dk-ladder:<id> -->`): where the person puts `ladder:graduate`, and where a refuted
+    day's numbers go. Its body moves only when the tier, the eligibility or a refutation does, so a quiet day edits
+    nothing."""
+    shown = "; ".join(f"{k} = {v}" for k, v in res["values"].items()) or "—"
+    lines = [f"**Ladder change `{change['id']}`** — {change.get('title', '')}", "",
+             f"- Tier: {change.get('tier')} (entered {change.get('entered')}, horizon {change.get('horizon_days')} days)",
+             f"- Predicate: `{change.get('predicate', '')}`", f"- Canary scope: {change.get('canary_scope', '—')}", ""]
+    if res["result"] == "refuted":
+        lines += [f"**Refuted on {data['date']}** ({res['tier_before']} → {res['tier']}): {shown}. The validated-day count is 0; the baseline is unchanged"
+                  + (". An enforced change that refutes reverts to canary; nothing re-enforces it without the ladder." if res["tier_before"] == "enforced" else "."), ""]
+    elif res["eligible"] and not res["graduated"]:
+        lines += [f"**Eligible for {tier_above(change.get('tier', 'shadow'))}**: {change.get('validated_days')} validated days of {change.get('horizon_days')}. "
+                  f"Add the label `{GRADUATE_LABEL}` to graduate it; the next review day moves it and takes the baseline.", ""]
+    elif res["graduated"]:
+        lines += [f"**Graduated on {data['date']}** ({res['tier_before']} → {res['tier']}); the baseline is the day's metrics.", ""]
+    lines += [f"Graduation needs a person's `{GRADUATE_LABEL}` label; a refuted day reverts the tier automatically "
+              "(D-20261104-ladder-predicates-and-labels). The enforced tier's 500-landings rule is not counted by this build: a person reads the "
+              "landings off the daily reports."]
+    phase = "pre-launch" if res["result"] == "refuted" else None
+    return {"id": change["id"], "change": change, "phase": phase, "title": f"Ladder: {change['id']} — {change.get('title', '')}"[:120],
+            "body": "\n".join(lines)}
 
 
 def gh_has_label(issue: object) -> bool:
@@ -592,19 +645,21 @@ def gh_has_label(issue: object) -> bool:
     return any(isinstance(lb, dict) and lb.get("name") == GRADUATE_LABEL for lb in labels or [])
 
 
-def render_baseline(ladder: dict, date: str) -> str:
+def render_baseline(ladder: dict, date: str = "") -> str:
+    """Only the baselines: the file changes when a change graduates and not otherwise (FR-011). The day's state is in
+    the report and in `dkify ci ladder`."""
     lines = ["# Baseline", "",
-             f"Rendered by `dkify ci review --write` on {date} from `{LADDER_REL}` (`{LADDER_SCHEMA}`). A change's baseline is the metrics "
-             "snapshot it graduated from; it changes only on graduation (FR-011). Edit the ladder through `dkify ci ladder`, not here.", "",
-             "| Change | Tier | Entered | Validated days / horizon | Last | Baseline |", "|---|---|---|---|---|---|"]
+             f"Rendered by `dkify ci review --write` from `{LADDER_REL}` (`{LADDER_SCHEMA}`). A change's baseline is the metrics snapshot it "
+             "graduated from; this file changes only on graduation (FR-011). The enforced tier's 500-landings rule is not counted by this build. "
+             "Edit the ladder through `dkify ci ladder`, not here.", "",
+             "| Change | Baseline taken | Baseline |", "|---|---|---|"]
     for change in ladder["changes"]:
         base = change.get("baseline")
         shown = ", ".join(f"{k} {v}" for k, v in sorted(base.items())) if isinstance(base, dict) and base else "none yet"
-        last = change.get("last") or {}
-        lines.append(f"| {change['id']} | {change.get('tier')} | {change.get('entered')} | {change.get('validated_days', 0)} / {change.get('horizon_days')} "
-                     f"| {last.get('result', '—')} {last.get('date') or ''} | {shown} |")
+        taken = next((h.get("date") for h in reversed(change.get("history", [])) if h.get("event") == "graduated"), "—") if base else "—"
+        lines.append(f"| {change['id']} | {taken} | {shown} |")
     if not ladder["changes"]:
-        lines.append("| — | — | — | — | — | the ladder is empty |")
+        lines.append("| — | — | the ladder is empty |")
     return "\n".join(lines) + "\n"
 
 
@@ -672,15 +727,14 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
     if not replays and not publishes and queued is None:
         raise CiReviewError(f"nothing to review: no ci.yml or publish.yml run in the last {since} (to {iso(end)})", code=3)
     queue_jobs = []
-    heads = {r["id"]: r["head"] for r in queue_runs(repo, start, end)} if queued else {}
+    heads = (queued or {}).get("heads", {})
     for rid in (queued or {}).get("runs", []):
         try:
             jobs = jobs_of(repo, rid)
         except CiReviewError as exc:  # the run stays in every queue metric; it just cannot be compared job by job
             notes.append(f"jobs of queue run {rid} unreadable ({exc}): not compared for flakes")
             continue
-        queue_jobs.append({"id": rid, "status": "completed", "head": heads.get(rid),
-                           "jobs": {str(j.get("name")): str(j.get("conclusion") or "") for j in jobs if j.get("name")}})
+        queue_jobs.append({"id": rid, "status": "completed", "event": "merge_group", "head": heads.get(str(rid)), "attempts": attempts_of(jobs)})
     flakes, comparable, observed = flakes_of(replays + queue_jobs, iso(end)[:10])
 
     def pick(name: str) -> dict:
@@ -747,7 +801,8 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
     if ladder["changes"]:
         results = evaluate_ladder(ladder, data, gh_has_label)
         data["ladder"] = results
-        data["ladder_issues"] = [r["issue"] for r in results if r["issue"]]
+        by_id = {c["id"]: c for c in ladder["changes"]}
+        data["ladder_issues"] = [ladder_issue(by_id[r["id"]], r, data) for r in results]
         data["_ladder"] = ladder
     return data
 
@@ -835,7 +890,8 @@ def render_report(data: dict) -> str:
     out += ["### Flakes", ""]
     if data.get("flakes"):
         out += [f"- `{f['name']}` on `{f['commit'][:12]}`: " + ", ".join(f"run {rid} {outcome}" for rid, outcome in f["outcomes"].items())
-                + f" — quarantine proposed until {f['until']} (`quarantine #<issue> until {f['until']}`)" for f in data["flakes"]]
+                + f" — quarantine proposed until {f['until']} (`quarantine #{f['issue'] or '<issue>'} until {f['until']}`)"
+                + (f", issue #{f['issue']}" if f.get("issue") else "") for f in data["flakes"]]
     else:
         out.append("none" if data["metrics"]["flake_rate"]["value"] != "unmeasured" else "unmeasured — no commit ran more than once in the window")
     out += ["", "### Publish refusals by reason", ""]
@@ -860,13 +916,20 @@ def render_report(data: dict) -> str:
     if data["ladder"]:
         for r in data["ladder"]:
             values = "; ".join(f"{k} = {v}" for k, v in r["values"].items()) or "—"
-            if r["result"] == "refuted":
+            if r.get("repeated"):
+                verdict = f"already recorded today as {r['result']}: a rerun counts nothing"
+            elif r["result"] == "refused":
+                verdict = f"refused: {r['refused']} — fix the entry in {LADDER_REL}; the day is not counted"
+            elif r["result"] == "refuted":
                 verdict = f"refuted ({r['tier_before']} → {r['tier']}), count reset"
             elif r["result"] == "validated" and r["graduated"]:
                 verdict = f"validated and graduated ({r['tier_before']} → {r['tier']}): new baseline"
             elif r["result"] == "validated" and r["eligible"]:
                 verdict = (f"validated, day {r['validated_days']} of {r['horizon_days']}: eligible for {tier_above(r['tier'])} — a person adds the label "
                            f"`{GRADUATE_LABEL}` to " + (f"#{r['issue_number']}" if r["issue_number"] else "its issue (none yet)"))
+            elif r["result"] == "validated" and r["tier"] == "enforced":
+                verdict = (f"validated, day {r['validated_days']} of {r['horizon_days']} enforced; the 500-landings rule (FR-016) is not counted by "
+                           "this build — a person reads the landings off the daily reports")
             elif r["result"] == "validated":
                 verdict = f"validated, day {r['validated_days']} of {r['horizon_days']} in {r['tier']}"
             else:
@@ -982,8 +1045,8 @@ def flake_body(flake: dict, data: dict) -> str:
     ]) + "\n"
 
 
-def _file(items: list[dict], data: dict, *, search: str, marker_re: re.Pattern, label: tuple, title: object, body_of: object,
-          extra_labels: object, outcome: dict, dry_run: bool) -> None:
+def _file(items: list[dict], data: dict, *, search: str, marker_re: re.Pattern, label: tuple, title: Callable[[dict], str],
+          body_of: Callable[[dict, dict], str], extra_labels: Callable[[dict], list[str]], outcome: dict, dry_run: bool) -> None:
     """Create, edit or leave alone, by body marker (the 021 pattern); every failure lands in `not_filed`."""
     if not items:
         return
@@ -1037,10 +1100,14 @@ def file_issues(data: dict, *, dry_run: bool = False) -> dict:
     _file(data["recommendations"], data, search="dk-ci-eval in:body", marker_re=MARKER_RE, label=LABEL,
           title=lambda rec: rec["title"], body_of=issue_body, extra_labels=lambda rec: [rec["phase"]], outcome=outcome, dry_run=dry_run)
     _file(data.get("flakes", []), data, search="dk-flake in:body", marker_re=FLAKE_MARKER_RE, label=FLAKE_LABEL,
-          title=lambda f: f"Flake: {f['name']} differed across runs {' and '.join(str(r) for r in f['runs'])}", body_of=flake_body,
+          title=lambda f: f"Flake: {f['name']} on {f['commit'][:12]}", body_of=flake_body,
           extra_labels=lambda f: [], outcome=outcome, dry_run=dry_run)
     _file(data.get("ladder_issues", []), data, search="dk-ladder in:body", marker_re=LADDER_MARKER_RE, label=LABEL,
-          title=lambda item: item["title"], body_of=ladder_issue_body, extra_labels=lambda item: [item["phase"]], outcome=outcome, dry_run=dry_run)
+          title=lambda item: item["title"], body_of=ladder_issue_body, extra_labels=lambda item: [item["phase"]] if item.get("phase") else [],
+          outcome=outcome, dry_run=dry_run)
+    for item in data.get("ladder_issues", []):
+        if item.get("issue") is not None and isinstance(item.get("change"), dict):
+            item["change"]["issue"] = item["issue"]  # the number lives in the ladder: graduation reads it from there
     return outcome
 
 
@@ -1083,6 +1150,7 @@ def run(args: argparse.Namespace) -> int:
             result = dict(data, written=written, issues=issues)
             result.pop("queue", None)
             result.pop("_ladder", None)
+            result["ladder_issues"] = [{k: v for k, v in item.items() if k != "change"} for item in result.get("ladder_issues", [])]
             emit.result(result, render_review(data, written, issues))
             return 0
         if args.action == "ladder":
@@ -1097,7 +1165,7 @@ def render_ladder(ladder: dict) -> str:
     if not ladder["changes"]:
         return f"Ladder: empty ({LADDER_REL})"
     width = max(len(c["id"]) for c in ladder["changes"])
-    lines = [f"Ladder ({LADDER_REL}): {len(ladder['changes'])} change(s)"]
+    lines = [f"Ladder ({LADDER_REL}): {len(ladder['changes'])} change(s); the enforced tier's 500-landings rule (FR-016) is not counted by this build"]
     for c in ladder["changes"]:
         last = c.get("last") or {}
         lines.append(f"  {c['id'].ljust(width)}  {c.get('tier', '?'):<8} {c.get('validated_days', 0):>3}/{c.get('horizon_days', '?'):<3} "
@@ -1137,13 +1205,10 @@ def cmd_ladder(project: Path, target: list[str], because: str | None) -> int:
         raise CiReviewError(f"{cid}: graduation needs the label `{GRADUATE_LABEL}` on its issue" + (f" #{change['issue']}" if change.get("issue") else " (it has none)"), code=1)
     if int(change.get("validated_days", 0)) < int(change.get("horizon_days", TIER_HORIZON_DAYS[change.get("tier", "shadow")])):
         raise CiReviewError(f"{cid}: {change.get('validated_days', 0)} validated day(s) of {change.get('horizon_days')}: not eligible yet", code=1)
-    conf = settings(project)
-    latest = previous_report(project / conf["reports"], "9999-99-99")
-    if latest is None:
-        raise CiReviewError("ladder graduate: no report to take the baseline from; run `dkify ci review --write` first", code=2)
+    data = review(project, since="24h")  # the baseline is the raw metrics of the day, the same snapshot a graduation day takes
     before = change.get("tier", "shadow")
-    change.update({"tier": above, "entered": today, "horizon_days": TIER_HORIZON_DAYS[above], "validated_days": 0, "baseline": previous_values(latest)})
+    change.update({"tier": above, "entered": today, "horizon_days": TIER_HORIZON_DAYS[above], "validated_days": 0, "baseline": snapshot(data)})
     change.setdefault("history", []).append({"date": today, "event": "graduated", "from": before, "to": above, "by": "dkify ci ladder graduate"})
     save_ladder(project, ladder)
-    emit.result({"id": cid, "from": before, "to": above, "baseline_from": str(latest.relative_to(project))}, f"{cid}: {before} → {above}")
+    emit.result({"id": cid, "from": before, "to": above, "baseline_from": f"ci review --since 24h at {data['sha'][:12]}"}, f"{cid}: {before} → {above}")
     return 0

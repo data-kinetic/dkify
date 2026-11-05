@@ -85,18 +85,19 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     stub.write_text(f"#!{sys.executable}\n" + textwrap.dedent(STUB))
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("CI_REVIEW_SCENARIO", str(FIXTURES / "scenario.json"))
+    scenario = tmp_path / "scenario.json"   # a copy per test: the stub's call log sits beside it, never shared across xdist workers
+    scenario.write_bytes((FIXTURES / "scenario.json").read_bytes())
+    monkeypatch.setenv("CI_REVIEW_SCENARIO", str(scenario))
     monkeypatch.setenv("DKIFY_HOME", str(tmp_path / "dkhome"))
     monkeypatch.chdir(root)
     from dkify import emit
 
     emit.configure(json_mode=False, project=root)
-    yield root
-    Path(str(FIXTURES / "scenario.json") + ".calls").unlink(missing_ok=True)
+    return root
 
 
 def calls() -> list[str]:
-    log = Path(str(FIXTURES / "scenario.json") + ".calls")
+    log = Path(os.environ["CI_REVIEW_SCENARIO"] + ".calls")
     return log.read_text().splitlines() if log.exists() else []
 
 
@@ -233,14 +234,13 @@ def test_a_rebuild_run_is_credited_to_one_red_entry_only(project: Path, tmp_path
     assert result["rebuilds"] == [{"red_entry": 103, "rebuilt": [104], "runs": [5005], "group_size": 1},
                                   {"red_entry": 104, "rebuilt": [], "runs": [], "group_size": 0}]
     assert result["metrics"]["rebuilds_per_red_entry"]["value"] == 0.5 and "credited once" in result["metrics"]["rebuilds_per_red_entry"]["method"]
-    Path(str(altered) + ".calls").unlink(missing_ok=True)
 
 
 def test_the_listing_asks_for_the_window_and_a_listing_at_the_limit_is_named(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """T014 (judge on T002): `gh run list` is asked for runs created since the window's start, and 200 answers are a note."""
     result = metrics(project)
     assert result["notes"] == []
-    raw = Path(str(FIXTURES / "scenario.json") + ".calls").read_text()
+    raw = Path(os.environ["CI_REVIEW_SCENARIO"] + ".calls").read_text()
     assert "--created" not in raw, "the stub strips the flag; the call carried it (see the argv the stub dropped)"
     scenario = json.loads((FIXTURES / "scenario.json").read_text())
     runs = scenario["calls"]["run list --workflow ci.yml --event merge_group"]
@@ -255,4 +255,3 @@ def test_the_listing_asks_for_the_window_and_a_listing_at_the_limit_is_named(pro
     monkeypatch.setenv("CI_REVIEW_SCENARIO", str(big))
     full = metrics(project)
     assert len(full["runs"]) == 199 and full["notes"] and "limit of 200" in full["notes"][0]
-    Path(str(big) + ".calls").unlink(missing_ok=True)

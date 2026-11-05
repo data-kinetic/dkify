@@ -164,18 +164,19 @@ _SKIP = {".git", ".dk", ".venv", "node_modules", "__pycache__"}
 
 # ----------------------------------------------------------------------------- guardrails (feature 022; research R4)
 
-REQUIRED_JOBS = ("replay",)   # the job the ruleset requires on every PR and queue entry
+REQUIRED_JOBS = ("replay",)   # the job the ruleset requires on every PR and queue entry; `check.required_jobs` overrides
 RETRY_ACTIONS = re.compile(r"^\s*-?\s*uses:\s*[^\s#]*\b(retry|wretry)[^\s#]*", re.I)
 RETRY_KEY = re.compile(r"^\s+(retry|retries|attempts|max_attempts|max-attempts):\s*\S")
 CONTINUE = re.compile(r"^(\s+)continue-on-error:\s*true\b")
-PATHS = re.compile(r"^\s+paths(-ignore)?:")
-JOB = re.compile(r"^  ([A-Za-z_][\w-]*):\s*$")
-TOP = re.compile(r"^([A-Za-z_][\w-]*):")
-STALE_MERGE = re.compile(r"\bgh\s+pr\s+merge\b(?![^\n]*--auto)|/pulls/[^/\s]+/merge\b")
+PATHS = re.compile(r"(?:^|[\s{,])paths(-ignore)?:")
+TOP = re.compile(r"^(?:\"([A-Za-z_][\w-]*)\"|'([A-Za-z_][\w-]*)'|([A-Za-z_][\w-]*)):")
+BLOCK_SCALAR = re.compile(r":\s*[|>][-+]?\s*$")
+STALE_MERGE = re.compile(r"\bgh\s+pr\s+merge\b|/pulls/[^/\s]+/merge\b")
+HEAD_SAFE = re.compile(r"--auto\b|--match-head-commit\b")
 LADDER_EXCEPTION = re.compile(r"#\s*ladder:\s*([\w-]+)")
 QUARANTINE = re.compile(r"quarantine #(\d+) until (\d{4}-\d{2}-\d{2})")
 TEST_NAME = re.compile(r"def (test\w*)\s*\(|\b(?:it|test|describe)(?:\.skip|\.only)?\(\s*['\"`]([^'\"`]+)")
-TEST_FILES = _TESTS + ("*.test.mjs", "*.test.cjs", "*.test.tsx", "*.spec.ts", "*.spec.js", "*.spec.mjs", "*_test.py")
+TEST_FILES = _TESTS + ("*.test.mjs", "*.test.cjs", "*.test.tsx", "*.spec.ts", "*.spec.js", "*.spec.mjs")
 FIXTURE_DIRS = {"fixtures", "fixture", "__snapshots__", "vendor"}
 
 
@@ -193,21 +194,27 @@ def _ladder_ids(project: Path) -> set[str]:
 
 
 def _strip_comment(line: str) -> str:
-    """The line without a trailing `# …` (a `#` inside quotes is kept: good enough for the keys these rules read)."""
-    quoted = False
+    """The line without a trailing `# …`; a `#` inside single or double quotes is kept (each quote tracked on its own)."""
+    single = double = False
     for i, ch in enumerate(line):
-        if ch in "\"'":
-            quoted = not quoted
-        elif ch == "#" and not quoted and (i == 0 or line[i - 1] in " \t"):
+        if ch == "'" and not double:
+            single = not single
+        elif ch == '"' and not single:
+            double = not double
+        elif ch == "#" and not single and not double and (i == 0 or line[i - 1] in " \t"):
             return line[:i]
     return line
 
 
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
 def workflow_findings(rel: str, text: str, ladder: set[str], required: tuple[str, ...] = REQUIRED_JOBS) -> tuple[list[dict], list[dict]]:
-    """The four plants in one workflow, line-parsed (R4): findings and the ladder exceptions that waived a line."""
+    """The four plants in one workflow, line-parsed (R4): findings and the ladder exceptions that waived a line. The job
+    indent is read from the first line under `jobs:`; `on` may be quoted; a flow-style `paths:` counts; text inside a
+    block scalar (`run: |`) is shell, read only for the merge rule; a `\\`-continued line is joined for that rule."""
     lines = text.splitlines()
-    section, job, retry_step = None, None, -100
-    carries_gate = any(JOB.match(ln) and JOB.match(ln).group(1) in required for ln in lines)
     findings, exceptions = [], []
 
     def flag(rule: str, number: int, raw: str, why: str) -> None:
@@ -219,26 +226,59 @@ def workflow_findings(rel: str, text: str, ladder: set[str], required: tuple[str
             why += f" — `# ladder: {m.group(1)}` names no ladder entry in .dk/ci/ladder.json"
         findings.append({"rule": rule, "file": rel, "line": number, "text": raw.strip(), "detail": why})
 
+    # pass 1: sections, the job indent, which lines are block-scalar text, and whether a required job is in the file
+    section, job_indent, scalar_indent = None, None, None
+    jobs_named: list[tuple[int, str]] = []
+    kinds: dict[int, tuple[str | None, bool]] = {}
     for number, raw in enumerate(lines, 1):
         line = _strip_comment(raw).rstrip()
         if not line.strip():
+            kinds[number] = (section, scalar_indent is not None)
             continue
-        if (m := TOP.match(line)) is not None:
-            section, job = m.group(1), None
-        elif section == "jobs" and (m := JOB.match(line)) is not None:
-            job = m.group(1)
-        if section in ("on", "true") and PATHS.match(line) and carries_gate:
+        if scalar_indent is not None and _indent(line) <= scalar_indent:
+            scalar_indent = None
+        in_scalar = scalar_indent is not None
+        if not in_scalar and (m := TOP.match(line)) is not None:
+            section, job_indent = (m.group(1) or m.group(2) or m.group(3)), None
+        elif not in_scalar and section == "jobs" and job_indent is None and _indent(line) > 0:
+            job_indent = _indent(line)
+        if not in_scalar and section == "jobs" and job_indent is not None and _indent(line) == job_indent and re.match(r"^\s*[A-Za-z_][\w-]*:\s*$", line):
+            jobs_named.append((number, line.strip()[:-1]))
+        kinds[number] = (section, in_scalar)
+        if not in_scalar and BLOCK_SCALAR.search(line):
+            scalar_indent = _indent(line)
+    carries_gate = any(name in required for _, name in jobs_named)
+    job_at = {number: name for number, name in jobs_named}
+
+    # pass 2: the rules
+    job, retry_step, joined, joined_from = None, -100, "", 0
+    for number, raw in enumerate(lines, 1):
+        section, in_scalar = kinds.get(number, (None, False))
+        line = _strip_comment(raw).rstrip()
+        if number in job_at:
+            job = job_at[number]
+        if not line.strip():
+            continue
+        if joined:  # a continued command: judge the whole once it ends
+            joined += " " + line.strip()
+        if line.rstrip().endswith("\\"):
+            if not joined:
+                joined, joined_from = line.strip(), number
+            continue
+        command, at = (joined, joined_from) if joined else (line, number)
+        joined = ""
+        if section == "on" and PATHS.search(line) and carries_gate:
             flag("paths", number, raw, "a paths filter on a workflow that carries a gate: a docs-only change would skip the proof; the `changes` job decides, per job")
         if section == "jobs":
-            if RETRY_ACTIONS.match(line):
+            if not in_scalar and RETRY_ACTIONS.match(line):
                 retry_step = number
                 flag("retry", number, raw, "a retried job: a result that needed a second run is a flake to quarantine, never a green")
-            elif RETRY_KEY.match(line) and number - retry_step > 8:  # the action's own `with:` keys are the same finding
+            elif not in_scalar and RETRY_KEY.match(line) and number - retry_step > 8:  # the action's own `with:` keys are the same finding
                 flag("retry", number, raw, "a retried job: a result that needed a second run is a flake to quarantine, never a green")
-            if (m := CONTINUE.match(line)) is not None and job in required:
+            if not in_scalar and CONTINUE.match(line) is not None and job in required:
                 flag("continue-on-error", number, raw, f"continue-on-error on the required job `{job}`: a red gate would report green")
-            if STALE_MERGE.search(line):
-                flag("stale-head", number, raw, "a merge on a check that may not be the branch head; hand the decision to the queue (`gh pr merge --auto`)")
+            if STALE_MERGE.search(command) and not HEAD_SAFE.search(command):
+                flag("stale-head", at, lines[at - 1], "a merge on a check that may not be the branch head; hand the decision to the queue (`gh pr merge --auto`) or pin it (`--match-head-commit`)")
     return findings, exceptions
 
 
@@ -282,17 +322,20 @@ def leg_guardrails(project: Path, state: dict) -> dict:
     import datetime
 
     ladder = _ladder_ids(project)
+    configured = ((state.get("cfg") or {}).get("check") or {}).get("required_jobs")
+    required = tuple(str(j) for j in configured) if isinstance(configured, list) and configured else REQUIRED_JOBS
     findings, exceptions = [], []
     workflows = sorted((project / ".github" / "workflows").glob("*.y*ml")) if (project / ".github" / "workflows").is_dir() else []
     for path in workflows:
-        found, waived = workflow_findings(str(path.relative_to(project)), path.read_text(encoding="utf-8", errors="replace"), ladder)
+        found, waived = workflow_findings(str(path.relative_to(project)), path.read_text(encoding="utf-8", errors="replace"), ladder, required)
         findings += found
         exceptions += waived
-    expired, seen = quarantine_findings(project, datetime.date.today().isoformat())
+    today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    expired, seen = quarantine_findings(project, today)
     findings += expired
     detail = "; ".join(f"{f['file']}:{f['line']} {f['rule']}" + (f" #{f['issue']} {f['test']}" if f["rule"] == "quarantine" else "") for f in findings)
     return _leg("guardrails", "FAIL" if findings else "PASS", detail, findings=findings, exceptions=exceptions,
-                scanned={"workflows": len(workflows), "quarantines": seen})
+                scanned={"workflows": len(workflows), "quarantines": seen}, required_jobs=list(required))
 
 
 LEGS = (("config", leg_config), ("sync", leg_sync), ("tags", leg_tags), ("graph", leg_graph), ("harness", leg_harness),

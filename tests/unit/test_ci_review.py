@@ -431,7 +431,7 @@ def test_a_job_that_flips_on_one_commit_is_a_flake_with_both_runs_and_a_quaranti
     with_a_flip(project)
     data = ci_review.review(project.root, since="7d", now=NOW)
     assert data["flakes"] == [{"name": "replay (lint, typecheck, test, dkify check)", "id": "replay-lint-typecheck-test-dkify-check",
-                              "commit": "a103" * 10, "runs": [7005, 7006], "outcomes": {"7005": "failure", "7006": "success"}, "until": "2026-11-19"}]
+                              "commit": "a103" * 10, "runs": [7005, 7006], "outcomes": {"7005": "failure", "7006": "success"}, "until": "2026-11-19", "issue": None}]
     rate = data["metrics"]["flake_rate"]
     assert rate["value"] == 1.0 and rate["inputs"] == [7005, 7006] and "never a retry" in rate["method"]
     text = ci_review.render_report(data)
@@ -462,9 +462,40 @@ def test_a_flake_is_one_issue_keyed_by_its_marker_with_the_flake_label(project: 
     assert first["created"] == [{"id": "replay-lint-typecheck-test-dkify-check", "number": 95}] and first["not_filed"] == []
     raw = Path(str(project.scenario) + ".calls").read_text()  # the body spans lines; the per-line log splits it
     create = raw[raw.index("issue create "):]
-    assert "--label flake" in create and "<!-- dk-flake:replay-lint-typecheck-test-dkify-check -->" in create and "run 7005" in create and "run 7006" in create
+    assert create.startswith("issue create --title Flake: replay (lint, typecheck, test, dkify check) on a103a103a103 --label flake"), "no run ids in the title"
+    assert "<!-- dk-flake:replay-lint-typecheck-test-dkify-check -->" in create and "run 7005" in create and "run 7006" in create
     assert "quarantine #<this issue> until 2026-11-18" in create and "a103" * 10 in create  # 14 days after the window end (2026-11-04)
     assert any(c.startswith("label create flake") for c in project.calls())
     assert not any("dk-ci-eval" in c for c in project.calls()), "no recommendation: the ci-eval search is not even made"
     second = ci_review.file_issues(ci_review.review(project.root, since="24h", now=NOW.replace(day=4)))
     assert second["existing"] == [{"id": "replay-lint-typecheck-test-dkify-check", "number": 95}] and second["created"] == []
+
+
+def test_a_rerun_attempt_that_turns_red_into_green_is_the_flake_it_is(project: Project) -> None:
+    """T015 (judge on T007): `jobs?filter=all` lists every attempt; attempt 1 failure and attempt 2 success on one run id."""
+    scenario = json.loads(project.scenario.read_text())
+    jobs = scenario["calls"]["api repos/data-kinetic/dk/actions/runs/7005/jobs"]["jobs"]
+    jobs[0]["run_attempt"] = 1
+    jobs.append(dict(jobs[0], id=70052, conclusion="success", run_attempt=2))
+    scenario["calls"]["api repos/data-kinetic/dk/actions/jobs/70052/logs"] = {"__text__": "Cached:    0 cached, 21 total\n"}
+    project.scenario.write_text(json.dumps(scenario))
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    assert data["flakes"] == [{"name": "replay (lint, typecheck, test, dkify check)", "id": "replay-lint-typecheck-test-dkify-check",
+                              "commit": "a103" * 10, "runs": [7005], "outcomes": {"7005": "failure", "7005#2": "success"}, "until": "2026-11-19", "issue": None}]
+    assert data["metrics"]["flake_rate"]["inputs"] == [7005]
+    assert any("runs/7005/jobs" in c for c in project.calls()), "read through the same endpoint, with filter=all as a field"
+    text = ci_review.render_report(data)
+    assert "run 7005 failure, run 7005#2 success" in text and "`quarantine #<issue> until 2026-11-19`" in text
+
+
+def test_pull_request_runs_are_compared_only_with_pull_request_runs(project: Project) -> None:
+    """A `pull_request` run tests the merge ref, a `push` run the commit: the same sha across the two kinds is not one tree."""
+    scenario = json.loads(project.scenario.read_text())
+    pushes = scenario["calls"]["run list --workflow ci.yml --event push"]
+    pushes.append(dict(pushes[0], databaseId=8004, headSha="a103" * 10, conclusion="success", createdAt="2026-11-03T13:50:00Z", updatedAt="2026-11-03T14:02:00Z"))
+    scenario["calls"]["api repos/data-kinetic/dk/actions/runs/8004/jobs"] = {"total_count": 1, "jobs": [
+        {"id": 80041, "name": "replay (lint, typecheck, test, dkify check)", "conclusion": "success", "started_at": "2026-11-03T13:50:00Z", "completed_at": "2026-11-03T14:02:00Z"}]}
+    scenario["calls"]["api repos/data-kinetic/dk/actions/jobs/80041/logs"] = {"__text__": "Cached:    0 cached, 21 total\n"}
+    project.scenario.write_text(json.dumps(scenario))
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    assert data["flakes"] == [] and data["metrics"]["flake_rate"]["value"] == "unmeasured"

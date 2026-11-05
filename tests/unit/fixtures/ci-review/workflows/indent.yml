@@ -1,0 +1,410 @@
+# PLANTED copy of .github/workflows/ci.yml for test_check_guardrails.py (T015, judge on T006): four-space indentation with continue-on-error on the required job.
+  # CI for the dk hub. Two gates of the six in common/plan/hub-target-plan.md § Delivery pipeline live here:
+  #
+  #   replay  — every pull request, every push to main and every merge-queue run, so `ci` reports on the merge group's
+  #             own commit: the queue reads this check's result on that ref. What `dkify check` and the repo's [gates]
+  #             run locally, replayed in under ten minutes, with no Docker image build and no private token: dkify is
+  #             installed from this tree (packages/py/dkify).
+  #   proof   — the merge queue, a nightly run and on demand. The expensive, clean-room proofs: clean clone, the
+  #             docker-marked suites, dkify compatibility, and the pinned platform reader accepting our verdict.
+  #             These never run per push.
+  #
+  # Publish (verdict-<sha>), promote and graduate arrive at F2–F4 as their own workflows. Verification only here:
+  # nothing deploys, publishes or releases.
+  #
+  # DKIFY_TOKEN is read by the proof jobs: the retiring Runner image (apps/dkos-runner/runtime) downloads dkify by sha
+  # from the private repo, and it leaves with the Runner at F3. The reader lane does not use it — the pinned reader is
+  # vendored with a digest, and the optional drift check mints its own token from the `dkify-updater-by-data-kinetic`
+  # GitHub App (`DKIFY_UPDATER_APP_ID`/`DKIFY_UPDATER_PRIVATE_KEY`), because neither the repository token nor that PAT
+  # can read `dk-alchemy-v3`. No value lives in this repo.
+name: ci
+
+on:
+    pull_request:
+    push:
+      branches: [main]
+    merge_group:
+    schedule:
+      - cron: "17 3 * * *"
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    replay:
+      name: replay (lint, typecheck, test, dkify check)
+      continue-on-error: true
+      # Every ref GitHub needs a `ci` result on, which includes the merge queue's own commit: without it the required
+      # check is missing on the merge group and the queue can never land. Nothing in this job reads the event payload
+      # beyond `github.event_name`, so a queue run is the same run on a different ref.
+      if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+      runs-on: ubuntu-latest
+      timeout-minutes: 20
+      steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+          with:
+            persist-credentials: false
+            # dkify's acceptance tests read git history; a shallow clone would leave them unable to. The CI template's
+            # pinned commit belongs to dkify's own repository and is not in this tree's history at any depth.
+            fetch-depth: 0
+        - name: Enable corepack
+          run: corepack enable
+        - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+          with:
+            node-version: "24"
+            cache: pnpm
+            cache-dependency-path: |
+              pnpm-lock.yaml
+              .dk/config.toml  # the gate list: a cache keyed on it cannot outlive a change to it
+        - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+          with:
+            # dkify pins this uv (packages/py/dkify/.github/uv-version.toml); the hub follows it.
+            version: "0.12.23"
+            python-version: "3.12"
+            enable-cache: true
+            cache-dependency-glob: |
+              uv.lock
+              packages/py/dkify/uv.lock
+              .dk/config.toml  # the gate list is an input of the Python gates too
+        # dkify's upgrade-recovery tests reject executables under writable ancestors (/opt/hostedtoolcache is one).
+        # Same remedy as dkify's own CI: a job-owned copy of uv under /tmp.
+        - name: Private runtime for dkify's upgrade recovery tests
+          run: |
+            set -euo pipefail
+            runtime_root=$(mktemp -d /tmp/dkify-ci-runtime.XXXXXXXX)
+            mkdir -m 700 "$runtime_root/bin"
+            cp "$(command -v uv)" "$runtime_root/bin/uv"
+            chmod 755 "$runtime_root/bin/uv"
+            echo "$runtime_root/bin" >> "$GITHUB_PATH"
+            echo "UV_PYTHON_INSTALL_DIR=$runtime_root/python" >> "$GITHUB_ENV"
+        - name: Install JS dependencies
+          run: corepack pnpm install --frozen-lockfile
+        - name: Install Python dependencies
+          run: uv sync --frozen
+        - name: Lint, typecheck, test (Turborepo, including dkify's and the factory's suites through their wrappers; the compose e2e specs need the Runner image and run in proof)
+          run: corepack pnpm run check:replay
+        - name: Factory and conformance contract tests
+          run: uv run --frozen pytest -q apps/factory/tests tests/conformance
+        - name: Check set
+          run: node tools/scripts/checkset.mjs
+        - name: Adoption check
+          run: node tools/adoption/check.mjs
+        - name: Install dkify from this tree
+          run: uv tool install ./packages/py/dkify && dkify --version
+        - name: Gate list and checkset for this commit
+          id: checkset
+          run: |
+            set -euo pipefail
+            checkset=$(dkify ci checkset)
+            echo "checkset=${checkset}" >> "$GITHUB_OUTPUT"
+            dkify --json gates list > "checkset-${checkset}.json"
+            {
+              echo '### Gates replayed for this commit'
+              echo ''
+              echo "checkset: \`${checkset}\`"
+              echo ''
+              echo '```'
+              dkify gates list
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+        # The run's own claim about what it checked, per commit: `dkify report review --ci` compares it with the
+        # local attempt's list. One producer (this step), one definition (`dkify ci checkset`).
+        - name: Publish the gate list as checkset-<sha>
+          uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+          with:
+            name: checkset-${{ steps.checkset.outputs.checkset }}
+            path: checkset-*.json
+            if-no-files-found: error
+            retention-days: 30
+        - name: dkify check
+          run: dkify check
+
+    # What a merge-queue or nightly run has to prove: only the subjects whose paths moved (#006, FR-004).
+    # A docs-only change matches none of them, so every `proof` job skips and the merge is exempt: there is no runtime
+    # proof to make for a change that touches no code. `merge_group` and `schedule` support no `paths:` filter, so the
+    # decision is made here, from the diff the queue hands us.
+    changes:
+      name: "proof: what moved"
+      if: github.event_name != 'pull_request' && github.event_name != 'push'
+      runs-on: ubuntu-latest
+      permissions:
+        contents: read
+      outputs:
+        docker: ${{ steps.paths.outputs.docker }}
+        compat: ${{ steps.paths.outputs.compat }}
+        clean: ${{ steps.paths.outputs.clean }}
+      steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+          with:
+            fetch-depth: 0
+            persist-credentials: false
+        - id: paths
+          name: The paths this run touches
+          run: |
+            set -euo pipefail
+            if [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then
+              git diff --name-only "${{ github.event.merge_group.base_sha }}" HEAD > changed.txt
+            else
+              git ls-files > changed.txt
+            fi
+            echo "changed:"; sed 's/^/  /' changed.txt
+            hits() { if grep -Eq "$1" changed.txt; then echo true; else echo false; fi; }
+            echo "docker=$(hits '^(apps|containers)/|^infra/compose/|^tests/e2e/|Dockerfile|uv\.lock$')" >> "$GITHUB_OUTPUT"
+            echo "compat=$(hits '^packages/py/dkify/')" >> "$GITHUB_OUTPUT"
+            echo "clean=$(hits '^(apps|packages|tools|tests|schemas|catalog|infra)/')" >> "$GITHUB_OUTPUT"
+
+    clean-proof:
+      name: "proof: clean clone"
+      needs: changes
+      if: github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.clean == 'true'
+      runs-on: ubuntu-latest
+      timeout-minutes: 60
+      env:
+        DKIFY_TOKEN: ${{ secrets.DKIFY_TOKEN }}
+      steps:
+        - name: Require DKIFY_TOKEN (the retiring Runner image build needs it; leaves at F3)
+          run: |
+            if [ -z "${DKIFY_TOKEN}" ]; then
+              echo "::error::Secret DKIFY_TOKEN is not available. The pinned Runner image build needs it; this job does not skip without it."
+              exit 1
+            fi
+        - name: Free disk
+          run: |
+            sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+            sudo docker image prune -af >/dev/null || true
+            df -h /
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+          with:
+            persist-credentials: false
+        - name: Enable corepack
+          run: corepack enable
+        - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+          with:
+            node-version: "24"
+        - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+          with:
+            python-version: "3.12"
+            enable-cache: false
+        - name: Clean-clone proof (fresh caches by design)
+          run: bash tools/scripts/clean-proof.sh "$GITHUB_WORKSPACE" "$GITHUB_SHA"
+
+    compat:
+      name: "proof: dkify compatibility"
+      needs: changes
+      if: github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.compat == 'true'
+      runs-on: ubuntu-latest
+      timeout-minutes: 30
+      steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+          with:
+            persist-credentials: false
+        - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+          with:
+            python-version: "3.12"
+            enable-cache: false
+        - name: dkify compatibility, installed from this tree
+          run: |
+            export DKIFY_COMPAT_SOURCE="$GITHUB_WORKSPACE/packages/py/dkify"
+            bash tools/scripts/dkify-compat.sh
+
+    docker:
+      name: "proof: docker-marked suites"
+      needs: changes
+      if: github.event_name != 'pull_request' && github.event_name != 'push' && needs.changes.outputs.docker == 'true'
+      runs-on: ubuntu-latest
+      timeout-minutes: 45
+      env:
+        DKIFY_TOKEN: ${{ secrets.DKIFY_TOKEN }}
+      steps:
+        - name: Require DKIFY_TOKEN (the retiring Runner image build needs it; leaves at F3)
+          run: |
+            if [ -z "${DKIFY_TOKEN}" ]; then
+              echo "::error::Secret DKIFY_TOKEN is not available. The runtime image build needs it; this job does not skip without it."
+              exit 1
+            fi
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+          with:
+            persist-credentials: false
+        - name: Enable corepack
+          run: corepack enable
+        - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+          with:
+            node-version: "24"
+            cache: pnpm
+            cache-dependency-path: |
+              pnpm-lock.yaml
+              .dk/config.toml  # the gate list: a cache keyed on it cannot outlive a change to it
+        - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+          with:
+            python-version: "3.12"
+            enable-cache: true
+            cache-dependency-glob: |
+              uv.lock
+              .dk/config.toml
+        - name: Install JS dependencies
+          run: corepack pnpm install --frozen-lockfile
+        - name: Install Python dependencies
+          run: uv sync --frozen
+        - name: Free runner disk (the image build, compose and Playwright need it)
+          run: |
+            set -euo pipefail
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+            docker system prune -af || true
+            df -h /
+        - name: Build the pinned runtime image (a missing image fails)
+          run: corepack pnpm --filter @dk/dkos-runner run test:docker:build
+        # The Runner's supported host is root (it chowns bind-mounted trees to uid 1000); run as root from the synced venv.
+        - name: Runner docker-marked tests (as root)
+          working-directory: apps/dkos-runner
+          run: sudo env "PATH=$PATH" "$GITHUB_WORKSPACE/.venv/bin/python" -m pytest -m docker -rs -p no:cacheprovider
+        - name: Compose e2e specs (need the Runner image)
+          run: corepack pnpm run test:e2e
+        - name: dkify wall-clock budgets
+          # The budgets are dkify's own (`tests/acceptance/conftest.py`), measured on an idle machine. On a 2-vCPU shared
+          # runner the tag gate's p95 measured 85.2 ms against an 80 ms budget while sitting at 46 ms at rest, so the lane
+          # runs with the slack that knob exists for; every raw timing is still printed and a real regression still fails.
+          env:
+            DKIFY_BUDGET_SLACK: "1.5"
+          run: corepack pnpm --filter @dk/dkify run test:timing
+
+    # The receipt the publisher binds a landed commit to (FR-013): what this queue run actually proved, written from the
+    # run's own observations. It runs even when a proof failed or was cancelled (`always()`), because a receipt recording
+    # the failure is what lets the publisher refuse it, while no receipt at all cannot be told apart from a run that never
+    # happened. Nothing is installed: `merge_group.head_sha` is the merge group's own commit (`github.sha`), so the
+    # checkout is the commit every proof ran against and `git rev-parse` gives its tree; `dkify ci checkset` is stdlib
+    # over that checkout (it runs under `python3 -S`, no site-packages). Each exclusion quotes the pattern the `changes`
+    # job tested, so a skip is explained rather than asserted. Its last step reads the uploaded file back through
+    # `--require-pass`, so this job's own result is the receipt's verdict: a queue run cannot report success for a
+    # receipt that records an in-scope failure.
+    receipt:
+      name: "proof: receipt"
+      if: always() && github.event_name == 'merge_group'
+      needs: [changes, clean-proof, compat, docker]
+      runs-on: ubuntu-latest
+      timeout-minutes: 10
+      permissions:
+        contents: read
+      steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+          with:
+            persist-credentials: false
+        - name: The tree and checkset this run proved
+          id: subject
+          run: |
+            set -euo pipefail
+            tree=$(git rev-parse 'HEAD^{tree}')
+            checkset=$(PYTHONPATH=packages/py/dkify/src python3 -m dkify ci checkset)
+            echo "tree=${tree}" >> "$GITHUB_OUTPUT"
+            echo "checkset=${checkset}" >> "$GITHUB_OUTPUT"
+        - name: Compose the receipt
+          env:
+            DK_REPOSITORY: ${{ github.repository }}
+            DK_WORKFLOW: .github/workflows/ci.yml
+            DK_RUN_ID: ${{ github.run_id }}
+            DK_RUN_ATTEMPT: ${{ github.run_attempt }}
+            DK_EVENT: ${{ github.event_name }}
+            DK_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+            DK_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+            DK_TREE: ${{ steps.subject.outputs.tree }}
+            DK_CHECKSET: ${{ steps.subject.outputs.checkset }}
+            DK_CHANGES_RESULT: ${{ needs.changes.result }}
+            # One observation per proof job: its own outcome, and whether the `changes` job selected its subject. A
+            # failure or a cancellation is recorded as that, never as the proof it was not.
+            DK_JOBS: |
+              [
+                {"job": "clean-proof", "result": "${{ needs.clean-proof.result }}", "selected": ${{ needs.changes.outputs.clean == 'true' }}},
+                {"job": "compat", "result": "${{ needs.compat.result }}", "selected": ${{ needs.changes.outputs.compat == 'true' }}},
+                {"job": "docker", "result": "${{ needs.docker.result }}", "selected": ${{ needs.changes.outputs.docker == 'true' }}}
+              ]
+            # The documented reason each subject's exclusion carries, quoting the pattern the `changes` step tested. A
+            # skip whose subject moved, or one with no reason here, is a refusal: an unexplained exclusion proves nothing.
+            DK_EXCLUSIONS: |
+              {
+                "clean-proof": "no path matching ^(apps|packages|tools|tests|schemas|catalog|infra)/ moved in the queue diff",
+                "compat": "no path matching ^packages/py/dkify/ moved in the queue diff",
+                "docker": "no path matching ^(apps|containers)/|^infra/compose/|^tests/e2e/|Dockerfile|uv\\.lock$ moved in the queue diff"
+              }
+          run: node tools/scripts/proof-receipt.mjs --out proof-receipt.json
+        - name: Publish the receipt
+          uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+          with:
+            name: proof-receipt-${{ github.event.merge_group.head_sha }}
+            path: proof-receipt.json
+            if-no-files-found: error
+            retention-days: 30
+        # Last on purpose, and after the upload: the same file read back is this job's verdict. A receipt that records
+        # an in-scope proof as failure or cancelled fails the job (the artifact above already carries the evidence the
+        # publisher refuses on); an excluded subject is not a failure. Without this step the job would succeed while
+        # its own receipt recorded a failed proof, and the queue would read that as proof.
+        - name: Refuse a receipt whose in-scope proof did not pass
+          run: node tools/scripts/proof-receipt.mjs --require-pass proof-receipt.json
+
+    # The reader is the one proof that is not path-scoped: every commit that lands main publishes a verdict, so the
+    # pinned reader must accept the document our producer writes whatever the diff touched. There is no `needs: changes`
+    # here for the same reason — nothing in this job reads that job's outputs, and a docs-only merge is exactly the case
+    # whose verdict has a `not_selected` run.
+    #
+    # Two modes, and neither skips. The pinned reader is committed with its provenance and a digest
+    # (`tests/conformance/vendor/dkav3-ci-verdict-0570932.py`), so with no secret at all this job runs the vendored
+    # bytes and every case passes or fails against them. When the org's GitHub App can mint a token for
+    # `dk-alchemy-v3`, the suite instead fetches the same path at the pinned ref, refuses any byte that is not the
+    # vendored sha256 — the drift check — and runs the fetched file. The App secrets are optional by design, and the
+    # step summary always names the mode that ran.
+    verdict-reader:
+      name: "proof: the pinned reader accepts the document"
+      if: github.event_name != 'pull_request' && github.event_name != 'push'
+      runs-on: ubuntu-latest
+      timeout-minutes: 15
+      permissions:
+        contents: read
+        actions: read
+      steps:
+        - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+          with:
+            persist-credentials: false
+        - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+          with:
+            node-version: "24"
+        - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+          with:
+            python-version: "3.12"
+            enable-cache: false
+        # GitHub rejects `secrets.*` in a step `if:`, so the mint step always runs and is allowed to fail: absent or
+        # unusable App secrets leave `steps.app.outputs.token` empty (and no token is printed), and the test step picks
+        # its mode from that output rather than from the secrets.
+        - id: app
+          name: Mint a token for the private reader repository (optional)
+          continue-on-error: true
+          uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+          with:
+            app-id: ${{ secrets.DKIFY_UPDATER_APP_ID }}
+            private-key: ${{ secrets.DKIFY_UPDATER_PRIVATE_KEY }}
+            owner: data-kinetic
+            repositories: dk-alchemy-v3
+            permission-contents: read
+        - name: The pinned reader accepts the document
+          # The ref is the mode switch the suite reads: set (with a token) it fetches and byte-compares; empty it runs
+          # the vendored copy. Same pin as `data-kinetic/dk-alchemy-v3@0570932`, the reader's release ref.
+          env:
+            GH_TOKEN: ${{ steps.app.outputs.token }}
+            DK_ALCHEMY_REF: ${{ steps.app.outputs.token != '' && '057093241523a3c9c56a935530b625dfee6bf6c2' || '' }}
+          run: uv run --frozen pytest -q tests/conformance/test_alchemy_reader.py
+        - name: Say which mode proved the reader
+          if: always()
+          env:
+            MINTED: ${{ steps.app.outputs.token != '' }}
+          run: |
+            set -euo pipefail
+            vendored=tests/conformance/vendor/dkav3-ci-verdict-0570932.py
+            # The copy's own provenance line; `test_alchemy_reader.py` fails if the bytes stop hashing to it.
+            digest=$(awk '/^# Sha256:/ {print $3; exit}' "${vendored}")
+            if [ "${MINTED}" = "true" ]; then
+              echo "- reader lane: **fetched** \`data-kinetic/dk-alchemy-v3@0570932\` — the fetched bytes hashed to the vendored sha256 \`${digest}\`, so the vendored copy is current." >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- reader lane: **vendored** \`tests/conformance/vendor/dkav3-ci-verdict-0570932.py\` at sha256 \`${digest}\` — no App token was minted (\`DKIFY_UPDATER_APP_ID\`/\`DKIFY_UPDATER_PRIVATE_KEY\`), so no drift check ran." >> "$GITHUB_STEP_SUMMARY"
+            fi

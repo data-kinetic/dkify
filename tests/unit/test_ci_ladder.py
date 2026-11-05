@@ -123,7 +123,8 @@ def test_a_canary_refuted_on_day_three_reverts_to_shadow_resets_and_opens_an_iss
     assert change["tier"] == "shadow" and change["validated_days"] == 0 and change["last"] == {"result": "refuted", "date": "2026-11-05"}
     assert change["history"][-1] == {"date": "2026-11-05", "event": "reverted", "from": "canary", "to": "shadow", "values": {"queue_wait_p50": 1051}}
     assert change["baseline"] == {"queue_wait_p50": 590}, "a refutation never touches the baseline"
-    assert res["issue"]["title"].startswith("Ladder: canary-day3 refuted") and "1051" in res["issue"]["body"] and res["issue"]["phase"] == "pre-launch"
+    assert res["issue"]["title"].startswith("Ladder: canary-day3 —") and "Refuted on 2026-11-05" in res["issue"]["body"]
+    assert "1051" in res["issue"]["body"] and res["issue"]["phase"] == "pre-launch"
 
 
 def test_validated_days_graduate_only_with_the_label_else_the_day_says_eligible(project: Project) -> None:
@@ -197,7 +198,7 @@ def test_the_review_carries_the_ladder_results_and_writes_the_baseline(project: 
     assert entry(saved, "canary-day3")["tier"] == "shadow", "--write saves the day's ladder"
     baseline = (project.root / "common" / "ci-reviews" / "baseline.md").read_text()
     assert "# Baseline" in baseline and "canary-day3" in baseline and "590" in baseline and "selection-017" in baseline
-    assert "2026-11-05" in baseline
+    assert "| Change | Baseline taken | Baseline |" in baseline and "| shadow |" not in baseline and "Validated" not in baseline, "only baselines: no tier, count or last result"
 
 
 def test_without_write_the_ladder_file_is_untouched(project: Project) -> None:
@@ -229,3 +230,81 @@ def test_ci_ladder_lists_graduate_refuses_without_the_label_and_revert_records_w
     assert entry(saved, "canary-day3")["tier"] == "shadow" and entry(saved, "canary-day3")["history"][-1]["because"] == "the queue wait regressed on day 3"
     assert cli.main(["--json", "ci", "ladder", "revert", "canary-day3"]) == 2, "--because is required"
     assert cli.main(["--json", "ci", "ladder", "graduate", "nope"]) == 2
+
+
+# ----------------------------------------------------------------------------- T015 (judge on T009): the follow-ups
+
+
+def test_a_same_day_rerun_counts_nothing_and_reverts_nothing(project: Project) -> None:
+    seeded(project)
+    ladder, first = day(project)
+    ci_review.save_ladder(project.root, ladder)
+    again = ci_review.load_ladder(project.root)
+    results = ci_review.evaluate_ladder(again, ci_review.review(project.root, since="7d", now=NOW), has_label=lambda issue: False)
+    assert again == ladder, "the second evaluation of one day changes nothing"
+    rerun = {r["id"]: r for r in results}
+    assert all(r["repeated"] for r in results) and rerun["canary-day3"]["result"] == "refuted" and entry(again, "canary-day3")["tier"] == "shadow"
+    assert rerun["shadow-eligible"]["eligible"] is True and entry(again, "shadow-eligible")["validated_days"] == 7
+    text = ci_review.render_report(dict(ci_review.review(project.root, since="7d", now=NOW), ladder=results))
+    assert "already recorded today" in text
+
+
+def test_every_change_owns_one_issue_whose_number_is_written_into_the_ladder(project: Project) -> None:
+    seeded(project)
+    (project.root / ".dk" / "config.toml").write_text('agents = ["claude"]\n\n[ci-review]\nlandings_min = 100\n')
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    assert [i["id"] for i in data["ladder_issues"]] == ["selection-017", "canary-day3", "shadow-eligible", "enforced-refuted", "delta-holds"]
+    numbers = {cid: 60 + i for i, cid in enumerate(i["id"] for i in data["ladder_issues"])}
+    project.extend({"label create*": "", "issue list --state all --search dk-ladder in:body": [],
+                    "issue create*": {"__seq__": [f"https://github.com/data-kinetic/dk/issues/{n}" for n in numbers.values()]}})
+    outcome = ci_review.file_issues(data)
+    assert [c["number"] for c in outcome["created"]] == list(numbers.values()) and outcome["not_filed"] == []
+    assert {c["id"]: c["issue"] for c in data["_ladder"]["changes"]} == numbers, "graduation reads the number from the ladder"
+    raw = Path(str(project.scenario) + ".calls").read_text()
+    assert "<!-- dk-ladder:shadow-eligible -->" in raw and "Eligible for canary" in raw and "ladder:graduate" in raw
+    assert "--label ci-eval --label pre-launch" in raw.split("issue create --title Ladder: canary-day3", 1)[1].split("\n", 1)[0]
+    quiet = raw.split("issue create --title Ladder: selection-017", 1)[1].split("\n", 1)[0]
+    assert "--label ci-eval --body" in quiet and "pre-launch" not in quiet, "a quiet change gets no phase label"
+    written = ci_review.write_report(project.root, data)
+    assert entry(ci_review.load_ladder(project.root), "shadow-eligible")["issue"] == numbers["shadow-eligible"]
+    assert written["ladder"] == ".dk/ci/ladder.json"
+
+
+def test_a_malformed_predicate_refuses_its_entry_and_the_day_goes_on(project: Project) -> None:
+    path = seeded(project)
+    ladder = json.loads(path.read_text())
+    entry(ladder, "delta-holds")["predicate"] = "queue_wait_p50 ~ 3"
+    path.write_text(json.dumps(ladder))
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    by = {r["id"]: r for r in data["ladder"]}
+    assert by["delta-holds"]["result"] == "refused" and "predicate" in by["delta-holds"]["refused"]
+    assert by["canary-day3"]["result"] == "refuted" and by["shadow-eligible"]["result"] == "validated"
+    assert "refused:" in ci_review.render_report(data) and entry(data["_ladder"], "delta-holds")["validated_days"] == 1
+
+
+def test_the_enforced_tiers_uncounted_landings_are_said(project: Project, capsys) -> None:
+    from dkify import cli
+
+    path = seeded(project)
+    ladder = json.loads(path.read_text())
+    entry(ladder, "enforced-refuted")["predicate"] = "publish_refusals == 1"  # validated today, so it stays enforced
+    path.write_text(json.dumps(ladder))
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    text = ci_review.render_report(data)
+    assert "500-landings rule (FR-016) is not counted" in text
+    assert cli.main(["ci", "ladder"]) == 0 and "500-landings" in capsys.readouterr().out
+    ci_review.write_report(project.root, data)
+    assert "500-landings" in (project.root / "common" / "ci-reviews" / "baseline.md").read_text()
+
+
+def test_the_baseline_file_is_byte_stable_across_days_without_a_graduation(project: Project) -> None:
+    seeded(project)
+    first = ci_review.write_report(project.root, ci_review.review(project.root, since="7d", now=NOW))
+    baseline = project.root / first["baseline"]
+    before = baseline.read_bytes()
+    ladder = ci_review.load_ladder(project.root)
+    for change in ladder["changes"]:
+        change["last"] = {"result": "validated", "date": "2026-11-04"}  # yesterday: tomorrow's run counts again
+    ci_review.save_ladder(project.root, ladder)
+    ci_review.write_report(project.root, ci_review.review(project.root, since="7d", now=NOW))
+    assert baseline.read_bytes() == before
