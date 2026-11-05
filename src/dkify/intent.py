@@ -577,7 +577,7 @@ def run_create(args) -> int:
 
 
 def register(sub) -> None:
-    """`dkify intent`: one group, four verbs; `create` here, `check`/`split`/`submit` below."""
+    """`dkify intent`: one group, five verbs; `create` here, `check`/`split`/`submit` below, `sweep` in intent_sweep."""
     parser = sub.add_parser("intent", help="create, check, split and submit intents: the door in, and the shape gate")
     actions = parser.add_subparsers(dest="action", metavar="<intent>")
     new = actions.add_parser("create", help="write the next numbered intent from the packaged template")
@@ -597,6 +597,16 @@ def register(sub) -> None:
     submit = actions.add_parser("submit", help="check it, set it ready, and commit it as one record")
     submit.add_argument("target", metavar="NNN", help="the intent to submit: a path, or its number")
     submit.set_defaults(fn=run_submit)
+    sweep = actions.add_parser("sweep", help="derive every intent's status from the tree and the refs, and rewrite "
+                                             "status: and updated: to match (exit 1 while anything changes)")
+    sweep.add_argument("--dry-run", action="store_true", help="print every change with its evidence and write nothing")
+    sweep.set_defaults(fn=run_sweep)
+
+
+def run_sweep(args) -> int:
+    from dkify import intent_sweep
+
+    return intent_sweep.cmd_sweep(args)
 
 
 # ----------------------------------------------------------------------------- check

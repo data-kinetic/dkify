@@ -82,7 +82,9 @@ def snapshot(root: Path) -> dict[Path, bytes]:
 
 
 def sweep_module():
-    return pytest.importorskip("dkify.intent_sweep")  # T001 lands the tests red; T002 lands the module
+    from dkify import intent_sweep  # T001 landed these red (importorskip until T002); T002 landed the module
+
+    return intent_sweep
 
 
 def by_id(report) -> dict[str, object]:
@@ -154,7 +156,8 @@ def test_the_sweep_rewrites_only_status_and_updated(tmp_path: Path) -> None:
             assert diff == [], f"{iid} unchanged"
             continue
         keys = sorted(b.split(":")[0] for _, b in diff)
-        assert keys == ["status", "updated"], f"{iid}: only the two frontmatter lines move, got {diff}"
+        assert keys in (["status", "updated"], ["status"]), f"{iid}: only the two frontmatter lines move, got {diff}"
+        # an intent already touched today keeps its `updated:` byte-equal; every other one moves to today
         meta = intent.Document(path).meta
         assert meta["status"] == EXPECTED[iid] and meta["updated"] == intent.today()
     assert {s.id: s.derived for s in sweep.sweep(root, dry_run=True).states} == EXPECTED
@@ -220,7 +223,7 @@ def test_a_shape_violation_keeps_draft_and_names_it(tmp_path: Path) -> None:
     sweep = sweep_module()
     root = build(tmp_path)
     path = intents(root)["018"]
-    path.write_text(path.read_text().replace("## Outcome", "## Outcomes", 1))
+    path.write_text(path.read_text().replace('appetite: "three stages"', 'appetite: "whenever"', 1))
     expected = intent.first_violation(intent.Document(path))
     assert expected is not None, "the planted edit is a violation"
     state = by_id(sweep.sweep(root, dry_run=False))["018"]
