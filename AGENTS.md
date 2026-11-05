@@ -67,6 +67,7 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-debug` — Find and fix problems — a reported bug, a failed dkify run, or a whole-app audit — by reproducing first, fixing the cause, proving the fix, and drafting issues for what is left.
 - `/dk-harness` — Author or extend this app's harness — the repo-local skills (and optional CLI) that teach every agent how to operate this app — then verify it renders and its CLI contract holds.
 - `/dk-implement` — Implement a feature's pending tasks in this session, one at a time — begin, do exactly that task, verify. Green commits; red is rolled back and fixed or escalated.
+- `/dk-intents` — Sweep the intents folder — every intent's status set from what the tree proves, the board written with its resume point, a dated cleanup note in each in-progress feature's memory, and the next intent to start named. Proposes; never starts, plans or merges.
 - `/dk-land` — Land a feature in one step — its leftovers become phase-labelled GitHub issues, then its PR is pushed, enqueued and watched until it merges on green, with a fix loop bounded at three rounds.
 - `/dk-memory-audit` — Audit project memories, principles, constitution, decisions, lessons, grounding and agent instructions for contradictions, stale claims and enforcement gaps; return evidence-linked recommendations without editing sources.
 - `/dk-model` — Seed the product model of a project from its grounding notes and code (init), or bring the nodes a change touched up to date (update).

@@ -1,0 +1,786 @@
+"""`dkify intent sweep`: every intent's status derived from what the tree and the refs prove, and nothing else moved.
+
+The rule (feature 023, FR-001): `complete` when every feature the intent lists has every task ticked or held with a
+reason and the folder's last commit is on the default branch; `in-progress` when a feature exists with open rows, an
+open stage, or on an unmerged ref; `ready` when no feature exists and the shape check is clean; `draft` otherwise.
+`deferred` and `superseded` are a person's and are never touched; `complete` with no feature is a person's too (002).
+The sweep reads git and the tree only — never `gh` — and a feature folder that is not in the checkout is read from the
+refs the way the intent allocator reads them (`git ls-tree <ref>:.dk/specs`), so a `main` checkout sees a branch's work.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dkify import emit, paths
+
+PERSON_SET = ("deferred", "superseded")
+NUMBER = re.compile(r"^(\d{3,})-")
+ACTIVE = re.compile(r"^\*\*Status\*\*:\s*Active\b", re.M)
+HELD_NOTE = re.compile(r"\((?:deferred|blocked)\s*[—\-–:]\s*(.*?)\)(?=\s*\[|\s*$)")  # up to the note's own close
+BLOCKER_HEADING = re.compile(r"^##\s+(?P<id>T\d+-B\d+|B\d+)\s*[—\-–]\s*(?P<title>.+?)\s*(?:\((?P<date>\d{4}-\d{2}-\d{2})\))?\s*$", re.M)
+ROADMAP_ROW = re.compile(r"^\|\s*`(?P<id>\d{3})-(?P<slug>[a-z0-9-]+)`\s*\|(?P<rest>.*)\|\s*$", re.M)
+PARKED_ROW = re.compile(r"^\|(?P<cells>.+)\|\s*$", re.M)
+BOARD_SCHEMA = "dk.intent-board.v1"
+APPETITE_RANK = {"one pr": 1, "one stage": 2, "two stages": 3, "three stages": 4}
+NEEDS_PRS = re.compile(r"needs\s+(\d+)\s+PRs?\b", re.I)
+UNTIL = re.compile(r"\b(?:until|due)\s+(\d{4}-\d{2}-\d{2})\b", re.I)   # R3's two words; "superseded by 2026-…" is not a date
+BOARD = Path(".dk") / "intents" / "STATUS.md"
+UPDATED = re.compile(r"^updated: .*$", re.M)
+
+
+class SweepError(Exception):
+    """A precondition the sweep cannot read past: not a git checkout, an unreadable intent."""
+
+
+@dataclass
+class Evidence:
+    """What one listed feature proves, read from the checkout or from a ref."""
+
+    feature: str
+    ref: str | None              # None: the folder is in the checkout
+    landed: int
+    total: int
+    held: list[str]
+    open: list[str]
+    stage_state: str | None      # the stage file's Pipeline state, when it has one
+    blockers: int                # active entries in memory/blockers.md
+    last_commit: str | None      # the newest commit touching the folder, on the ref read
+    merged: bool | None          # on the default branch; None when git cannot say
+    default_branch: str | None
+    landing: str | None = None   # memory/land.json's merge sha, when the feature landed through `dkify land`
+    pr: int | None = None        # memory/land.json's PR number, when present
+    held_reasons: dict[str, str] = field(default_factory=dict)   # held row id → its (deferred — …) note
+    blocker_entries: list[dict] = field(default_factory=list)    # active memory/blockers.md entries
+
+    @property
+    def finished(self) -> bool:
+        return not self.open and self.total > 0
+
+    def summary(self) -> str:
+        where = f"on ref {self.ref}" if self.ref else "in the checkout"
+        if self.merged is True:
+            merge = f"merged on {self.default_branch}"
+        elif self.merged is False:
+            merge = f"not merged on {self.default_branch or 'the default branch'}"
+        else:
+            merge = "merge state unknown"
+        stage = f"; stage {self.stage_state}" if self.stage_state else ""
+        blockers = f"; {self.blockers} active blocker(s)" if self.blockers else ""
+        held = f", {len(self.held)} held ({', '.join(self.held)})" if self.held else ""
+        held_open = [f"{tid}: {self.held_reasons.get(tid, 'held')}" for tid in self.held if tid in self.open]
+        still = f"; held but open: {'; '.join(held_open)}" if held_open else ""
+        return (f"{self.feature}: {self.landed}/{self.total} ticked{held}, {len(self.open)} open{still}{stage}{blockers}; "
+                f"{where}, {merge}")
+
+    def as_dict(self) -> dict:
+        return {"feature": self.feature, "ref": self.ref, "landed": self.landed, "total": self.total, "held": self.held,
+                "open": self.open, "stage": self.stage_state, "blockers": self.blockers, "last_commit": self.last_commit,
+                "merged": self.merged, "landing": self.landing, "pr": self.pr}
+
+
+@dataclass
+class State:
+    """One intent: what its file says, what the evidence says, and why."""
+
+    id: str
+    path: Path
+    status: str
+    derived: str
+    evidence: list[str]
+    features: list[Evidence] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    numbering: list[str] = field(default_factory=list)
+    violation: str | None = None
+    title: str = ""
+    kind: str = ""
+    appetite: str = ""
+    depends_on: list[str] = field(default_factory=list)
+    applied: bool = False        # this sweep wrote the change: the file no longer lags the evidence
+
+    @property
+    def changed(self) -> bool:
+        return self.derived != self.status
+
+    @property
+    def lagging(self) -> bool:
+        return self.changed and not self.applied
+
+    @property
+    def feature(self) -> str | None:
+        return self.features[0].feature if self.features else None
+
+    @property
+    def ref(self) -> str | None:
+        return next((e.ref for e in self.features if e.ref), None)
+
+    def as_dict(self) -> dict:
+        return {"id": self.id, "path": self.path.as_posix(), "title": self.title, "kind": self.kind, "appetite": self.appetite,
+                "status": self.status, "derived": self.derived, "changed": self.changed, "evidence": self.evidence,
+                "features": [e.as_dict() for e in self.features], "missing": self.missing, "numbering": self.numbering,
+                "violation": self.violation, "depends_on": self.depends_on, "applied": self.applied, "lagging": self.lagging}
+
+
+@dataclass
+class Report:
+    dry_run: bool
+    states: list[State]
+    sha: str | None
+    date: str
+    default_branch: str | None
+    skipped: list[str] = field(default_factory=list)   # intent files not yet committed: still being written, not swept
+
+    @property
+    def changes(self) -> list[State]:
+        return [s for s in self.states if s.changed]
+
+    @property
+    def numbering(self) -> list[str]:
+        return [line for s in self.states for line in s.numbering]
+
+    @property
+    def missing(self) -> list[str]:
+        return [line for s in self.states for line in s.missing]
+
+    def as_dict(self) -> dict:
+        return {"dry_run": self.dry_run, "sha": self.sha, "date": self.date, "default_branch": self.default_branch,
+                "states": [s.as_dict() for s in self.states], "changes": [s.id for s in self.changes],
+                "numbering": self.numbering, "missing": self.missing, "skipped": self.skipped}
+
+
+# ----------------------------------------------------------------------------- git: the clone's view
+
+
+def default_branch(project: Path) -> str | None:
+    """The configured default branch (`tags.default_branch`: `origin/HEAD` from disk, else main/master; R1), else
+    `origin/HEAD` by git, else the first of origin/main, origin/master, main, master that exists."""
+    from dkify import tags
+
+    configured = tags.default_branch(project)
+    if configured and paths.git(project, "rev-parse", "--verify", "-q", f"{configured}^{{commit}}") is not None:
+        return configured
+    head = paths.git(project, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    if head:
+        return head.strip().removeprefix("refs/remotes/")
+    for candidate in ("origin/main", "origin/master", "main", "master"):
+        if paths.git(project, "rev-parse", "--verify", "-q", f"{candidate}^{{commit}}") is not None:
+            return candidate
+    return None
+
+
+def refs(project: Path) -> list[str]:
+    """Every branch this clone has, local then remote, as git addresses them (`origin/x`), the allocator's view."""
+    out = paths.git(project, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes") or ""
+    found = []
+    for ref in out.split():
+        if ref.endswith("/HEAD"):
+            continue
+        found.append(ref.removeprefix("refs/heads/").removeprefix("refs/remotes/"))
+    return found
+
+
+def is_ancestor(project: Path, commit: str, branch: str) -> bool | None:
+    """One git call: the merge base equals the commit when the commit is on the branch; exit 1 (no common history)
+    is False; any other failure is None (unknown, and `complete` is never set from it)."""
+    out = paths.git(project, "merge-base", commit, branch, ok=(0, 1))
+    if out is None:
+        return None
+    base = out.strip()
+    if not base:
+        return False
+    full = paths.git(project, "rev-parse", "--verify", "-q", f"{commit}^{{commit}}")
+    return bool(full) and base == full.strip()
+
+
+def _read(project: Path, ref: str | None, rel: str) -> str | None:
+    if ref is None:
+        path = project / rel
+        return path.read_text(encoding="utf-8") if path.is_file() else None
+    return paths.git(project, "show", f"{ref}:{rel}")
+
+
+def find_feature(project: Path, name: str) -> str | None | bool:
+    """Where the folder is: None for the checkout, a ref name, or False when no ref has it."""
+    if (project / ".dk" / "specs" / name).is_dir():
+        return None
+    if paths.git_root(project) is None:
+        return False
+    candidates = refs(project)
+    ordered = sorted(candidates, key=lambda r: (r.split("/")[-1] != name, r.startswith("origin/"), r))
+    for ref in ordered:
+        listed = (paths.git(project, "ls-tree", "--name-only", f"{ref}:.dk/specs") or "").split()
+        if name in listed:
+            return ref
+    return False
+
+
+def evidence(project: Path, name: str, default: str | None) -> Evidence | None:
+    """The folder's proof, from the checkout or the first ref that holds it; None when nothing has it."""
+    from dkify import stage, tasks
+
+    where = find_feature(project, name)
+    if where is False:
+        return None
+    ref = where
+    rel = f".dk/specs/{name}"
+    text = _read(project, ref, f"{rel}/tasks.md")
+    rows = tasks.parse_text(text, Path(rel) / "tasks.md").rows if text else []
+    landed = [r.id for r in rows if r.done]
+    held = [r.id for r in rows if r.held]
+    reasons = {r.id: (m[1].strip() if (m := HELD_NOTE.search(r.raw)) else "") for r in rows if r.held}
+    # FR-001: only a ticked row or a ⏸ deferred row with a reason counts towards complete; a ⛔ blocked row, and a
+    # held row with no reason, are open work (T011, judge finding)
+    open_rows = [r.id for r in rows if not r.done and not (r.held == "deferred" and reasons.get(r.id))]
+    stage_text = _read(project, ref, f"{rel}/stage-status.md")
+    stage_state = stage.parse_text(stage_text).pipeline_state if stage_text else None
+    blockers_text = _read(project, ref, f"{rel}/memory/blockers.md") or ""
+    entries = active_blockers(blockers_text)
+    blockers = len(entries)
+    reasons = {rid: (why or f"{next(r.held for r in rows if r.id == rid)} without a reason") for rid, why in reasons.items()}
+    last = merged = None
+    landing = None
+    pr = None
+    if paths.git_root(project) is not None:
+        out = paths.git(project, "log", "-1", "--format=%H", ref or "HEAD", "--", rel)
+        last = out.strip() if out and out.strip() else None
+        land_text = _read(project, ref, f"{rel}/memory/land.json")
+        if land_text:
+            import json
+
+            try:
+                record = json.loads(land_text)
+            except ValueError:
+                record = {}
+            if isinstance(record, dict) and record.get("state") == "merged" and record.get("merged"):
+                landing = str(record["merged"])
+            if isinstance(record, dict) and record.get("pr") is not None:
+                pr = int(record["pr"])
+        if default:
+            if landing:
+                merged = is_ancestor(project, landing, default)
+            elif last:
+                merged = is_ancestor(project, last, default)
+    return Evidence(name, ref, len(landed), len(rows), held, open_rows, stage_state, blockers, last, merged, default, landing,
+                    pr, reasons, entries)
+
+
+# ----------------------------------------------------------------------------- the rule
+
+
+def derive(doc, found: list[Evidence | None], names: list[str]) -> tuple[str, list[str], str | None]:
+    """FR-001: (derived state, evidence lines, the shape violation's message when it decides the state)."""
+    from dkify import intent
+
+    status = str(doc.meta.get("status") or "draft")
+    if status in PERSON_SET:
+        return status, [f"`{status}` is set by a person and is kept"], None
+    if not names:
+        if status == "complete":
+            return "complete", ["no feature; `complete` was set by a person (a roadmap phase) and is kept"], None
+        violation = intent.first_violation(doc)
+        if violation is not None:
+            return "draft", [f"shape: {violation.code}: {violation.message} ({doc.path.name}:{violation.line})"], violation.message
+        return "ready", ["shape clean; no feature yet"], None
+    lines = []
+    missing = [n for n, e in zip(names, found) if e is None]
+    for e in found:
+        if e is not None:
+            lines.append(e.summary())
+    for n in missing:
+        lines.append(f"missing feature {n}: no folder on any ref this clone has; status kept")
+    if missing:
+        return status, lines, None
+    if all(e.finished and e.merged is True and (e.stage_state in (None, "done")) for e in found if e is not None):
+        return "complete", lines, None
+    if any(e.finished and e.merged is None for e in found if e is not None):
+        lines.append("`complete` is never set from an unknown merge state")
+    return "in-progress", lines, None
+
+
+def _set_updated(path: Path, day: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    new = UPDATED.sub(f'updated: "{day}"', text, count=1)
+    if new != text:
+        tmp = path.with_name(f".{path.name}.dkify-tmp")
+        tmp.write_text(new, encoding="utf-8")
+        tmp.replace(path)
+
+
+def sweep(project: Path, *, dry_run: bool = True) -> Report:
+    """Derive every intent's state; apply `status:` and `updated:` unless `dry_run`; report every change with evidence."""
+    from dkify import intent
+
+    directory = project / ".dk" / "intents"
+    files = sorted(p for p in directory.glob("*.md") if intent.NUMBER.match(p.name)) if directory.is_dir() else []
+    in_git = paths.git_root(project) is not None
+    default = default_branch(project) if in_git else None
+    skipped: list[str] = []
+    if in_git and files:
+        untracked = set((paths.git(project, "ls-files", "--others", "--exclude-standard", "--", ".dk/intents") or "").split())
+        kept = []
+        for path in files:
+            rel = path.relative_to(project).as_posix()
+            if rel in untracked:
+                skipped.append(f"{rel}: not committed yet (still being written); not swept")
+            else:
+                kept.append(path)
+        files = kept
+    cache: dict[str, Evidence | None] = {}
+    states: list[State] = []
+    day = intent.today()
+    for path in files:
+        try:
+            doc = intent.Document(path)
+        except intent.IntentError as exc:
+            raise SweepError(str(exc)) from None
+        iid = path.name[:3]
+        raw = doc.meta.get("features")
+        names = [str(n) for n in raw] if isinstance(raw, list) else ([str(raw)] if raw else [])
+        found = []
+        for name in names:
+            if name not in cache:
+                cache[name] = evidence(project, name, default)
+            found.append(cache[name])
+        derived, lines, violation = derive(doc, found, names)
+        numbering = [f"intent {iid} → feature {n} (the numbers differ; nothing is renamed)"
+                     for n in names if (m := NUMBER.match(n)) and m[1] != iid]
+        missing = [f"intent {iid}: feature {n} exists on no ref" for n, e in zip(names, found) if e is None]
+        depends = doc.meta.get("depends_on")
+        state = State(iid, path, str(doc.meta.get("status") or "draft"), derived, lines, [e for e in found if e is not None],
+                      missing, numbering, violation, str(doc.meta.get("title") or ""), str(doc.meta.get("kind") or ""),
+                      str(doc.meta.get("appetite") or ""), [str(d) for d in depends] if isinstance(depends, list) else [])
+        states.append(state)
+        if state.changed:
+            emit.event("intent.state", f"{iid}: {state.status} → {derived}" + (" (dry run)" if dry_run else "") +
+                       (f" — {lines[0]}" if lines else ""), intent=iid, status=state.status, derived=derived, dry_run=dry_run,
+                       evidence=lines)
+            if not dry_run:
+                intent.set_status(doc, derived)
+                _set_updated(path, day)
+                state.applied = True
+    sha = paths.git(project, "rev-parse", "--short", "HEAD") if in_git else None
+    return Report(dry_run, states, sha.strip() if sha else None, day, default, skipped)
+
+
+def human(report: Report) -> str:
+    lines = []
+    for s in report.changes:
+        lines.append(f"{s.id} {s.status} → {s.derived}: {s.evidence[0] if s.evidence else ''}")
+    lines += report.numbering + report.missing + report.skipped
+    if report.changes:
+        verb = "would change" if report.dry_run else "changed"
+        lines.append(f"{len(report.changes)} of {len(report.states)} intent(s) {verb}" + (" (dry run; nothing written)" if report.dry_run else ""))
+    else:
+        lines.append(f"{len(report.states)} intent(s), every status as the evidence says; nothing to change")
+    return "\n".join(lines)
+
+
+def cmd_sweep(args) -> int:
+    project = paths.find_project()
+    if project is None:
+        emit.event("error", "not a dkify project: run `dkify init` here first", log=False)
+        return 2
+    if paths.git_root(project) is None:
+        emit.event("error", "intent sweep reads the refs, and this directory is not a git repository", log=False)
+        return 2
+    if not list((project / ".dk" / "intents").glob("0*.md")):
+        emit.event("error", "no intents: .dk/intents/ holds nothing to sweep", log=False)
+        return 3
+    try:
+        report = sweep(project, dry_run=bool(args.dry_run))
+    except SweepError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    emit.result(report.as_dict(), human(report))
+    return 1 if report.changes else 0
+
+
+def active_blockers(text: str) -> list[dict]:
+    """The Active entries of a memory/blockers.md: id, title, and the `**Needs**:` line as the release condition."""
+    found = []
+    heads = list(BLOCKER_HEADING.finditer(text))
+    for i, m in enumerate(heads):
+        body = text[m.end(): heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+        if not ACTIVE.search(body):
+            continue
+        needs = re.search(r"^\*\*Needs\*\*:\s*(.+)$", body, re.M)
+        affects = re.search(r"^\*\*Affects\*\*:\s*(.+)$", body, re.M)
+        found.append({"id": m["id"], "title": m["title"].strip(), "date": m["date"], "needs": needs[1].strip() if needs else "",
+                      "affects": affects[1].strip() if affects else ""})
+    return found
+
+
+# ----------------------------------------------------------------------------- the board
+
+
+def reserved(project: Path, present: set[str]) -> list[dict]:
+    """The roadmap's rows (an `NNN-slug` in backticks, then serves, appetite, done when, deps) whose number has no intent file."""
+    path = project / "_attic" / "roadmap.md"
+    if not path.is_file():
+        return []
+    out = []
+    for m in ROADMAP_ROW.finditer(path.read_text(encoding="utf-8")):
+        if m["id"] in present:
+            continue
+        cells = [c.strip() for c in m["rest"].split("|")]
+        out.append({"id": m["id"], "slug": f"{m['id']}-{m['slug']}", "serves": cells[0] if cells else "",
+                    "appetite": cells[1] if len(cells) > 1 else "", "depends_on": cells[-1] if len(cells) > 2 else ""})
+    seen: dict[str, dict] = {}
+    for row in out:
+        seen.setdefault(row["id"], row)
+    return [seen[k] for k in sorted(seen)]
+
+
+def parked(project: Path) -> list[dict]:
+    """Rows of common/parked-items.md whose Returns-when cell names an intent (`intent 018`, a backticked `NNN-slug` or `NNN`,
+    or `NNN's`); the Earliest cell is a build-plan stage number and is not read as an intent."""
+    path = project / "common" / "parked-items.md"
+    if not path.is_file():
+        return []
+    out = []
+    for m in PARKED_ROW.finditer(path.read_text(encoding="utf-8")):
+        cells = [c.strip() for c in m["cells"].split("|")]
+        if len(cells) < 7 or cells[0] in ("Item", "---") or set(cells[0]) <= {"-"}:
+            continue
+        earliest, status, returns = cells[-2], cells[-1], cells[-3]
+        # the Earliest cell is a build-plan stage, not an intent; the intent, when one is named, is in Returns-when
+        hit = (re.search(r"[Ii]ntent\s+`?(\d{3})\b", returns) or re.search(r"`(\d{3})-[a-z0-9-]+`", returns)
+               or re.search(r"`(\d{3})`", returns) or re.search(r"\b(\d{3})'s\b", returns))
+        if not hit:
+            continue
+        out.append({"intent": hit[1], "item": _plain(cells[0]), "status": _plain(status), "returns_when": _plain(returns),
+                    "earliest": _plain(earliest)})
+    return sorted(out, key=lambda r: (r["intent"], r["item"]))
+
+
+def board(project: Path, report: Report | None = None) -> dict:
+    """The board as data (`dk.intent-board.v1`); a dry-run sweep supplies the evidence when none is given. Reads only."""
+    if report is None:
+        report = sweep(project, dry_run=True)
+    present = {s.id for s in report.states}
+    intents = []
+    blockers = []
+    for s in report.states:
+        feats = s.features
+        in_checkout = [e for e in feats if e.ref is None and (project / ".dk" / "specs" / e.feature).is_dir()]
+        intents.append({**s.as_dict(), "tasks": ", ".join(f"{e.landed}/{e.total}" for e in feats) or None,
+                        "stage": ", ".join(e.stage_state or "—" for e in feats) or None,
+                        "blockers": sum(e.blockers for e in feats), "held": sum(len(e.held) for e in feats),
+                        "last_pr": next((e.pr for e in feats if e.pr), None),
+                        "paths": [f".dk/specs/{e.feature}" for e in in_checkout]})
+        for e in feats:
+            for tid in e.held:
+                reason = e.held_reasons.get(tid, "held")
+                tag, _, release = reason.partition(":")
+                blockers.append({"intent": s.id, "feature": e.feature, "id": tid, "kind": "held", "reason": _plain(reason),
+                                 "tag": tag.strip() if release else "", "release": _plain(release.strip() or reason)})
+            for entry in e.blocker_entries:
+                blockers.append({"intent": s.id, "feature": e.feature, "id": entry["id"], "kind": "blocker",
+                                 "reason": _plain(entry["title"]), "tag": "", "release": _plain(entry["needs"] or "a person")})
+    sources = [p for p in (".dk/intents", "_attic/roadmap.md", "common/parked-items.md") if (project / p).exists()]
+    return {"schema": BOARD_SCHEMA, "swept": {"date": report.date, "sha": report.sha}, "default_branch": report.default_branch,
+            "intents": intents, "reserved": reserved(project, present), "blockers": blockers, "parked": parked(project),
+            "drift": [s.id for s in report.states if s.lagging],
+            "path": [p.as_dict() for p in cleanup_path(project, report)],
+            "next": (rec.as_dict() if (rec := recommend(project, report)) else None), "sources": sources}
+
+
+def _plain(text: object) -> str:
+    """Free text copied into the board (a held reason, a blocker's title or needs, a parked cell) loses its backticks:
+    the block may name only paths it read (FR-006, R2), and a quoted `path` in someone's note is not one."""
+    return str(text or "").replace("`", "")
+
+
+def _cell(text: object) -> str:
+    return str(text if text not in (None, "", []) else "—").replace("|", "\\|").replace("\n", " ")
+
+
+def render_board(data: dict) -> str:
+    """The markdown between the markers: deterministic for the same data."""
+    out = ["Generated by `dkify intent status --write` from a sweep of the tree (its date and commit are in Resume). Read: "
+           + ", ".join(f"`{p}`" for p in data.get("sources", [])) + ".", ""]
+    out += ["## Intents", "", "| Id | Title | Status | Kind | Appetite | Feature | Tasks | Stage | Blockers | Last PR |",
+            "|---|---|---|---|---|---|---|---|---|---|"]
+    for i in data["intents"]:
+        feats = []
+        for e in i["features"]:
+            if e["ref"]:
+                feats.append(f"{e['feature']} (ref {e['ref']})")
+            elif f".dk/specs/{e['feature']}" in i.get("paths", []):
+                feats.append(f"`.dk/specs/{e['feature']}`")
+            else:
+                feats.append(e["feature"])
+        held = i.get("held") or 0
+        blockers = i.get("blockers") or 0
+        bcell = ", ".join(x for x in (f"{blockers} blocker{'s' if blockers != 1 else ''}" if blockers else "",
+                                       f"{held} held" if held else "") if x) or "—"
+        status = i["derived"] + (f" (file: {i['status']})" if i.get("lagging") else "")
+        out.append(f"| {i['id']} | {_cell(i['title'])} | {status} | {_cell(i['kind'])} | {_cell(i['appetite'])} | "
+                   f"{_cell(', '.join(feats))} | {_cell(i['tasks'])} | {_cell(i['stage'])} | {bcell} | "
+                   f"{('#' + str(i['last_pr'])) if i.get('last_pr') else '—'} |")
+    if data["drift"]:
+        out += ["", f"{len(data['drift'])} intent(s) whose file status lags the evidence ({', '.join(data['drift'])}): "
+                    "run `dkify intent sweep`."]
+    for line in [n for i in data["intents"] for n in i.get("numbering", [])]:
+        out.append(f"- {line}")
+    if data["parked"]:
+        out += ["", "### Parked", "", "Items in `common/parked-items.md` whose return trigger names an intent:", ""]
+        for p in data["parked"]:
+            out.append(f"- {p['intent']} — {p['item']} ({p['status']}; returns when: {p['returns_when']})")
+    out += ["", "## Reserved", ""]
+    if data["reserved"]:
+        out.append("Numbers held by `_attic/roadmap.md` rows with no intent file yet:")
+        out.append("")
+        for r in data["reserved"]:
+            out.append(f"- `{r['slug']}` — {r['appetite'] or 'appetite not set'}; depends on {r['depends_on'] or '—'}")
+    else:
+        out.append("None: every roadmap row has its file.")
+    out += ["", "## Blockers", ""]
+    if data["blockers"]:
+        out.append("Every held row (⏸/⛔) and active `memory/blockers.md` entry across the features, with what releases it:")
+        out.append("")
+        for b in data["blockers"]:
+            glyph = "⏸" if b["kind"] == "held" else "⛔"
+            tail = "" if b["release"] in b["reason"] else f" — release: {b['release']}"
+            out.append(f"- {b['feature']} {b['id']} {glyph} — {b['reason']}{tail}")
+    else:
+        out.append("None.")
+    out += ["", "## Resume", "",
+            f"- Last sweep: {data['swept']['date']} at {data['swept']['sha'] or 'no commit'}" + (f" (default branch {data['default_branch']})" if data.get("default_branch") else ""),
+            (f"- Next: {data['next']['intent']} — {data['next']['reason']}" if data.get("next") and data["next"].get("intent")
+             else f"- Next: none eligible — {data['next']['reason']}" if data.get("next") else "- Next: none recommended yet"),
+            (f"- Command: {data['next']['command']}" if data.get("next") and data["next"].get("command")
+             else "- Command: `dkify intent sweep --dry-run`")]
+    if data.get("next") and data["next"].get("excluded"):
+        out.append("- Not eligible: " + "; ".join(f"{x['intent']} ({x['reason']})" for x in data["next"]["excluded"]))
+    if data.get("path"):
+        out += ["- Cleanup path:"] + [f"  {n + 1}. {item['text']}" + (f" — {'; '.join(item['evidence'])}" if item.get("evidence") else "")
+                                      + (f" → `{item['command']}`" if item.get("command") else "")
+                                      for n, item in enumerate(data["path"])]
+    return "\n".join(out) + "\n"
+
+
+def write_board(project: Path, data: dict) -> tuple[Path, bool]:
+    """Splice the rendered block into `.dk/intents/STATUS.md` between the markers; text outside them is the person's.
+    A file without markers keeps its text above the block. Returns (path, changed); unchanged bytes are not rewritten."""
+    from dkify import context
+
+    path = project / BOARD
+    existing = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if not existing:
+        existing = ("# Intents board\n\nGenerated by `dkify intent status --write` between the markers; text outside them is yours. "
+                    "`dkify intent sweep` moves each intent's `status:` to what the tree proves; this file shows the result.\n\n")
+    new = context.replace_block(existing, render_board(data), context.MD_START, context.MD_END)
+    if path.is_file() and path.read_text(encoding="utf-8") == new:
+        return path, False
+    tmp = path.with_name(f".{path.name}.dkify-tmp")
+    tmp.write_text(new, encoding="utf-8")
+    tmp.replace(path)
+    return path, True
+
+
+def cmd_status(args) -> int:
+    project = paths.find_project()
+    if project is None:
+        emit.event("error", "not a dkify project: run `dkify init` here first", log=False)
+        return 2
+    if paths.git_root(project) is None:
+        emit.event("error", "intent status reads the refs, and this directory is not a git repository", log=False)
+        return 2
+    if not list((project / ".dk" / "intents").glob("0*.md")):
+        emit.event("error", "no intents: .dk/intents/ holds nothing to show", log=False)
+        return 3
+    try:
+        data = board(project)
+    except SweepError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    written = None
+    if getattr(args, "write", False):
+        path, changed = write_board(project, data)
+        written = {"path": path.relative_to(project).as_posix(), "changed": changed}
+        emit.event("intent.board", f"{written['path']} {'written' if changed else 'unchanged'}", **written)
+    drift = data["drift"]
+    human = (f"{len(data['intents'])} intent(s), {len(data['reserved'])} reserved, {len(data['blockers'])} blocker(s)"
+             + (f"; {len(drift)} whose file status lags the evidence: run `dkify intent sweep`" if drift else "")
+             + (f"\n{written['path']} {'written' if written['changed'] else 'unchanged'}" if written else ""))
+    emit.result({**data, "written": written}, human)
+    return 0
+
+
+# ----------------------------------------------------------------------------- the cleanup path and the next intent (R3)
+
+
+@dataclass
+class PathItem:
+    """One step of the cleanup path: the rows that would finish an in-progress intent, a hold whose condition is met
+    (or not yet), or a blocker only a person can clear."""
+
+    intent: str
+    feature: str
+    kind: str                  # open-rows | hold | releasable-hold | person
+    id: str | None
+    text: str
+    evidence: list[str] = field(default_factory=list)
+    remaining: int = 0
+    command: str = ""
+
+    def as_dict(self) -> dict:
+        return {"intent": self.intent, "feature": self.feature, "kind": self.kind, "id": self.id, "text": self.text,
+                "evidence": self.evidence, "remaining": self.remaining, "command": self.command}
+
+
+@dataclass
+class Recommendation:
+    intent: str | None          # None: nothing is eligible; `excluded` says why, intent by intent
+    reason: str
+    command: str
+    candidates: list[str] = field(default_factory=list)       # every eligible intent, in the rule's order
+    excluded: list[tuple[str, str]] = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return {"intent": self.intent, "reason": self.reason, "command": self.command, "candidates": self.candidates,
+                "excluded": [{"intent": i, "reason": r} for i, r in self.excluded]}
+
+
+def appetite_rank(text: str) -> int:
+    return APPETITE_RANK.get(" ".join(str(text or "").lower().split()), len(APPETITE_RANK) + 1)
+
+
+def _dependency_id(value: str) -> str | None:
+    m = re.match(r"^\s*(\d{3})", str(value))
+    return m[1] if m else None
+
+
+def dependants(report: Report, intent_id: str) -> list[str]:
+    """The other intents (any state but complete or superseded) that list this one in `depends_on`."""
+    return [s.id for s in report.states if s.id != intent_id and s.derived not in ("complete", "superseded")
+            and any(_dependency_id(d) == intent_id for d in s.depends_on)]
+
+
+def prs_since(project: Path, e: Evidence) -> int | None:
+    """The PRs that followed a landing: first-parent commits on the default branch after it — one per PR on a protected
+    branch whatever the merge method (a `--merges` count over-counted branch-internal merges and saw nothing under squash
+    or rebase). The base is `land.json`'s merge sha; else the folder's last commit when it sits on the first-parent line;
+    else the first-parent commit that brought it in (the feature's own landing merge, which is not a PR that followed)."""
+    branch = e.default_branch
+    if not branch:
+        return None
+    base = e.landing
+    if not base:
+        last = e.last_commit
+        if not last:
+            return None
+        line = paths.git(project, "rev-list", "--first-parent", branch)
+        if line is None:
+            return None
+        full = paths.git(project, "rev-parse", "--verify", "-q", f"{last}^{{commit}}")
+        last = full.strip() if full else last
+        if last in set(line.split()):
+            base = last
+        else:
+            path = (paths.git(project, "rev-list", "--first-parent", "--ancestry-path", f"{last}..{branch}") or "").split()
+            if not path:
+                return None
+            base = path[-1]
+    out = paths.git(project, "rev-list", "--first-parent", "--count", f"{base}..{branch}")
+    return int(out.strip()) if out and out.strip().isdigit() else None
+
+
+def releasable(project: Path, e: Evidence, reason: str, today: str) -> tuple[str, list[str]]:
+    """A hold's kind and evidence: `releasable-hold` when its reason names a PR count now reached or a date now
+    passed; `hold` otherwise (the reason, and how far it is)."""
+    if m := NEEDS_PRS.search(reason):
+        need = int(m[1])
+        have = prs_since(project, e)
+        if have is None:
+            return "hold", [f"needs {need} PRs; the PR count after the landing is unknown (no default branch or no landing commit)"]
+        text = f"{have} of {need} PRs (first-parent commits on {e.default_branch}) after the landing"
+        return ("releasable-hold" if have >= need else "hold"), [text]
+    if m := UNTIL.search(reason):
+        day = m[1]
+        passed = day < today   # "has passed": today itself has not
+        return ("releasable-hold" if passed else "hold"), [f"{'past' if passed else 'until'} {day} (today {today})"]
+    return "hold", ["no count or date in the reason: a person releases it"]
+
+
+def cleanup_path(project: Path, report: Report) -> list[PathItem]:
+    """FR-007: per in-progress intent its remaining rows (ordered by how many, then appetite, then what it unblocks),
+    then every hold with whether its condition is met, then the blockers only a person can clear. Proposes only."""
+    from dkify import intent
+
+    today = report.date or intent.today()
+    rows: list[PathItem] = []
+    holds: list[PathItem] = []
+    people: list[PathItem] = []
+    for s in report.states:
+        waiting = dependants(report, s.id)
+        for e in s.features:
+            if s.derived == "in-progress" and e.open:
+                remaining = sorted(set(e.open) | set(e.held), key=lambda t: int(t[1:]) if t[1:].isdigit() else 0)
+                head = ", ".join(remaining[:6]) + (f" … ({len(remaining)} rows)" if len(remaining) > 6 else "")
+                text = (f"{s.id}: finish {e.feature}'s {len(remaining)} remaining row(s) ({len(e.open)} open"
+                        + (f", {len(set(e.held) - set(e.open))} held" if set(e.held) - set(e.open) else "") + f"): {head}")
+                if e.stage_state and e.stage_state != "done":
+                    text += f"; stage {e.stage_state}"
+                evidence = [e.summary()]
+                if waiting:
+                    evidence.append(f"unblocks {', '.join(waiting)}")
+                rows.append(PathItem(s.id, e.feature, "open-rows", None, text, evidence, len(remaining),
+                                     f"/dk-implement {e.feature}" if e.ref is None else f"/dk-implement {e.feature} (on ref {e.ref})"))
+            for tid in e.held:
+                reason = e.held_reasons.get(tid, "held")
+                kind, why = releasable(project, e, reason, today)
+                verb = "release" if kind == "releasable-hold" else "hold"
+                release = (f"drop the ⏸ on {tid} in .dk/specs/{e.feature}/tasks.md and note it: /dk-stage replan --note \"released {tid}: {why[0]}\""
+                           if kind == "releasable-hold" else "")
+                holds.append(PathItem(s.id, e.feature, kind, tid, f"{s.id}: {verb} {e.feature} {tid} — {_plain(reason)}", why, 1, release))
+            for entry in e.blocker_entries:
+                people.append(PathItem(s.id, e.feature, "person", entry["id"],
+                                       f"{s.id}: {e.feature} {entry['id']} — {_plain(entry['title'])}: {_plain(entry['needs'] or 'a person decides')}",
+                                       [f"active in .dk/specs/{e.feature}/memory/blockers.md"], 1, ""))
+    by_id = {s.id: s for s in report.states}
+    rows.sort(key=lambda p: (p.remaining, appetite_rank(by_id[p.intent].appetite), -len(dependants(report, p.intent)), p.intent))
+    holds.sort(key=lambda p: (p.kind != "releasable-hold", p.intent, p.id or ""))
+    people.sort(key=lambda p: (p.intent, p.id or ""))
+    return rows + holds + people
+
+
+def recommend(project: Path, report: Report) -> Recommendation | None:
+    """FR-008: among `ready` intents whose every dependency is `complete`, the smallest appetite, then the most
+    dependants, then the lowest id; the reason written. Never starts, plans or merges anything."""
+    by_id = {s.id: s for s in report.states}
+    eligible: list[State] = []
+    excluded: list[tuple[str, str]] = []
+    for s in report.states:
+        if s.derived != "ready":
+            continue
+        why = []
+        for d in s.depends_on:
+            did = _dependency_id(d)
+            dep = by_id.get(did or "")
+            if dep is None:
+                why.append(f"{did or d} unknown (no intent file)")
+            elif dep.derived != "complete":
+                why.append(f"{did} {dep.derived}")
+        if why:
+            excluded.append((s.id, "depends on " + "; ".join(why)))
+        else:
+            eligible.append(s)
+    if not eligible:
+        ready = [s.id for s in report.states if s.derived == "ready"]
+        why = ("no `ready` intent" if not ready else
+               f"{len(ready)} ready intent(s), none with every dependency complete: " + "; ".join(f"{i} {r}" for i, r in excluded))
+        return Recommendation(None, why, "", [], excluded)
+    ranked = sorted(eligible, key=lambda s: (appetite_rank(s.appetite), -len(dependants(report, s.id)), s.id))
+    best = ranked[0]
+    waiting = dependants(report, best.id)
+    reason = (f"ready with every dependency complete; appetite {best.appetite or 'unset'}"
+              f"{' (the smallest of ' + str(len(ranked)) + ' eligible)' if len(ranked) > 1 else ''}; "
+              + (f"unblocks {', '.join(waiting)}" if waiting else "unblocks nothing yet")
+              + (f"; ties broken by the lowest id" if len(ranked) > 1 and appetite_rank(ranked[1].appetite) == appetite_rank(best.appetite)
+                 and len(dependants(report, ranked[1].id)) == len(waiting) else ""))
+    command = f"/dk-auto .dk/intents/{best.path.name}"
+    return Recommendation(best.id, reason, command, [s.id for s in ranked], excluded)

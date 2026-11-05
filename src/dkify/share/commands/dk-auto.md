@@ -41,6 +41,9 @@ Phase status is one of `pending`, `running`, `done`, `skipped`, `stopped`. Befor
 1. **Start or resume.**
    - `--resume`, or a feature whose `memory/auto.json` exists: read it and continue from the first phase that is not `done`. A phase left `running` is redone from its start: check what it already wrote and keep what is valid.
    - Otherwise: the input is the brief. Refuse an empty brief.
+   - **Read the board first.** `dkify --json intent status` (no `--write`) shows every intent's derived state. An intent it
+     shows `complete` or `superseded` is not planned again: stop and name the status and the feature that completed it
+     (`dkify feature new --brief` refuses it too). An intent shown `in-progress` already has a feature: resume that one.
    - **An intent that has not passed its shape gate is refused, not planned.** The first call is
      `dkify feature new <short-name> --brief .dk/intents/NNN-slug.md`: it runs `dkify intent check` and exits 1
      with the first violation (appetite, workstream fields, open questions, unchecked facts), writing no
@@ -51,7 +54,7 @@ Phase status is one of `pending`, `running`, `done`, `skipped`, `stopped`. Befor
 3. **Clarify without asking.** Take the recommended option for every ordinary, reversible question, and record it in `spec.md` under `## Clarifications` with `(source: assumption)` and a one-line rationale. Count them in the checkpoint.
 4. **Graph.** Fix what `graph check` reports in `tasks.md` and re-run it; after two attempts that still fail, stop.
 5. **Analyze loop.** Run `/dk-analyze --fix` until `analysis.json` has no critical or high finding — at most **two** rounds (`analyze_rounds`). Still high after two: stop and hand the findings to the user.
-6. **Commit the plan.** When the phases are done, commit the feature's planning docs and decisions on their own: `git add .dk/specs/<feature>/ .dk/memory/decisions.md && git commit -m "docs(<feature>): spec, plan and tasks"`. When the brief is an intent, add its file (it now lists the feature); when the run wrote grounding notes, add `.dk/ground/` (git refuses a path that matches nothing). Use the author and trailer from `.dk/memory/attribution.md` when it exists. Never push.
+6. **Commit the plan.** When the phases are done, commit the feature's planning docs and decisions on their own: `git add .dk/specs/<feature>/ .dk/memory/decisions.md && git commit -m "docs(<feature>): spec, plan and tasks"`. When the brief is an intent, add its file (it now lists the feature); when the run wrote grounding notes, add `.dk/ground/` (git refuses a path that matches nothing). Use the author and trailer from `.dk/memory/attribution.md` when it exists. Then refresh the board — `dkify intent sweep && dkify intent status --write` — and add `.dk/intents/` to that commit (the intent is now `in-progress`). Never push.
 7. **Stop — set `stopped` to the reason, mark the phase `stopped`, and report — when:**
    - a decision is irreversible or outside the brief: data deletion, a migration of production data, a public contract change, spending money, security or legal policy, anything needing credentials;
    - a clarification needs facts only a person has (it stays `Pending`);

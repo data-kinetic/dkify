@@ -20,7 +20,7 @@ CLI = {
     "upgrade": None, "setup": None, "clean": None, "init": None, "sync": None, "doctor": None, "check": None, "connect": None,
     "config": {"show", "get", "set", "unset", "explain"},
     "feature": {"new", "use", "rename", "show"},
-    "intent": {"create", "check", "split", "submit"},
+    "intent": {"create", "check", "split", "submit", "sweep", "status"},
     "ground": {"status"},
     "model": {"init", "render", "show"},
     "gates": {"list", "run"},
@@ -52,7 +52,8 @@ KNOWN_DK = (
     ".dk/memory/lessons.md", ".dk/memory/attribution.md", ".dk/memory/constitution.md",
     ".dk/specs/", ".dk/intents/", ".dk/plans/",
 )
-KNOWN_DK_PREFIXES = (".dk/ground/", ".dk/model/", ".dk/runs/", ".dk/overrides/", ".dk/intents/NNN-", ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
+KNOWN_DK_PREFIXES = (".dk/ground/", ".dk/model/", ".dk/runs/", ".dk/overrides/", ".dk/intents/NNN-", ".dk/intents/STATUS.md",  # written by `intent status --write`
+                     ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
 
 NARRATION = re.compile(r"used to|until v\d|no longer|previously|was renamed", re.I)
 CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)

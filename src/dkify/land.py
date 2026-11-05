@@ -412,8 +412,12 @@ def cmd_pr(args: argparse.Namespace) -> int:
     except Refused as exc:
         emit.event("land.refused", str(exc), log=False, code=exc.code)
         return exc.code
+    swept = landing.get("sweep") or {}
+    outcome = (f"sweep: {swept['error']}" if swept.get("error") else f"sweep skipped: {swept['skipped']}" if swept.get("skipped")
+               else f"sweep: {len(swept.get('changes') or [])} intent status change(s), {swept.get('board')} "
+                    f"{'written' if swept.get('board_changed') else 'unchanged'}")
     emit.result(landing, f"merged: PR #{landing['pr']} as {landing['merge_sha'][:7]}; replay run {landing['run']}; "
-                         f"merge-group run {landing['queue_run']}; {landing['ticked']} checklist item(s) ticked")
+                         f"merge-group run {landing['queue_run']}; {landing['ticked']} checklist item(s) ticked; {outcome}")
     return 0
 
 
@@ -886,8 +890,35 @@ def _landed(project: Path, fdir: Path, view: dict, head: str, replay: dict | Non
     save_state(fdir, pr=number, head=head, state="merged", merged=merge_sha, run=run_id, queue_run=queue_id)
     emit.event("land.merged", f"#{number} merged as {merge_sha[:7]}; replay run {run_id}; merge-group run {queue_id}; "
                f"{ticked} checklist item(s) ticked", pr=number, merge_sha=merge_sha, run=run_id, queue_run=queue_id, ticked=ticked)
+    swept = sweep_after_landing(project)  # after the record is saved: whatever the sweep does, the landing stands
     return {"state": "merged", "pr": number, "head": head, "merge_sha": merge_sha, "run": run_id, "queue_run": queue_id,
-            "ticked": ticked, "context_line": line}
+            "ticked": ticked, "context_line": line, "sweep": swept}
+
+
+def sweep_after_landing(project: Path) -> dict:
+    """Feature 023, FR-009: a merge moves intents, so the sweep runs and the board is rewritten in the same invocation.
+    It runs after the landing record is saved and never undoes it: a failure is reported, not raised."""
+    if not (project / ".dk" / "intents").is_dir():
+        return {"skipped": "no .dk/intents in this project"}
+    try:
+        from dkify import intent_sweep
+
+        default = intent_sweep.default_branch(project)  # the merge just made is on origin: fetch it so the sweep sees it
+        if default and default.startswith("origin/"):
+            _git(project, "fetch", "-q", "origin", default.split("/", 1)[1], timeout=120)
+        report = intent_sweep.sweep(project, dry_run=False)
+        path, changed = intent_sweep.write_board(project, intent_sweep.board(project, report))
+        rel = path.relative_to(project).as_posix()
+        changes = [{"intent": s.id, "from": s.status, "to": s.derived} for s in report.changes]
+        touched = [s.path.relative_to(project).as_posix() for s in report.changes] + ([rel] if changed else [])
+        emit.event("land.sweep", f"intents swept after the merge: {len(changes)} status change(s); {rel} "
+                   f"{'written' if changed else 'unchanged'}"
+                   + (f"; uncommitted in the checkout: {', '.join(touched)}" if touched else ""),
+                   changes=changes, board=rel, board_changed=changed, uncommitted=touched)
+        return {"changes": changes, "board": rel, "board_changed": changed, "uncommitted": touched}
+    except Exception as exc:  # noqa: BLE001 — the sweep is the follow-up, never the landing's verdict
+        emit.warn(f"the intent sweep after the merge failed: {exc}; the landing is recorded, run `dkify intent sweep` by hand")
+        return {"error": str(exc)}
 
 
 def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interval: float = 30.0) -> dict:
