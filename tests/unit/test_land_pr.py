@@ -286,6 +286,41 @@ def test_a_merged_pr_behind_the_head_is_an_earlier_landing_so_a_new_pr_is_opened
     assert not [c for c in calls(log) if c[:2] == ["pr", "view"] and c[2] == "49"], "the earlier PR is not read as this one"
 
 
+def test_an_open_pr_whose_head_is_not_behind_this_head_is_refused_before_the_enqueue(repo, fake_gh) -> None:
+    """Issue #38 (P1 on PR #37): another checkout pushed the branch. The stale local remote ref would say "pushed";
+    the fetch refreshes it, the diverged head is refused, nothing is pushed and nothing is enqueued."""
+    root, fdir, origin = repo
+    theirs = head_of(root)
+    git(root, "push", "-q", "origin", f"HEAD:refs/heads/{BRANCH}")
+    git(root, "update-ref", "-d", f"refs/remotes/origin/{BRANCH}")   # this checkout never fetched it
+    git(root, "reset", "-q", "--hard", "main")
+    (root / "other.txt").write_text("a different change\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "T002: a different change")
+    head = head_of(root)
+    log = fake_gh(scenario(root, views=[view(root, headRefOid=theirs)], checks=[PASS], runs=[[run(root)]],
+                           **{"pr list": [[{"number": 50, "state": "OPEN", "isDraft": False, "url": "", "headRefOid": theirs}]]}))
+    with pytest.raises(land.Refused) as exc:
+        land.pr(root, fdir, yes=True, timeout_s=60)
+    assert exc.value.code == 2 and theirs[:7] in str(exc.value) and "another checkout" in str(exc.value)
+    assert pushed(origin) == theirs, "nothing pushed over it"
+    assert not [c for c in calls(log) if c[:2] in (["pr", "create"], ["pr", "merge"])]
+    assert head != theirs
+
+
+def test_a_landing_after_a_recorded_merged_landing_starts_at_attempt_one(repo, fake_gh) -> None:
+    """The attempt counter belongs to one PR: the records pushed after a merge are a new landing, not attempt 2."""
+    root, fdir, origin = repo
+    land.save_state(fdir, pr=49, head="9" * 40, attempt=2, state="merged", merged="feedface" * 5, run=4000, queue_run=4100)
+    earlier = {"number": 49, "state": "MERGED", "isDraft": False, "url": "", "headRefOid": "9" * 40}
+    merged = view(root, state="MERGED", mergeCommit={"oid": "feedface" * 5})
+    fake_gh(scenario(root, views=[view(root), merged], checks=[PASS], runs=[[run(root)], [QUEUE_RUN]], **{"pr list": [[earlier]]}))
+    landing = land.pr(root, fdir, yes=True, timeout_s=60)
+    assert landing["pr"] == 50 and pushed(origin) == head_of(root)
+    state = json.loads((fdir / "memory" / "land.json").read_text())
+    assert state["attempt"] == 1 and state["pr"] == 50
+
+
 def test_a_draft_is_marked_ready_and_without_yes_nobody_is_asked_off_a_terminal(repo, fake_gh, monkeypatch) -> None:
     root, fdir, origin = repo
     merged = view(root, state="MERGED", mergeCommit={"oid": "feedface" * 5})

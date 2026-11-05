@@ -920,15 +920,27 @@ def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interva
         raise Refused(f"hand over: {MAX_ATTEMPTS} red attempts on PR #{state.get('pr')} (logs: {logs}); a person decides next")
     base = str((view or {}).get("baseRefName") or repo.branch)
     changed = workflows_changed(project, base)
+    # the remote ref is read fresh: a stale one says "pushed" about a branch another checkout has moved (#38)
+    _git(project, "fetch", "-q", "origin", branch, timeout=120)
     code, remote_sha, _ = _git(project, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}")
-    needs_push = code != 0 or remote_sha.strip() != head
+    remote_sha = remote_sha.strip() if code == 0 else ""
+    needs_push = remote_sha != head
+    if remote_sha and needs_push:
+        behind, _, _ = _git(project, "merge-base", "--is-ancestor", remote_sha, head)
+        if behind != 0:
+            at = f" (PR #{view['number']} is at {str(view.get('headRefOid') or '')[:7]})" if view else ""
+            raise Refused(f"origin/{branch} is at {remote_sha[:7]}, which is not behind this HEAD ({head[:7]}): another checkout "
+                          f"pushed the branch{at}; pull or rebase onto it first, then run again. Nothing was pushed or enqueued", 2)
     if needs_push and changed:
         have = scopes()
         if have is None or "workflow" not in have:
             raise Refused(f"the branch changes {', '.join(changed)} and the token lacks the `workflow` scope "
                           f"(have: {', '.join(sorted(have)) if have else 'none shown'}); `gh auth refresh -h github.com -s workflow`, "
                           "or push with an account that has it, then run again", 2)
-    attempt = int(state.get("attempt") or 0) + (1 if state.get("state") in (None, "", "red", "superseded") or needs_push else 0)
+    prior = int(state.get("attempt") or 0)
+    if state.get("state") == "merged" and str(state.get("head") or "") != head:
+        prior = 0  # the counter belongs to one PR: a branch that goes on after its merge is a new landing
+    attempt = prior + (1 if state.get("state") in (None, "", "red", "superseded") or needs_push else 0)
     attempt = max(attempt, 1)
     plan = [f"push {branch} ({head[:7]}) to origin" if needs_push else f"origin/{branch} is already at {head[:7]}",
             f"PR #{view['number']}" + (" (draft → ready)" if view.get("isDraft") else "") if view else f"open a PR {branch} → {base}",
