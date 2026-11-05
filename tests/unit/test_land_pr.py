@@ -303,6 +303,33 @@ def test_a_landing_sweeps_the_intents_and_writes_the_board_after_the_record(repo
     assert state["state"] == "merged" and state["pr"] == 50, "the landing record was saved before the sweep"
 
 
+def test_the_post_merge_sweep_fetches_the_default_branch_so_the_landed_intent_completes(repo, fake_gh) -> None:
+    """T012 (judge on T010): the merge just made is on origin, not in this clone; the sweep fetches it first, so a
+    feature with every row ticked goes `complete` in the same invocation."""
+    root, fdir, origin = repo
+    (fdir / "tasks.md").write_text("# Tasks\n\n## Phase 1 — All\n\n- [x] T001 [kind:code] the change — `src.txt`\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "T001: the change, ticked")
+    git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    head = head_of(root)
+    # the merge happens "on GitHub": made here, pushed to origin, then forgotten by this clone (main and origin/main reset)
+    old_main = git(root, "rev-parse", "main")
+    git(root, "checkout", "-q", "main")
+    git(root, "merge", "-q", "--no-ff", "-m", "Merge pull request #50", BRANCH)
+    merge_sha = head_of(root)
+    git(root, "push", "-q", "origin", "main")
+    git(root, "reset", "-q", "--hard", old_main)
+    git(root, "update-ref", "refs/remotes/origin/main", old_main)
+    git(root, "checkout", "-q", BRANCH)
+    merged = view(root, state="MERGED", mergeCommit={"oid": merge_sha})
+    fake_gh(scenario(root, views=[view(root), view(root), view(root), merged], checks=[PENDING, PASS], runs=[[run(root)], [QUEUE_RUN]]))
+    landing = land.pr(root, fdir, yes=True, timeout_s=60)
+    assert landing["state"] == "merged" and landing["merge_sha"] == merge_sha
+    assert landing["sweep"]["changes"] == [{"intent": "019", "from": "draft", "to": "complete"}], landing["sweep"]
+    assert git(root, "rev-parse", "refs/remotes/origin/main") == merge_sha, "fetched"
+    assert ".dk/intents/019-open-work-closeout.md" in landing["sweep"]["uncommitted"]
+
+
 def test_a_sweep_that_fails_never_undoes_the_landing(repo, fake_gh, monkeypatch) -> None:
     from dkify import intent_sweep
 

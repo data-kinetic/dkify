@@ -26,7 +26,7 @@ PARKED_ROW = re.compile(r"^\|(?P<cells>.+)\|\s*$", re.M)
 BOARD_SCHEMA = "dk.intent-board.v1"
 APPETITE_RANK = {"one pr": 1, "one stage": 2, "two stages": 3, "three stages": 4}
 NEEDS_PRS = re.compile(r"needs\s+(\d+)\s+PRs?\b", re.I)
-UNTIL = re.compile(r"\b(?:until|due|by)\s+(\d{4}-\d{2}-\d{2})\b", re.I)
+UNTIL = re.compile(r"\b(?:until|due)\s+(\d{4}-\d{2}-\d{2})\b", re.I)   # R3's two words; "superseded by 2026-…" is not a date
 BOARD = Path(".dk") / "intents" / "STATUS.md"
 UPDATED = re.compile(r"^updated: .*$", re.M)
 
@@ -549,8 +549,10 @@ def render_board(data: dict) -> str:
         out.append("None.")
     out += ["", "## Resume", "",
             f"- Last sweep: {data['swept']['date']} at {data['swept']['sha'] or 'no commit'}" + (f" (default branch {data['default_branch']})" if data.get("default_branch") else ""),
-            f"- Next: {data['next']['intent'] + ' — ' + data['next']['reason'] if data.get('next') else 'none recommended yet'}",
-            f"- Command: {data['next']['command'] if data.get('next') else '`dkify intent sweep --dry-run`'}"]
+            (f"- Next: {data['next']['intent']} — {data['next']['reason']}" if data.get("next") and data["next"].get("intent")
+             else f"- Next: none eligible — {data['next']['reason']}" if data.get("next") else "- Next: none recommended yet"),
+            (f"- Command: {data['next']['command']}" if data.get("next") and data["next"].get("command")
+             else "- Command: `dkify intent sweep --dry-run`")]
     if data.get("next") and data["next"].get("excluded"):
         out.append("- Not eligible: " + "; ".join(f"{x['intent']} ({x['reason']})" for x in data["next"]["excluded"]))
     if data.get("path"):
@@ -632,7 +634,7 @@ class PathItem:
 
 @dataclass
 class Recommendation:
-    intent: str
+    intent: str | None          # None: nothing is eligible; `excluded` says why, intent by intent
     reason: str
     command: str
     candidates: list[str] = field(default_factory=list)       # every eligible intent, in the rule's order
@@ -658,11 +660,32 @@ def dependants(report: Report, intent_id: str) -> list[str]:
             and any(_dependency_id(d) == intent_id for d in s.depends_on)]
 
 
-def merges_since(project: Path, commit: str | None, branch: str | None) -> int | None:
-    """Merge commits on the default branch after a commit: the PRs that followed a landing."""
-    if not commit or not branch:
+def prs_since(project: Path, e: Evidence) -> int | None:
+    """The PRs that followed a landing: first-parent commits on the default branch after it — one per PR on a protected
+    branch whatever the merge method (a `--merges` count over-counted branch-internal merges and saw nothing under squash
+    or rebase). The base is `land.json`'s merge sha; else the folder's last commit when it sits on the first-parent line;
+    else the first-parent commit that brought it in (the feature's own landing merge, which is not a PR that followed)."""
+    branch = e.default_branch
+    if not branch:
         return None
-    out = paths.git(project, "rev-list", "--merges", "--count", f"{commit}..{branch}")
+    base = e.landing
+    if not base:
+        last = e.last_commit
+        if not last:
+            return None
+        line = paths.git(project, "rev-list", "--first-parent", branch)
+        if line is None:
+            return None
+        full = paths.git(project, "rev-parse", "--verify", "-q", f"{last}^{{commit}}")
+        last = full.strip() if full else last
+        if last in set(line.split()):
+            base = last
+        else:
+            path = (paths.git(project, "rev-list", "--first-parent", "--ancestry-path", f"{last}..{branch}") or "").split()
+            if not path:
+                return None
+            base = path[-1]
+    out = paths.git(project, "rev-list", "--first-parent", "--count", f"{base}..{branch}")
     return int(out.strip()) if out and out.strip().isdigit() else None
 
 
@@ -671,14 +694,14 @@ def releasable(project: Path, e: Evidence, reason: str, today: str) -> tuple[str
     passed; `hold` otherwise (the reason, and how far it is)."""
     if m := NEEDS_PRS.search(reason):
         need = int(m[1])
-        have = merges_since(project, e.landing or e.last_commit, e.default_branch)
+        have = prs_since(project, e)
         if have is None:
-            return "hold", [f"needs {need} PRs; the merge count after the landing is unknown (no default branch)"]
-        text = f"{have} of {need} merge commits on {e.default_branch} after the landing"
+            return "hold", [f"needs {need} PRs; the PR count after the landing is unknown (no default branch or no landing commit)"]
+        text = f"{have} of {need} PRs (first-parent commits on {e.default_branch}) after the landing"
         return ("releasable-hold" if have >= need else "hold"), [text]
     if m := UNTIL.search(reason):
         day = m[1]
-        passed = day <= today
+        passed = day < today   # "has passed": today itself has not
         return ("releasable-hold" if passed else "hold"), [f"{'past' if passed else 'until'} {day} (today {today})"]
     return "hold", ["no count or date in the reason: a person releases it"]
 
@@ -711,8 +734,9 @@ def cleanup_path(project: Path, report: Report) -> list[PathItem]:
                 reason = e.held_reasons.get(tid, "held")
                 kind, why = releasable(project, e, reason, today)
                 verb = "release" if kind == "releasable-hold" else "hold"
-                holds.append(PathItem(s.id, e.feature, kind, tid, f"{s.id}: {verb} {e.feature} {tid} — {_plain(reason)}",
-                                      why, 1, f"/dk-stage resume {tid}" if kind == "releasable-hold" else ""))
+                release = (f"drop the ⏸ on {tid} in .dk/specs/{e.feature}/tasks.md and note it: /dk-stage replan --note \"released {tid}: {why[0]}\""
+                           if kind == "releasable-hold" else "")
+                holds.append(PathItem(s.id, e.feature, kind, tid, f"{s.id}: {verb} {e.feature} {tid} — {_plain(reason)}", why, 1, release))
             for entry in e.blocker_entries:
                 people.append(PathItem(s.id, e.feature, "person", entry["id"],
                                        f"{s.id}: {e.feature} {entry['id']} — {_plain(entry['title'])}: {_plain(entry['needs'] or 'a person decides')}",
@@ -746,7 +770,10 @@ def recommend(project: Path, report: Report) -> Recommendation | None:
         else:
             eligible.append(s)
     if not eligible:
-        return None
+        ready = [s.id for s in report.states if s.derived == "ready"]
+        why = ("no `ready` intent" if not ready else
+               f"{len(ready)} ready intent(s), none with every dependency complete: " + "; ".join(f"{i} {r}" for i, r in excluded))
+        return Recommendation(None, why, "", [], excluded)
     ranked = sorted(eligible, key=lambda s: (appetite_rank(s.appetite), -len(dependants(report, s.id)), s.id))
     best = ranked[0]
     waiting = dependants(report, best.id)

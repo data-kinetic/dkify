@@ -58,6 +58,7 @@ def test_a_hold_naming_a_pr_count_is_releasable_once_that_many_merges_followed_t
     hold = items(after, feature="006-replay-under-six", id="T011")
     assert len(hold) == 1 and hold[0].kind == "releasable-hold"
     assert "10 of 10" in " ".join(hold[0].evidence) and "needs 10 PRs" in hold[0].text
+    assert "/dk-stage replan --note" in hold[0].command and "T011" in hold[0].command
 
 
 def test_a_hold_naming_a_date_is_releasable_once_it_has_passed(tmp_path: Path) -> None:
@@ -165,3 +166,45 @@ def test_the_sweep_only_proposes_and_never_starts_anything(tmp_path: Path) -> No
         ["001-governed-coding-delivery", "003-dkify-320-clean-break", "004-dkify-intent", "006-replay-under-six",
          "007-publish-verdict", "019-open-work-closeout"]), "no feature folder appeared"
     assert git(root, "rev-parse", "--abbrev-ref", "HEAD") == "main"
+
+
+
+def test_the_count_starts_after_the_features_own_landing_and_counts_any_merge_method(tmp_path: Path) -> None:
+    """T012 (judge on T007): a feature that reached main by a merge commit must not count that merge as a PR that
+    followed; and a squash- or rebase-merged PR (a plain first-parent commit) counts like a merge commit."""
+    root = build(tmp_path, unmerged=("006-replay-under-six",))
+    git(root, "merge", "-q", "--no-ff", "-m", "Merge pull request #30 (the landing)", "006-replay-under-six")
+    hold = items(intent_sweep.cleanup_path(root, swept(root)), feature="006-replay-under-six", id="T011")[0]
+    assert hold.kind == "hold" and "0 of 10" in " ".join(hold.evidence), "its own landing is not a PR that followed"
+    merges_on_main(root, 1)
+    hold = items(intent_sweep.cleanup_path(root, swept(root)), feature="006-replay-under-six", id="T011")[0]
+    assert "1 of 10" in " ".join(hold.evidence)
+    (root / "squashed.txt").write_text("a squash-merged PR is one plain commit on main\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "feat: squashed PR #41")
+    hold = items(intent_sweep.cleanup_path(root, swept(root)), feature="006-replay-under-six", id="T011")[0]
+    assert "2 of 10" in " ".join(hold.evidence)
+
+
+def test_the_date_rule_is_until_or_due_and_strict(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    tasks = root / ".dk" / "specs" / "001-governed-coding-delivery" / "tasks.md"
+    text = tasks.read_text()
+    text = text.replace("(deferred — operator-sign-off: GitHub write target, App and permissions — repository owner and org approver)",
+                        f"(deferred — operator-sign-off: superseded by 2026-01-01's decision, until {intent.today()})", 1)
+    tasks.write_text(text)
+    hold = items(intent_sweep.cleanup_path(root, swept(root)), feature="001-governed-coding-delivery", id="T067")[0]
+    assert hold.kind == "hold" and f"until {intent.today()}" in " ".join(hold.evidence), "today has not passed; `by` is not a date word"
+
+
+def test_when_nothing_is_eligible_the_exclusions_still_reach_the_board(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    files = intents(root)
+    for iid in ("020", "021", "022"):
+        set_line(files[iid], "depends_on", '["005-replay-under-six"]')
+    rec = intent_sweep.recommend(root, swept(root))
+    assert rec is not None and rec.intent is None and rec.candidates == []
+    assert {i for i, _ in rec.excluded} == {"017", "018", "020", "021", "022"} and "005 in-progress" in dict(rec.excluded)["021"]
+    data = intent_sweep.board(root, intent_sweep.sweep(root, dry_run=True))
+    resume = intent_sweep.render_board(data).split("## Resume", 1)[1]
+    assert "- Next: none eligible — " in resume and "- Not eligible: " in resume and "021 (depends on 005 in-progress)" in resume
