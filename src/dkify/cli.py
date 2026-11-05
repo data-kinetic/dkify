@@ -187,6 +187,7 @@ COMMAND_MODULES = (
     "app",             # app check (dkav3.app.v1, #792)
     "report",          # report review|log|issue|prune, dashboard
     "watch",           # watch pr|ci|feature|session
+    "land",            # land issues|pr: a feature's last step (feature 021)
     "nudge",           # nudge
     "harness",         # harness new|verify|add|update|eject|list
     "plugin",          # plugin add|update|remove|list|exec

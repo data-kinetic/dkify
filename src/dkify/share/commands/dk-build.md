@@ -73,7 +73,7 @@ Build: <feature> — stage <n>/<total> <state>   (resumable: /dk-build --resume 
 Tasks: landed <n>/<total>  first-pass <pct>%  escalated <n>  blocked <n>
 Reviews: <n> approved, <n> follow-up rows
 Stopped: <reason, or none>
-Next: <the stage-status Next action>
+Next: <the stage-status Next action; when Pipeline state is done: /dk-land — leftovers to issues, then merge on green>
 Watch it: dkify dashboard --serve
 ```
 

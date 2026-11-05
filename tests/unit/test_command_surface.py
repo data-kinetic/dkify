@@ -13,7 +13,8 @@ from dkify import cli
 
 SURFACE = (
     "app", "check", "ci", "clean", "config", "connect", "constitution", "dashboard", "disconnect", "doctor", "feature",
-    "feedback", "gates", "graph", "ground", "harness", "heal", "hook", "init", "intent", "model", "nudge", "ops", "path",
+    "feedback", "gates", "graph", "ground", "harness", "heal", "hook", "init", "intent", "land", "model", "nudge", "ops",
+    "path",
     "plugin", "report", "setup", "stage", "swarm", "sync", "tag", "task", "tasks", "upgrade", "usage", "watch",
 )
 TESTS = Path(__file__).resolve().parents[1]
@@ -50,3 +51,18 @@ def test_watch_and_the_dashboard_stay_with_their_tests():
     for command, test in (("watch", TESTS / "unit/test_watch.py"), ("dashboard", TESTS / "unit/test_dashboard.py")):
         assert command in registered()
         assert test.is_file(), f"{command} is registered but {test.name} is gone"
+
+
+def test_land_lists_its_two_verbs():
+    """FR-012: `dkify land --help` names `issues` and `pr`, with help text for every flag."""
+    parser = cli.build_parser()
+    sub = next(action for action in parser._actions if getattr(action, "choices", None))
+    land = sub.choices["land"]
+    verbs = next(action for action in land._actions if getattr(action, "choices", None))
+    assert sorted(verbs.choices) == ["issues", "pr"]
+    issues, pr = verbs.choices["issues"], verbs.choices["pr"]
+    assert {a.dest for a in issues._actions} >= {"feature", "dry_run"}
+    assert {a.dest for a in pr._actions} >= {"feature", "yes", "timeout"}
+    for verb in (issues, pr):
+        assert all(a.help for a in verb._actions), "never a flag without --help text"
+    assert "issues" in land.format_help() and "pr" in land.format_help()

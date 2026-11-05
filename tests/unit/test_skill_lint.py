@@ -37,6 +37,7 @@ CLI = {
     "report": {"review", "log", "issue", "prune"},
     "dashboard": None,
     "watch": {"pr", "feature", "ci", "session"},
+    "land": {"issues", "pr"},
     "nudge": None,
     "harness": {"new", "verify", "add", "update", "eject", "list"},
     "plugin": {"add", "update", "remove", "list", "exec"},
