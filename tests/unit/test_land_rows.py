@@ -141,6 +141,17 @@ def test_pre_merge_items_unticked_or_deferred_are_rows(tmp_path: Path) -> None:
     assert "deferred to" in flags.rationale and flags.owned_by is None
 
 
+def test_an_unticked_ci_replay_item_is_the_landings_not_a_leftover(tmp_path: Path) -> None:
+    """FR-009: `land pr` ticks the items that cite "CI replay" on merge, so `land issues` never files them."""
+    text = (FIX / "pre-merge.md").read_text()
+    text += ("- [ ] SC-006 gates and `dkify check` green locally and in the CI replay — run id pending\n"
+             "- [ ] SC-009 the replay (CI Replay) proves the head — pending\n"
+             "- [ ] FR-021 the landing is recorded in memory/context.md — waits on the merge\n")
+    root, fdir = build(tmp_path, pre_merge=text)
+    mine = {row.id for row in land.rows(root, fdir) if row.source == PRE_MERGE}
+    assert mine == {"pre-merge:FR-021"}, "the item beside them is still a leftover"
+
+
 def test_a_row_owned_by_an_intent_is_marked_from_a_pre_merge_item_too(tmp_path: Path) -> None:
     text = (FIX / "pre-merge.md").read_text() + "- [ ] SC-009 model calls are metered — intent 018 W2 wires the gateway\n"
     root, fdir = build(tmp_path, pre_merge=text)

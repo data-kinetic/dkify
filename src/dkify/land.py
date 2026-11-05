@@ -4,8 +4,9 @@
     dkify land pr     [--feature F] [--yes] [--timeout 45m]   push once, enqueue, wait by reading state
 
 A leftover row comes from one of three records, read by line and never guessed:
-- the feature's `checklists/pre-merge.md`: every unticked item, and a ticked `N/A:` item whose reason names a
-  deferral (an issue, an intent, a feature, a checklist or parked row, "deferred", "later");
+- the feature's `checklists/pre-merge.md`: every unticked item except one that cites "CI replay" (the landing ticks
+  it), and a ticked `N/A:` item whose reason names a deferral (an issue, an intent, a feature, a checklist or parked
+  row, "deferred", "later");
 - `common/pre-production-checklist.md`: the rows that are the feature's (the row's Step or `Why it waits` names the
   feature; else the file's preamble does) and are not done;
 - every `common/errata/*.md` whose preamble names the feature: the rows whose State is not closed or decided.
@@ -250,6 +251,8 @@ def _pre_merge(project: Path, fdir: Path) -> list[Row]:
         if not m:
             continue
         body = m["text"]
+        if m["tick"] == " " and "ci replay" in body.lower():
+            continue  # the landing's own item: `land pr` ticks it with the run id on merge (FR-009), it is no leftover
         if m["tick"] != " ":
             _, sep, reason = body.partition("N/A:")
             if not sep or not NA_DEFERRAL.search(reason):
