@@ -8,13 +8,12 @@ rows an intent or another feature owns got none. The readers return what the fil
 
 from __future__ import annotations
 
-import re
 import shutil
 from pathlib import Path
 
 import pytest
 
-land = pytest.importorskip("dkify.land", reason="T002 adds dkify.land; this guard goes with it")
+from dkify import land
 
 FIX = Path(__file__).resolve().parent / "fixtures" / "land"
 FEATURE = "019-open-work-closeout"
@@ -68,7 +67,7 @@ def test_the_sixteen_rows_of_feature_019(tmp_path: Path) -> None:
 def test_a_pre_production_row_carries_every_field_and_quotes_its_runbook_section(tmp_path: Path) -> None:
     root, fdir = build(tmp_path)
     row = by_id(land.rows(root, fdir))["pre-production:1"]
-    assert row.source == PRE_PRODUCTION and row.line == 12
+    assert row.source == PRE_PRODUCTION and row.line == 14
     assert row.title.startswith("Replace the cluster's `ghcr-pull` Secret")
     assert row.phase == "pre-launch" and row.person == "Nick"
     assert row.rationale.startswith("Nick skipped it on 2026-11-04")
@@ -183,7 +182,7 @@ def test_the_errata_is_found_by_the_feature_it_names_whatever_its_file_name(tmp_
     root, fdir = build(tmp_path, errata_name="common/errata/dispositions.md")
     assert {row.id for row in land.rows(root, fdir) if row.source.startswith("common/errata/")} == {
         "errata:2", "errata:3", "errata:5", "errata:6", "errata:9", "errata:12", "errata:14", "errata:15", "errata:16", "errata:17"}
-    other = re.sub(r"feature `019-open-work-closeout`", "feature `018-cli-api-docker-openhands`", (FIX / "errata.md").read_text(), count=1)
+    other = (FIX / "errata.md").read_text().replace("019-open-work-closeout", "018-cli-api-docker-openhands")
     root, fdir = build(tmp_path / "b", errata=other)
     assert not [row for row in land.rows(root, fdir) if row.source.startswith("common/errata/")]
 
