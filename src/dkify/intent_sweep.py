@@ -130,6 +130,7 @@ class Report:
     sha: str | None
     date: str
     default_branch: str | None
+    skipped: list[str] = field(default_factory=list)   # intent files not yet committed: still being written, not swept
 
     @property
     def changes(self) -> list[State]:
@@ -146,7 +147,7 @@ class Report:
     def as_dict(self) -> dict:
         return {"dry_run": self.dry_run, "sha": self.sha, "date": self.date, "default_branch": self.default_branch,
                 "states": [s.as_dict() for s in self.states], "changes": [s.id for s in self.changes],
-                "numbering": self.numbering, "missing": self.missing}
+                "numbering": self.numbering, "missing": self.missing, "skipped": self.skipped}
 
 
 # ----------------------------------------------------------------------------- git: the clone's view
@@ -313,7 +314,19 @@ def sweep(project: Path, *, dry_run: bool = True) -> Report:
 
     directory = project / ".dk" / "intents"
     files = sorted(p for p in directory.glob("*.md") if intent.NUMBER.match(p.name)) if directory.is_dir() else []
-    default = default_branch(project) if paths.git_root(project) is not None else None
+    in_git = paths.git_root(project) is not None
+    default = default_branch(project) if in_git else None
+    skipped: list[str] = []
+    if in_git and files:
+        untracked = set((paths.git(project, "ls-files", "--others", "--exclude-standard", "--", ".dk/intents") or "").split())
+        kept = []
+        for path in files:
+            rel = path.relative_to(project).as_posix()
+            if rel in untracked:
+                skipped.append(f"{rel}: not committed yet (still being written); not swept")
+            else:
+                kept.append(path)
+        files = kept
     cache: dict[str, Evidence | None] = {}
     states: list[State] = []
     day = intent.today()
@@ -347,15 +360,15 @@ def sweep(project: Path, *, dry_run: bool = True) -> Report:
                 intent.set_status(doc, derived)
                 _set_updated(path, day)
                 state.applied = True
-    sha = paths.git(project, "rev-parse", "--short", "HEAD") if paths.git_root(project) is not None else None
-    return Report(dry_run, states, sha.strip() if sha else None, day, default)
+    sha = paths.git(project, "rev-parse", "--short", "HEAD") if in_git else None
+    return Report(dry_run, states, sha.strip() if sha else None, day, default, skipped)
 
 
 def human(report: Report) -> str:
     lines = []
     for s in report.changes:
         lines.append(f"{s.id} {s.status} → {s.derived}: {s.evidence[0] if s.evidence else ''}")
-    lines += report.numbering + report.missing
+    lines += report.numbering + report.missing + report.skipped
     if report.changes:
         verb = "would change" if report.dry_run else "changed"
         lines.append(f"{len(report.changes)} of {len(report.states)} intent(s) {verb}" + (" (dry run; nothing written)" if report.dry_run else ""))

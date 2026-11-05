@@ -293,3 +293,18 @@ def test_a_held_note_with_a_parenthesis_is_read_whole(tmp_path: Path) -> None:
                                            "(deferred — dependent-task: needs 10 PRs after the landing (PRs #19–#34 exist))", 1))
     state = by_id(sweep.sweep(root, dry_run=True))["005"]
     assert state.features[0].held_reasons["T011"] == "dependent-task: needs 10 PRs after the landing (PRs #19–#34 exist)"
+
+
+
+def test_an_intent_file_not_yet_committed_is_skipped_not_swept(tmp_path: Path) -> None:
+    """Found in the first real run (T008): another session's new intent sat untracked in the checkout; a file a person
+    is still writing is not the sweep's to edit. It is listed, not swept, and the committed ones are unaffected."""
+    sweep = sweep_module()
+    root = build(tmp_path)
+    draft = root / ".dk" / "intents" / "025-being-written.md"
+    draft.write_text(intents(root)["021"].read_text().replace('id: "021"', 'id: "025"', 1))
+    report = sweep.sweep(root, dry_run=False)
+    assert "025" not in {s.id for s in report.states}
+    assert any("025-being-written.md" in line and "not committed" in line for line in report.skipped)
+    assert 'status: "draft"' in draft.read_text(), "untouched"
+    assert {s.id: s.derived for s in report.states} == EXPECTED
