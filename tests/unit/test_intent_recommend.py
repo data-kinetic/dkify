@@ -111,16 +111,21 @@ def test_a_ready_intent_whose_dependency_is_not_complete_is_excluded_with_the_re
 
 
 def test_the_smallest_appetite_wins_then_the_most_dependants_then_the_lowest_id(tmp_path: Path) -> None:
+    """020, 021 and 022 are the eligible three. Lifting 021 to `three stages` (a larger budget keeps it shape-clean)
+    makes a three-way tie on appetite; a dependant breaks it, then the lowest id; back at `one stage`, 021 wins outright.
+    (Shrinking 022's appetite instead would put its 1,964 words over `one stage`'s budget and make it `draft`.)"""
     root = build(tmp_path)
     files = intents(root)
-    set_line(files["022"], "appetite", '"one stage"')                     # 021 and 022 tie on appetite
-    set_line(files["023"], "depends_on", '["022-ci-cd-throughput"]')     # 022 unblocks one more intent
-    assert intent_sweep.recommend(root, swept(root)).intent == "022", "most dependants breaks the tie"
-    set_line(files["023"], "depends_on", "[]")
-    assert intent_sweep.recommend(root, swept(root)).intent == "021", "then the lowest id"
     set_line(files["021"], "appetite", '"three stages"')
+    set_line(files["023"], "depends_on", '["022-ci-cd-throughput"]')     # 022 unblocks one more intent
     rec = intent_sweep.recommend(root, swept(root))
-    assert rec.intent == "022" and "one stage" in rec.reason, "the smallest appetite comes first"
+    assert rec.candidates[0] == "022" and rec.intent == "022", "most dependants breaks the appetite tie"
+    set_line(files["023"], "depends_on", "[]")
+    rec = intent_sweep.recommend(root, swept(root))
+    assert rec.intent == "020" and rec.candidates == ["020", "021", "022"], "then the lowest id"
+    set_line(files["021"], "appetite", '"one stage"')
+    rec = intent_sweep.recommend(root, swept(root))
+    assert rec.intent == "021" and "one stage" in rec.reason, "the smallest appetite comes first"
 
 
 def test_the_2026_11_04_fixture_yields_the_intents_path_and_recommendation(tmp_path: Path) -> None:

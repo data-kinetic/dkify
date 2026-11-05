@@ -24,6 +24,9 @@ BLOCKER_HEADING = re.compile(r"^##\s+(?P<id>T\d+-B\d+|B\d+)\s*[—\-–]\s*(?P<t
 ROADMAP_ROW = re.compile(r"^\|\s*`(?P<id>\d{3})-(?P<slug>[a-z0-9-]+)`\s*\|(?P<rest>.*)\|\s*$", re.M)
 PARKED_ROW = re.compile(r"^\|(?P<cells>.+)\|\s*$", re.M)
 BOARD_SCHEMA = "dk.intent-board.v1"
+APPETITE_RANK = {"one pr": 1, "one stage": 2, "two stages": 3, "three stages": 4}
+NEEDS_PRS = re.compile(r"needs\s+(\d+)\s+PRs?\b", re.I)
+UNTIL = re.compile(r"\b(?:until|due|by)\s+(\d{4}-\d{2}-\d{2})\b", re.I)
 BOARD = Path(".dk") / "intents" / "STATUS.md"
 UPDATED = re.compile(r"^updated: .*$", re.M)
 
@@ -466,7 +469,9 @@ def board(project: Path, report: Report | None = None) -> dict:
     sources = [p for p in (".dk/intents", "_attic/roadmap.md", "common/parked-items.md") if (project / p).exists()]
     return {"schema": BOARD_SCHEMA, "swept": {"date": report.date, "sha": report.sha}, "default_branch": report.default_branch,
             "intents": intents, "reserved": reserved(project, present), "blockers": blockers, "parked": parked(project),
-            "drift": [s.id for s in report.states if s.lagging], "path": [], "next": None, "sources": sources}
+            "drift": [s.id for s in report.states if s.lagging],
+            "path": [p.as_dict() for p in cleanup_path(project, report)],
+            "next": (rec.as_dict() if (rec := recommend(project, report)) else None), "sources": sources}
 
 
 def _plain(text: object) -> str:
@@ -533,8 +538,12 @@ def render_board(data: dict) -> str:
             f"- Last sweep: {data['swept']['date']} at {data['swept']['sha'] or 'no commit'}" + (f" (default branch {data['default_branch']})" if data.get("default_branch") else ""),
             f"- Next: {data['next']['intent'] + ' — ' + data['next']['reason'] if data.get('next') else 'none recommended yet'}",
             f"- Command: {data['next']['command'] if data.get('next') else '`dkify intent sweep --dry-run`'}"]
+    if data.get("next") and data["next"].get("excluded"):
+        out.append("- Not eligible: " + "; ".join(f"{x['intent']} ({x['reason']})" for x in data["next"]["excluded"]))
     if data.get("path"):
-        out += ["- Cleanup path:"] + [f"  {n + 1}. {item['text']}" for n, item in enumerate(data["path"])]
+        out += ["- Cleanup path:"] + [f"  {n + 1}. {item['text']}" + (f" — {'; '.join(item['evidence'])}" if item.get("evidence") else "")
+                                      + (f" → `{item['command']}`" if item.get("command") else "")
+                                      for n, item in enumerate(data["path"])]
     return "\n".join(out) + "\n"
 
 
@@ -584,3 +593,154 @@ def cmd_status(args) -> int:
              + (f"\n{written['path']} {'written' if written['changed'] else 'unchanged'}" if written else ""))
     emit.result({**data, "written": written}, human)
     return 0
+
+
+# ----------------------------------------------------------------------------- the cleanup path and the next intent (R3)
+
+
+@dataclass
+class PathItem:
+    """One step of the cleanup path: the rows that would finish an in-progress intent, a hold whose condition is met
+    (or not yet), or a blocker only a person can clear."""
+
+    intent: str
+    feature: str
+    kind: str                  # open-rows | hold | releasable-hold | person
+    id: str | None
+    text: str
+    evidence: list[str] = field(default_factory=list)
+    remaining: int = 0
+    command: str = ""
+
+    def as_dict(self) -> dict:
+        return {"intent": self.intent, "feature": self.feature, "kind": self.kind, "id": self.id, "text": self.text,
+                "evidence": self.evidence, "remaining": self.remaining, "command": self.command}
+
+
+@dataclass
+class Recommendation:
+    intent: str
+    reason: str
+    command: str
+    candidates: list[str] = field(default_factory=list)       # every eligible intent, in the rule's order
+    excluded: list[tuple[str, str]] = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return {"intent": self.intent, "reason": self.reason, "command": self.command, "candidates": self.candidates,
+                "excluded": [{"intent": i, "reason": r} for i, r in self.excluded]}
+
+
+def appetite_rank(text: str) -> int:
+    return APPETITE_RANK.get(" ".join(str(text or "").lower().split()), len(APPETITE_RANK) + 1)
+
+
+def _dependency_id(value: str) -> str | None:
+    m = re.match(r"^\s*(\d{3})", str(value))
+    return m[1] if m else None
+
+
+def dependants(report: Report, intent_id: str) -> list[str]:
+    """The other intents (any state but complete or superseded) that list this one in `depends_on`."""
+    return [s.id for s in report.states if s.id != intent_id and s.derived not in ("complete", "superseded")
+            and any(_dependency_id(d) == intent_id for d in s.depends_on)]
+
+
+def merges_since(project: Path, commit: str | None, branch: str | None) -> int | None:
+    """Merge commits on the default branch after a commit: the PRs that followed a landing."""
+    if not commit or not branch:
+        return None
+    out = paths.git(project, "rev-list", "--merges", "--count", f"{commit}..{branch}")
+    return int(out.strip()) if out and out.strip().isdigit() else None
+
+
+def releasable(project: Path, e: Evidence, reason: str, today: str) -> tuple[str, list[str]]:
+    """A hold's kind and evidence: `releasable-hold` when its reason names a PR count now reached or a date now
+    passed; `hold` otherwise (the reason, and how far it is)."""
+    if m := NEEDS_PRS.search(reason):
+        need = int(m[1])
+        have = merges_since(project, e.landing or e.last_commit, e.default_branch)
+        if have is None:
+            return "hold", [f"needs {need} PRs; the merge count after the landing is unknown (no default branch)"]
+        text = f"{have} of {need} merge commits on {e.default_branch} after the landing"
+        return ("releasable-hold" if have >= need else "hold"), [text]
+    if m := UNTIL.search(reason):
+        day = m[1]
+        passed = day <= today
+        return ("releasable-hold" if passed else "hold"), [f"{'past' if passed else 'until'} {day} (today {today})"]
+    return "hold", ["no count or date in the reason: a person releases it"]
+
+
+def cleanup_path(project: Path, report: Report) -> list[PathItem]:
+    """FR-007: per in-progress intent its remaining rows (ordered by how many, then appetite, then what it unblocks),
+    then every hold with whether its condition is met, then the blockers only a person can clear. Proposes only."""
+    from dkify import intent
+
+    today = report.date or intent.today()
+    rows: list[PathItem] = []
+    holds: list[PathItem] = []
+    people: list[PathItem] = []
+    for s in report.states:
+        waiting = dependants(report, s.id)
+        for e in s.features:
+            if s.derived == "in-progress" and e.open:
+                remaining = sorted(set(e.open) | set(e.held), key=lambda t: int(t[1:]) if t[1:].isdigit() else 0)
+                head = ", ".join(remaining[:6]) + (f" … ({len(remaining)} rows)" if len(remaining) > 6 else "")
+                text = (f"{s.id}: finish {e.feature}'s {len(remaining)} remaining row(s) ({len(e.open)} open"
+                        + (f", {len(set(e.held) - set(e.open))} held" if set(e.held) - set(e.open) else "") + f"): {head}")
+                if e.stage_state and e.stage_state != "done":
+                    text += f"; stage {e.stage_state}"
+                evidence = [e.summary()]
+                if waiting:
+                    evidence.append(f"unblocks {', '.join(waiting)}")
+                rows.append(PathItem(s.id, e.feature, "open-rows", None, text, evidence, len(remaining),
+                                     f"/dk-implement {e.feature}" if e.ref is None else f"/dk-implement {e.feature} (on ref {e.ref})"))
+            for tid in e.held:
+                reason = e.held_reasons.get(tid, "held")
+                kind, why = releasable(project, e, reason, today)
+                verb = "release" if kind == "releasable-hold" else "hold"
+                holds.append(PathItem(s.id, e.feature, kind, tid, f"{s.id}: {verb} {e.feature} {tid} — {_plain(reason)}",
+                                      why, 1, f"/dk-stage resume {tid}" if kind == "releasable-hold" else ""))
+            for entry in e.blocker_entries:
+                people.append(PathItem(s.id, e.feature, "person", entry["id"],
+                                       f"{s.id}: {e.feature} {entry['id']} — {_plain(entry['title'])}: {_plain(entry['needs'] or 'a person decides')}",
+                                       [f"active in .dk/specs/{e.feature}/memory/blockers.md"], 1, ""))
+    by_id = {s.id: s for s in report.states}
+    rows.sort(key=lambda p: (p.remaining, appetite_rank(by_id[p.intent].appetite), -len(dependants(report, p.intent)), p.intent))
+    holds.sort(key=lambda p: (p.kind != "releasable-hold", p.intent, p.id or ""))
+    people.sort(key=lambda p: (p.intent, p.id or ""))
+    return rows + holds + people
+
+
+def recommend(project: Path, report: Report) -> Recommendation | None:
+    """FR-008: among `ready` intents whose every dependency is `complete`, the smallest appetite, then the most
+    dependants, then the lowest id; the reason written. Never starts, plans or merges anything."""
+    by_id = {s.id: s for s in report.states}
+    eligible: list[State] = []
+    excluded: list[tuple[str, str]] = []
+    for s in report.states:
+        if s.derived != "ready":
+            continue
+        why = []
+        for d in s.depends_on:
+            did = _dependency_id(d)
+            dep = by_id.get(did or "")
+            if dep is None:
+                why.append(f"{did or d} unknown (no intent file)")
+            elif dep.derived != "complete":
+                why.append(f"{did} {dep.derived}")
+        if why:
+            excluded.append((s.id, "depends on " + "; ".join(why)))
+        else:
+            eligible.append(s)
+    if not eligible:
+        return None
+    ranked = sorted(eligible, key=lambda s: (appetite_rank(s.appetite), -len(dependants(report, s.id)), s.id))
+    best = ranked[0]
+    waiting = dependants(report, best.id)
+    reason = (f"ready with every dependency complete; appetite {best.appetite or 'unset'}"
+              f"{' (the smallest of ' + str(len(ranked)) + ' eligible)' if len(ranked) > 1 else ''}; "
+              + (f"unblocks {', '.join(waiting)}" if waiting else "unblocks nothing yet")
+              + (f"; ties broken by the lowest id" if len(ranked) > 1 and appetite_rank(ranked[1].appetite) == appetite_rank(best.appetite)
+                 and len(dependants(report, ranked[1].id)) == len(waiting) else ""))
+    command = f"/dk-auto .dk/intents/{best.path.name}"
+    return Recommendation(best.id, reason, command, [s.id for s in ranked], excluded)
