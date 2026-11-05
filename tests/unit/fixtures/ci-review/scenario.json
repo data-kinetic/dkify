@@ -1,0 +1,778 @@
+{
+ "schema": "dk.ci-review-fixture.v1",
+ "repository": "data-kinetic/dk",
+ "now": "2026-11-05T00:00:00Z",
+ "note": "two days of the hub's CI as gh returns it (read against real runs on 2026-11-05: queue run head branches, the issue timeline's merge-queue events, the receipt and verdict artifacts, the replay job's cache line, the publish job's refusal line)",
+ "calls": {
+  "run list --workflow ci.yml --event merge_group": [
+   {
+    "databaseId": 5001,
+    "headSha": "a101a101a101a101a101a101a101a101a101a101",
+    "headBranch": "gh-readonly-queue/main/pr-101-b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "merge_group",
+    "name": "ci",
+    "createdAt": "2026-11-03T10:00:00Z",
+    "updatedAt": "2026-11-03T10:15:00Z",
+    "startedAt": "2026-11-03T10:00:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/5001"
+   },
+   {
+    "databaseId": 5002,
+    "headSha": "a102a102a102a102a102a102a102a102a102a102",
+    "headBranch": "gh-readonly-queue/main/pr-102-b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "merge_group",
+    "name": "ci",
+    "createdAt": "2026-11-03T10:00:30Z",
+    "updatedAt": "2026-11-03T10:16:00Z",
+    "startedAt": "2026-11-03T10:00:30Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/5002"
+   },
+   {
+    "databaseId": 5003,
+    "headSha": "a103a103a103a103a103a103a103a103a103a103",
+    "headBranch": "gh-readonly-queue/main/pr-103-b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+    "status": "completed",
+    "conclusion": "failure",
+    "event": "merge_group",
+    "name": "ci",
+    "createdAt": "2026-11-03T14:00:00Z",
+    "updatedAt": "2026-11-03T14:12:00Z",
+    "startedAt": "2026-11-03T14:00:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/5003"
+   },
+   {
+    "databaseId": 5004,
+    "headSha": "a104a104a104a104a104a104a104a104a104a104",
+    "headBranch": "gh-readonly-queue/main/pr-104-b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+    "status": "completed",
+    "conclusion": "cancelled",
+    "event": "merge_group",
+    "name": "ci",
+    "createdAt": "2026-11-03T14:00:10Z",
+    "updatedAt": "2026-11-03T14:12:20Z",
+    "startedAt": "2026-11-03T14:00:10Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/5004"
+   },
+   {
+    "databaseId": 5005,
+    "headSha": "a105a105a105a105a105a105a105a105a105a105",
+    "headBranch": "gh-readonly-queue/main/pr-104-b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "merge_group",
+    "name": "ci",
+    "createdAt": "2026-11-03T14:20:00Z",
+    "updatedAt": "2026-11-03T14:35:00Z",
+    "startedAt": "2026-11-03T14:20:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/5005"
+   },
+   {
+    "databaseId": 5006,
+    "headSha": "a106a106a106a106a106a106a106a106a106a106",
+    "headBranch": "gh-readonly-queue/main/pr-105-b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "merge_group",
+    "name": "ci",
+    "createdAt": "2026-11-04T09:00:00Z",
+    "updatedAt": "2026-11-04T09:14:00Z",
+    "startedAt": "2026-11-04T09:00:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/5006"
+   },
+   {
+    "databaseId": 4999,
+    "headSha": "a099a099a099a099a099a099a099a099a099a099",
+    "headBranch": "gh-readonly-queue/main/pr-99-b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "merge_group",
+    "name": "ci",
+    "createdAt": "2026-10-20T09:00:00Z",
+    "updatedAt": "2026-10-20T09:14:00Z",
+    "startedAt": "2026-10-20T09:00:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/4999"
+   }
+  ],
+  "run list --workflow ci.yml --event pull_request": [
+   {
+    "databaseId": 7001,
+    "headSha": "a101a101a101a101a101a101a101a101a101a101",
+    "headBranch": "feat-101",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "pull_request",
+    "name": "ci",
+    "createdAt": "2026-11-03T09:30:00Z",
+    "updatedAt": "2026-11-03T09:44:00Z",
+    "startedAt": "2026-11-03T09:30:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/7001"
+   },
+   {
+    "databaseId": 7002,
+    "headSha": "a102a102a102a102a102a102a102a102a102a102",
+    "headBranch": "feat-102",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "pull_request",
+    "name": "ci",
+    "createdAt": "2026-11-03T09:35:00Z",
+    "updatedAt": "2026-11-03T09:46:00Z",
+    "startedAt": "2026-11-03T09:35:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/7002"
+   },
+   {
+    "databaseId": 7003,
+    "headSha": "a104a104a104a104a104a104a104a104a104a104",
+    "headBranch": "feat-104",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "pull_request",
+    "name": "ci",
+    "createdAt": "2026-11-03T13:30:00Z",
+    "updatedAt": "2026-11-03T13:45:00Z",
+    "startedAt": "2026-11-03T13:30:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/7003"
+   },
+   {
+    "databaseId": 7004,
+    "headSha": "a106a106a106a106a106a106a106a106a106a106",
+    "headBranch": "feat-105",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "pull_request",
+    "name": "ci",
+    "createdAt": "2026-11-04T08:30:00Z",
+    "updatedAt": "2026-11-04T08:40:00Z",
+    "startedAt": "2026-11-04T08:30:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/7004"
+   },
+   {
+    "databaseId": 7005,
+    "headSha": "a103a103a103a103a103a103a103a103a103a103",
+    "headBranch": "feat-103",
+    "status": "completed",
+    "conclusion": "failure",
+    "event": "pull_request",
+    "name": "ci",
+    "createdAt": "2026-11-03T13:20:00Z",
+    "updatedAt": "2026-11-03T13:33:00Z",
+    "startedAt": "2026-11-03T13:20:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/7005"
+   }
+  ],
+  "run list --workflow ci.yml --event push": [
+   {
+    "databaseId": 8001,
+    "headSha": "m102m102m102m102m102m102m102m102m102m102",
+    "headBranch": "main",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "push",
+    "name": "ci",
+    "createdAt": "2026-11-03T10:17:00Z",
+    "updatedAt": "2026-11-03T10:30:00Z",
+    "startedAt": "2026-11-03T10:17:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/8001"
+   },
+   {
+    "databaseId": 8002,
+    "headSha": "m104m104m104m104m104m104m104m104m104m104",
+    "headBranch": "main",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "push",
+    "name": "ci",
+    "createdAt": "2026-11-03T14:36:00Z",
+    "updatedAt": "2026-11-03T14:50:00Z",
+    "startedAt": "2026-11-03T14:36:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/8002"
+   },
+   {
+    "databaseId": 8003,
+    "headSha": "m105m105m105m105m105m105m105m105m105m105",
+    "headBranch": "main",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "push",
+    "name": "ci",
+    "createdAt": "2026-11-04T09:15:00Z",
+    "updatedAt": "2026-11-04T09:27:00Z",
+    "startedAt": "2026-11-04T09:15:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/8003"
+   }
+  ],
+  "run list --workflow publish.yml": [
+   {
+    "databaseId": 6001,
+    "headSha": "m102m102m102m102m102m102m102m102m102m102",
+    "headBranch": "main",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "workflow_run",
+    "name": "publish",
+    "createdAt": "2026-11-03T10:31:00Z",
+    "updatedAt": "2026-11-03T10:34:00Z",
+    "startedAt": "2026-11-03T10:31:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/6001"
+   },
+   {
+    "databaseId": 6002,
+    "headSha": "m104m104m104m104m104m104m104m104m104m104",
+    "headBranch": "main",
+    "status": "completed",
+    "conclusion": "failure",
+    "event": "workflow_run",
+    "name": "publish",
+    "createdAt": "2026-11-03T14:51:00Z",
+    "updatedAt": "2026-11-03T15:37:00Z",
+    "startedAt": "2026-11-03T14:51:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/6002"
+   },
+   {
+    "databaseId": 6003,
+    "headSha": "m105m105m105m105m105m105m105m105m105m105",
+    "headBranch": "main",
+    "status": "completed",
+    "conclusion": "success",
+    "event": "workflow_run",
+    "name": "publish",
+    "createdAt": "2026-11-04T09:28:00Z",
+    "updatedAt": "2026-11-04T09:31:00Z",
+    "startedAt": "2026-11-04T09:28:00Z",
+    "url": "https://github.com/data-kinetic/dk/actions/runs/6003"
+   }
+  ],
+  "api repos/data-kinetic/dk/actions/artifacts/50010/zip": {
+   "__zip__": {
+    "proof-receipt.json": {
+     "repository": "data-kinetic/dk",
+     "workflow": "ci",
+     "run_id": 5001,
+     "run_attempt": 1,
+     "event": "merge_group",
+     "base_sha": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+     "head_sha": "a101a101a101a101a101a101a101a101a101a101",
+     "tree": "t5001t5001t5001t5001t5001t5001t5001t5001",
+     "checkset": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "jobs": [
+      {
+       "job": "clean-proof",
+       "result": "success",
+       "selected": true,
+       "reason": null
+      },
+      {
+       "job": "compat",
+       "result": "success",
+       "selected": true,
+       "reason": null
+      },
+      {
+       "job": "docker",
+       "result": "skipped",
+       "selected": false,
+       "reason": "no docker path moved"
+      }
+     ]
+    }
+   }
+  },
+  "api repos/data-kinetic/dk/actions/runs/5001/artifacts": {
+   "total_count": 1,
+   "artifacts": [
+    {
+     "id": 50010,
+     "name": "proof-receipt-a101a101a101a101a101a101a101a101a101a101",
+     "expired": false,
+     "workflow_run": {
+      "id": 5001,
+      "head_sha": "a101a101a101a101a101a101a101a101a101a101"
+     }
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/artifacts/50020/zip": {
+   "__zip__": {
+    "proof-receipt.json": {
+     "repository": "data-kinetic/dk",
+     "workflow": "ci",
+     "run_id": 5002,
+     "run_attempt": 1,
+     "event": "merge_group",
+     "base_sha": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
+     "head_sha": "a102a102a102a102a102a102a102a102a102a102",
+     "tree": "t5002t5002t5002t5002t5002t5002t5002t5002",
+     "checkset": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "jobs": [
+      {
+       "job": "clean-proof",
+       "result": "success",
+       "selected": true,
+       "reason": null
+      },
+      {
+       "job": "compat",
+       "result": "success",
+       "selected": true,
+       "reason": null
+      },
+      {
+       "job": "docker",
+       "result": "skipped",
+       "selected": false,
+       "reason": "no docker path moved"
+      }
+     ]
+    }
+   }
+  },
+  "api repos/data-kinetic/dk/actions/runs/5002/artifacts": {
+   "total_count": 1,
+   "artifacts": [
+    {
+     "id": 50020,
+     "name": "proof-receipt-a102a102a102a102a102a102a102a102a102a102",
+     "expired": false,
+     "workflow_run": {
+      "id": 5002,
+      "head_sha": "a102a102a102a102a102a102a102a102a102a102"
+     }
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/artifacts/50030/zip": {
+   "__zip__": {
+    "proof-receipt.json": {
+     "repository": "data-kinetic/dk",
+     "workflow": "ci",
+     "run_id": 5003,
+     "run_attempt": 1,
+     "event": "merge_group",
+     "base_sha": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+     "head_sha": "a103a103a103a103a103a103a103a103a103a103",
+     "tree": "t5003t5003t5003t5003t5003t5003t5003t5003",
+     "checkset": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "jobs": [
+      {
+       "job": "clean-proof",
+       "result": "failure",
+       "selected": true,
+       "reason": null
+      },
+      {
+       "job": "compat",
+       "result": "success",
+       "selected": true,
+       "reason": null
+      },
+      {
+       "job": "docker",
+       "result": "skipped",
+       "selected": false,
+       "reason": "no docker path moved"
+      }
+     ]
+    }
+   }
+  },
+  "api repos/data-kinetic/dk/actions/runs/5003/artifacts": {
+   "total_count": 1,
+   "artifacts": [
+    {
+     "id": 50030,
+     "name": "proof-receipt-a103a103a103a103a103a103a103a103a103a103",
+     "expired": false,
+     "workflow_run": {
+      "id": 5003,
+      "head_sha": "a103a103a103a103a103a103a103a103a103a103"
+     }
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/runs/5004/artifacts": {
+   "total_count": 0,
+   "artifacts": []
+  },
+  "api repos/data-kinetic/dk/actions/artifacts/50050/zip": {
+   "__zip__": {
+    "proof-receipt.json": {
+     "repository": "data-kinetic/dk",
+     "workflow": "ci",
+     "run_id": 5005,
+     "run_attempt": 1,
+     "event": "merge_group",
+     "base_sha": "b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3",
+     "head_sha": "a105a105a105a105a105a105a105a105a105a105",
+     "tree": "t5005t5005t5005t5005t5005t5005t5005t5005",
+     "checkset": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "jobs": [
+      {
+       "job": "clean-proof",
+       "result": "success",
+       "selected": true,
+       "reason": null
+      },
+      {
+       "job": "compat",
+       "result": "success",
+       "selected": true,
+       "reason": null
+      },
+      {
+       "job": "docker",
+       "result": "skipped",
+       "selected": false,
+       "reason": "no docker path moved"
+      }
+     ]
+    }
+   }
+  },
+  "api repos/data-kinetic/dk/actions/runs/5005/artifacts": {
+   "total_count": 1,
+   "artifacts": [
+    {
+     "id": 50050,
+     "name": "proof-receipt-a105a105a105a105a105a105a105a105a105a105",
+     "expired": false,
+     "workflow_run": {
+      "id": 5005,
+      "head_sha": "a105a105a105a105a105a105a105a105a105a105"
+     }
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/runs/5006/artifacts": {
+   "total_count": 0,
+   "artifacts": []
+  },
+  "api repos/data-kinetic/dk/actions/runs/4999/artifacts": {
+   "total_count": 0,
+   "artifacts": []
+  },
+  "api repos/data-kinetic/dk/issues/101/timeline": [
+   {
+    "event": "added_to_merge_queue",
+    "created_at": "2026-11-03T09:58:00Z"
+   },
+   {
+    "event": "removed_from_merge_queue",
+    "created_at": "2026-11-03T10:16:29Z",
+    "reason": "merged"
+   },
+   {
+    "event": "merged",
+    "created_at": "2026-11-03T10:16:30Z",
+    "commit_id": "m101m101m101m101m101m101m101m101m101m101"
+   },
+   {
+    "event": "closed",
+    "created_at": "2026-11-03T10:16:30Z"
+   }
+  ],
+  "api repos/data-kinetic/dk/issues/102/timeline": [
+   {
+    "event": "added_to_merge_queue",
+    "created_at": "2026-11-03T09:59:00Z"
+   },
+   {
+    "event": "removed_from_merge_queue",
+    "created_at": "2026-11-03T10:16:30Z",
+    "reason": "merged"
+   },
+   {
+    "event": "merged",
+    "created_at": "2026-11-03T10:16:31Z",
+    "commit_id": "m102m102m102m102m102m102m102m102m102m102"
+   },
+   {
+    "event": "closed",
+    "created_at": "2026-11-03T10:16:31Z"
+   }
+  ],
+  "api repos/data-kinetic/dk/issues/103/timeline": [
+   {
+    "event": "added_to_merge_queue",
+    "created_at": "2026-11-03T13:58:00Z"
+   },
+   {
+    "event": "removed_from_merge_queue",
+    "created_at": "2026-11-03T14:12:30Z",
+    "reason": "failed"
+   }
+  ],
+  "api repos/data-kinetic/dk/issues/104/timeline": [
+   {
+    "event": "added_to_merge_queue",
+    "created_at": "2026-11-03T13:59:00Z"
+   },
+   {
+    "event": "removed_from_merge_queue",
+    "created_at": "2026-11-03T14:35:29Z",
+    "reason": "merged"
+   },
+   {
+    "event": "merged",
+    "created_at": "2026-11-03T14:35:30Z",
+    "commit_id": "m104m104m104m104m104m104m104m104m104m104"
+   },
+   {
+    "event": "closed",
+    "created_at": "2026-11-03T14:35:30Z"
+   }
+  ],
+  "api repos/data-kinetic/dk/issues/105/timeline": [
+   {
+    "event": "added_to_merge_queue",
+    "created_at": "2026-11-04T08:59:00Z"
+   },
+   {
+    "event": "removed_from_merge_queue",
+    "created_at": "2026-11-04T09:14:29Z",
+    "reason": "merged"
+   },
+   {
+    "event": "merged",
+    "created_at": "2026-11-04T09:14:30Z",
+    "commit_id": "m105m105m105m105m105m105m105m105m105m105"
+   },
+   {
+    "event": "closed",
+    "created_at": "2026-11-04T09:14:30Z"
+   }
+  ],
+  "api repos/data-kinetic/dk/actions/runs/7001/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 70011,
+     "name": "replay (lint, typecheck, test, dkify check)",
+     "conclusion": "success",
+     "started_at": "2026-11-03T09:30:00Z",
+     "completed_at": "2026-11-03T09:44:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/jobs/70011/logs": {
+   "__text__": "2026-11-03T00:00:00Z Tasks: 21 successful, 21 total\n2026-11-03T00:00:00Z Cached: 0 cached, 21 total\n2026-11-03T00:00:00Z Time: 7m11s\n"
+  },
+  "api repos/data-kinetic/dk/actions/runs/7002/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 70021,
+     "name": "replay (lint, typecheck, test, dkify check)",
+     "conclusion": "success",
+     "started_at": "2026-11-03T09:35:00Z",
+     "completed_at": "2026-11-03T09:46:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/jobs/70021/logs": {
+   "__text__": "2026-11-03T00:00:00Z Tasks: 21 successful, 21 total\n2026-11-03T00:00:00Z Cached: 9 cached, 21 total\n2026-11-03T00:00:00Z Time: 7m11s\n"
+  },
+  "api repos/data-kinetic/dk/actions/runs/7003/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 70031,
+     "name": "replay (lint, typecheck, test, dkify check)",
+     "conclusion": "success",
+     "started_at": "2026-11-03T13:30:00Z",
+     "completed_at": "2026-11-03T13:45:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/jobs/70031/logs": {
+   "__text__": "2026-11-03T00:00:00Z Tasks: 21 successful, 21 total\n2026-11-03T00:00:00Z Cached: 0 cached, 21 total\n2026-11-03T00:00:00Z Time: 7m11s\n"
+  },
+  "api repos/data-kinetic/dk/actions/runs/7004/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 70041,
+     "name": "replay (lint, typecheck, test, dkify check)",
+     "conclusion": "success",
+     "started_at": "2026-11-04T08:30:00Z",
+     "completed_at": "2026-11-04T08:40:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/jobs/70041/logs": {
+   "__text__": "2026-11-03T00:00:00Z Tasks: 21 successful, 21 total\n2026-11-03T00:00:00Z Cached: 12 cached, 21 total\n2026-11-03T00:00:00Z Time: 7m11s\n"
+  },
+  "api repos/data-kinetic/dk/actions/runs/7005/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 70051,
+     "name": "replay (lint, typecheck, test, dkify check)",
+     "conclusion": "failure",
+     "started_at": "2026-11-03T13:20:00Z",
+     "completed_at": "2026-11-03T13:33:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/jobs/70051/logs": {
+   "__text__": "2026-11-03T00:00:00Z Tasks: 21 successful, 21 total\n2026-11-03T00:00:00Z Cached: 0 cached, 21 total\n2026-11-03T00:00:00Z Time: 7m11s\n"
+  },
+  "api repos/data-kinetic/dk/actions/runs/8001/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 80011,
+     "name": "replay (lint, typecheck, test, dkify check)",
+     "conclusion": "success",
+     "started_at": "2026-11-03T10:17:00Z",
+     "completed_at": "2026-11-03T10:30:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/jobs/80011/logs": {
+   "__text__": "2026-11-03T00:00:00Z Tasks: 21 successful, 21 total\n2026-11-03T00:00:00Z Cached: 0 cached, 21 total\n2026-11-03T00:00:00Z Time: 7m11s\n"
+  },
+  "api repos/data-kinetic/dk/actions/runs/8002/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 80021,
+     "name": "replay (lint, typecheck, test, dkify check)",
+     "conclusion": "success",
+     "started_at": "2026-11-03T14:36:00Z",
+     "completed_at": "2026-11-03T14:50:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/jobs/80021/logs": {
+   "__text__": "2026-11-03T00:00:00Z Tasks: 21 successful, 21 total\n2026-11-03T00:00:00Z Cached: 0 cached, 21 total\n2026-11-03T00:00:00Z Time: 7m11s\n"
+  },
+  "api repos/data-kinetic/dk/actions/runs/8003/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 80031,
+     "name": "replay (lint, typecheck, test, dkify check)",
+     "conclusion": "success",
+     "started_at": "2026-11-04T09:15:00Z",
+     "completed_at": "2026-11-04T09:27:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/jobs/80031/logs": {
+   "__text__": "2026-11-03T00:00:00Z Tasks: 21 successful, 21 total\n2026-11-03T00:00:00Z Cached: 0 cached, 21 total\n2026-11-03T00:00:00Z Time: 7m11s\n"
+  },
+  "api repos/data-kinetic/dk/actions/runs/6001/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 60011,
+     "name": "verify",
+     "conclusion": "success",
+     "started_at": "2026-11-03T10:31:00Z",
+     "completed_at": "2026-11-03T10:34:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/runs/6001/artifacts": {
+   "total_count": 1,
+   "artifacts": [
+    {
+     "id": 60010,
+     "name": "verdict-m102m102m102m102m102m102m102m102m102m102",
+     "expired": false,
+     "workflow_run": {
+      "id": 6001,
+      "head_sha": "m102m102m102m102m102m102m102m102m102m102"
+     }
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/artifacts/60010/zip": {
+   "__zip__": {
+    "verdict.json": {
+     "schema": "dkav3.verdict.v1",
+     "commit": "m102m102m102m102m102m102m102m102m102m102",
+     "tree": "tm102tm102tm102tm102tm102tm102tm102tm102",
+     "checkset": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "mode": "full",
+     "result": "pass",
+     "posture": "open",
+     "platform": {
+      "tag": null,
+      "compat": {}
+     },
+     "run_id": 0,
+     "event": "push"
+    }
+   }
+  },
+  "api repos/data-kinetic/dk/actions/runs/6002/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 60021,
+     "name": "verify",
+     "conclusion": "failure",
+     "started_at": "2026-11-03T14:51:00Z",
+     "completed_at": "2026-11-03T15:37:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/jobs/60021/logs": {
+   "__text__": "queue proof pending (attempt 45/45): retrying in 60s\n##[error]queue proof still pending after 45 attempts, 60s apart: queue_proof_pending: no proof-receipt for the landed commit yet\n"
+  },
+  "api repos/data-kinetic/dk/actions/runs/6002/artifacts": {
+   "total_count": 0,
+   "artifacts": []
+  },
+  "api repos/data-kinetic/dk/actions/runs/6003/jobs": {
+   "total_count": 1,
+   "jobs": [
+    {
+     "id": 60031,
+     "name": "verify",
+     "conclusion": "success",
+     "started_at": "2026-11-04T09:28:00Z",
+     "completed_at": "2026-11-04T09:31:00Z"
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/runs/6003/artifacts": {
+   "total_count": 1,
+   "artifacts": [
+    {
+     "id": 60030,
+     "name": "verdict-m105m105m105m105m105m105m105m105m105m105",
+     "expired": false,
+     "workflow_run": {
+      "id": 6003,
+      "head_sha": "m105m105m105m105m105m105m105m105m105m105"
+     }
+    }
+   ]
+  },
+  "api repos/data-kinetic/dk/actions/artifacts/60030/zip": {
+   "__zip__": {
+    "verdict.json": {
+     "schema": "dkav3.verdict.v1",
+     "commit": "m105m105m105m105m105m105m105m105m105m105",
+     "tree": "tm105tm105tm105tm105tm105tm105tm105tm105",
+     "checkset": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+     "mode": "full",
+     "result": "pass",
+     "posture": "open",
+     "platform": {
+      "tag": null,
+      "compat": {}
+     },
+     "run_id": 0,
+     "event": "push"
+    }
+   }
+  }
+ }
+}
