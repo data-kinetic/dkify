@@ -577,7 +577,7 @@ def run_create(args) -> int:
 
 
 def register(sub) -> None:
-    """`dkify intent`: one group, five verbs; `create` here, `check`/`split`/`submit` below, `sweep` in intent_sweep."""
+    """`dkify intent`: one group, six verbs; `create` here, `check`/`split`/`submit` below, `sweep` in intent_sweep."""
     parser = sub.add_parser("intent", help="create, check, split and submit intents: the door in, and the shape gate")
     actions = parser.add_subparsers(dest="action", metavar="<intent>")
     new = actions.add_parser("create", help="write the next numbered intent from the packaged template")
@@ -601,12 +601,33 @@ def register(sub) -> None:
                                              "status: and updated: to match (exit 1 while anything changes)")
     sweep.add_argument("--dry-run", action="store_true", help="print every change with its evidence and write nothing")
     sweep.set_defaults(fn=run_sweep)
+    status = actions.add_parser("status", help="the board: every intent's state, the reserved numbers, the blockers and where "
+                                               "to resume (JSON; --write renders .dk/intents/STATUS.md)")
+    status.add_argument("--write", action="store_true", help="render the board between the markers of .dk/intents/STATUS.md")
+    status.set_defaults(fn=run_status)
 
 
 def run_sweep(args) -> int:
     from dkify import intent_sweep
 
     return intent_sweep.cmd_sweep(args)
+
+
+def run_status(args) -> int:
+    from dkify import intent_sweep
+
+    return intent_sweep.cmd_status(args)
+
+
+def closed(doc: Document) -> str | None:
+    """Why this intent cannot start new work: it is `complete` or `superseded` (FR-009 of feature 023), else None."""
+    status = str(doc.meta.get("status") or "")
+    if status not in ("complete", "superseded"):
+        return None
+    feats = doc.meta.get("features")
+    done = f" (feature {', '.join(str(f) for f in feats)})" if isinstance(feats, list) and feats else ""
+    return (f"{doc.path.name} is {status}{done}: it takes no new feature. Start a new intent (`dkify intent create`), "
+            "or a person sets it back by hand")
 
 
 # ----------------------------------------------------------------------------- check

@@ -101,9 +101,13 @@ def check_brief(brief: Path) -> None:
     """Refuse a brief that `dkify intent check` refuses, naming the same first violation."""
     from dkify import intent
 
-    found = intent.first_violation(intent.Document(brief))  # an unreadable path stays an IntentError: exit 2
+    doc = intent.Document(brief)  # an unreadable path stays an IntentError: exit 2
+    found = intent.first_violation(doc)
     if found is not None:
         raise FeatureError(f"{brief}: {found.code}: {found.message} (line {found.line}) — {found.fix}")
+    why = intent.closed(doc)  # a `complete` or `superseded` intent takes no new feature (feature 023, FR-009)
+    if why is not None:
+        raise FeatureError(why)
 
 
 def taken_numbers(project: Path) -> list[int]:
