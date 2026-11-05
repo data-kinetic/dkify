@@ -1,0 +1,267 @@
+"""`dkify intent sweep` on the 2026-11-04 folder in miniature (`fixtures/intents-sweep/`): every intent's state derived from
+the tree and the refs, only `status:` and `updated:` rewritten, every change reported with its evidence (FR-001–FR-004,
+FR-010, SC-001; research R1, R6). The fixture's shape is proved here too, so the sweep tests fail for the sweep's reasons."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from dkify import intent, stage, tasks
+
+FIXTURE = Path(__file__).parent / "fixtures" / "intents-sweep"
+ONREF_BRANCH = "023-intent-lifecycle"
+
+# The intent's Current state table (2026-11-04 at 89f6fb3): id → the state the evidence proves.
+EXPECTED = {
+    "001": "in-progress",   # 162/180, two held rows, stages 4–5 open
+    "002": "complete",      # no feature; set by a person (roadmap Phase 0): kept, never derived
+    "003": "complete",      # 14/14 on the default branch
+    "004": "complete",      # 26/26
+    "005": "in-progress",   # feature 006-replay-under-six: T001 open, T011 held
+    "006": "complete",      # feature 007-publish-verdict 38/38
+    "017": "ready",         # no feature, shape clean
+    "018": "ready",
+    "019": "complete",      # 14/14
+    "020": "ready",
+    "021": "ready",         # no feature on that day
+    "022": "ready",
+    "023": "in-progress",   # feature folder on an unmerged ref only
+}
+BEFORE = {"001": "ready", "002": "complete", "003": "draft", "004": "draft", "005": "draft", "006": "draft", "017": "draft",
+          "018": "draft", "019": "draft", "020": "draft", "021": "draft", "022": "draft", "023": "draft"}
+
+
+def git(cwd: Path, *args: str) -> str:
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t",
+           "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+    out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=env)
+    if out.returncode != 0:
+        raise AssertionError(f"git {' '.join(args)} failed: {out.stderr.strip()}")
+    return out.stdout.strip()
+
+
+def build(tmp_path: Path, *, unmerged: tuple[str, ...] = ()) -> Path:
+    """The fixture as a git repository: `main` is the fake default branch and holds the merged folders; the 023 folder is
+    committed on a branch of its own; each name in `unmerged` is moved off `main` onto a branch of that name (a feature
+    whose PR is not merged)."""
+    root = tmp_path / "project"
+    shutil.copytree(FIXTURE / "tree", root)
+    aside = tmp_path / "aside"
+    for name in unmerged:
+        shutil.move(root / ".dk" / "specs" / name, aside / name)
+    git(root, "init", "-q", "-b", "main")
+    git(root, "config", "gc.auto", "0")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "the tree of 2026-11-04")
+    git(root, "checkout", "-q", "-b", ONREF_BRANCH)
+    shutil.copytree(FIXTURE / "onref" / ONREF_BRANCH, root / ".dk" / "specs" / ONREF_BRANCH)
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "docs(023-intent-lifecycle): spec, plan and tasks")
+    git(root, "checkout", "-q", "main")
+    for name in unmerged:
+        git(root, "checkout", "-q", "-b", name)
+        shutil.copytree(aside / name, root / ".dk" / "specs" / name)
+        git(root, "add", "-A")
+        git(root, "commit", "-qm", f"{name}: every task")
+        git(root, "checkout", "-q", "main")
+    assert not (root / ".dk" / "specs" / ONREF_BRANCH).exists(), "the on-ref folder is not in the main checkout"
+    return root
+
+
+def intents(root: Path) -> dict[str, Path]:
+    return {p.name[:3]: p for p in sorted((root / ".dk" / "intents").glob("0*.md"))}
+
+
+def snapshot(root: Path) -> dict[Path, bytes]:
+    return {p: p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file() and ".git" not in p.parts}
+
+
+def sweep_module():
+    return pytest.importorskip("dkify.intent_sweep")  # T001 lands the tests red; T002 lands the module
+
+
+def by_id(report) -> dict[str, object]:
+    return {s.id: s for s in report.states}
+
+
+# ----------------------------------------------------------------------------- the fixture itself
+
+
+def test_the_fixture_is_the_folder_of_2026_11_04_in_miniature(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    files = intents(root)
+    assert sorted(files) == sorted(EXPECTED), "thirteen intent files"
+    for iid, path in files.items():
+        doc = intent.Document(path)
+        assert doc.meta["status"] == BEFORE[iid], iid
+        if iid != "001":
+            assert intent.first_violation(doc) is None, f"{iid} is shape-clean, as the table's `ready` rows need"
+    assert intent.Document(files["021"]).meta["features"] == []
+    assert intent.Document(files["023"]).meta["features"] == [ONREF_BRANCH]
+    t = tasks.parse(root / ".dk" / "specs" / "001-governed-coding-delivery" / "tasks.md")
+    rows = t.rows
+    assert len(rows) == 180 and sum(r.done for r in rows) == 162 and sorted(r.id for r in rows if r.held) == ["T067", "T159"]
+    six = tasks.parse(root / ".dk" / "specs" / "006-replay-under-six" / "tasks.md").rows
+    assert [r.id for r in six if not r.done and not r.held] == ["T001"] and [r.id for r in six if r.held] == ["T011"]
+    assert "needs 10 PRs" in next(r.raw for r in six if r.id == "T011")
+    st = stage.load(root / ".dk" / "specs" / "001-governed-coding-delivery")
+    assert st is not None and st.pipeline_state == "in-progress" and st.pointer == 4
+    assert [s.glyph for s in st.stages] == ["✅", "✅", "✅", "⏳", "⏳", "⛔", "⛔"] and st.next_action_last
+    assert st.stage(6).deferred == {"T067": "operator-sign-off"}
+    for name in ("003-dkify-320-clean-break", "004-dkify-intent", "007-publish-verdict"):
+        assert stage.load(root / ".dk" / "specs" / name).pipeline_state == "done", name
+    blockers = (root / ".dk" / "specs" / "001-governed-coding-delivery" / "memory" / "blockers.md").read_text()
+    assert "**Status**: Active" in blockers and "T159-B001" in blockers
+    assert git(root, "ls-tree", "--name-only", f"{ONREF_BRANCH}:.dk/specs") == ONREF_BRANCH or \
+        ONREF_BRANCH in git(root, "ls-tree", "--name-only", f"{ONREF_BRANCH}:.dk/specs").split()
+    assert (root / "_attic" / "roadmap.md").exists() and (root / "common" / "parked-items.md").exists()
+
+
+# ----------------------------------------------------------------------------- the sweep
+
+
+def test_a_dry_run_lists_the_thirteen_states_and_changes_no_file(tmp_path: Path) -> None:
+    sweep = sweep_module()
+    root = build(tmp_path)
+    before = snapshot(root)
+    report = sweep.sweep(root, dry_run=True)
+    assert report.dry_run is True
+    assert {s.id: s.derived for s in report.states} == EXPECTED
+    assert {s.id: s.status for s in report.states} == BEFORE
+    assert snapshot(root) == before, "a dry run writes nothing"
+    changed = sorted(s.id for s in report.changes)
+    assert changed == sorted(i for i in EXPECTED if EXPECTED[i] != BEFORE[i]) and "002" not in changed
+    for s in report.states:
+        assert s.evidence, f"{s.id} carries its evidence"
+
+
+def test_the_sweep_rewrites_only_status_and_updated(tmp_path: Path) -> None:
+    sweep = sweep_module()
+    root = build(tmp_path)
+    before = {iid: p.read_text().splitlines() for iid, p in intents(root).items()}
+    report = sweep.sweep(root, dry_run=False)
+    assert report.dry_run is False and len(report.changes) == 12
+    for iid, path in intents(root).items():
+        after = path.read_text().splitlines()
+        assert len(after) == len(before[iid]), iid
+        diff = [(a, b) for a, b in zip(before[iid], after) if a != b]
+        if EXPECTED[iid] == BEFORE[iid]:
+            assert diff == [], f"{iid} unchanged"
+            continue
+        keys = sorted(b.split(":")[0] for _, b in diff)
+        assert keys == ["status", "updated"], f"{iid}: only the two frontmatter lines move, got {diff}"
+        meta = intent.Document(path).meta
+        assert meta["status"] == EXPECTED[iid] and meta["updated"] == intent.today()
+    assert {s.id: s.derived for s in sweep.sweep(root, dry_run=True).states} == EXPECTED
+    assert sweep.sweep(root, dry_run=True).changes == [], "the second run finds nothing to change"
+
+
+def test_a_feature_whose_pr_is_not_merged_keeps_its_intent_in_progress(tmp_path: Path) -> None:
+    """Every row ticked is not enough: `complete` needs the folder's last commit on the default branch."""
+    sweep = sweep_module()
+    root = build(tmp_path, unmerged=("019-open-work-closeout",))
+    state = by_id(sweep.sweep(root, dry_run=True))["019"]
+    assert state.derived == "in-progress" and state.ref == "019-open-work-closeout"
+    text = " ".join(state.evidence)
+    assert "019-open-work-closeout" in text and "not merged" in text and "14/14" in text
+
+
+def test_a_feature_on_a_ref_only_is_read_from_the_ref_as_the_allocator_reads(tmp_path: Path) -> None:
+    sweep = sweep_module()
+    root = build(tmp_path)
+    state = by_id(sweep.sweep(root, dry_run=True))["023"]
+    assert state.derived == "in-progress" and state.feature == ONREF_BRANCH and state.ref == ONREF_BRANCH
+    assert "0/9" in " ".join(state.evidence)
+
+
+def test_a_feature_numbered_unlike_its_intent_is_reported_and_never_renamed(tmp_path: Path) -> None:
+    sweep = sweep_module()
+    root = build(tmp_path)
+    folders = sorted(p.name for p in (root / ".dk" / "specs").iterdir())
+    report = sweep.sweep(root, dry_run=False)
+    assert any("005" in line and "006-replay-under-six" in line for line in report.numbering)
+    assert any("006" in line and "007-publish-verdict" in line for line in report.numbering)
+    assert len(report.numbering) == 2
+    assert sorted(p.name for p in (root / ".dk" / "specs").iterdir()) == folders
+    assert sorted(intents(root)) == sorted(EXPECTED)
+
+
+def test_a_listed_feature_on_no_ref_is_reported_missing_and_the_status_stays(tmp_path: Path) -> None:
+    sweep = sweep_module()
+    root = build(tmp_path)
+    path = intents(root)["017"]
+    path.write_text(path.read_text().replace("features: []", 'features: ["017-nothing-here"]', 1))
+    report = sweep.sweep(root, dry_run=False)
+    assert any("017-nothing-here" in line for line in report.missing)
+    state = by_id(report)["017"]
+    assert state.derived == "draft" and state.changed is False and intent.Document(path).meta["status"] == "draft"
+
+
+def test_deferred_and_superseded_are_a_persons_and_stay(tmp_path: Path) -> None:
+    sweep = sweep_module()
+    root = build(tmp_path)
+    files = intents(root)
+    intent.set_status(intent.Document(files["020"]), "deferred")
+    intent.set_status(intent.Document(files["022"]), "superseded")
+    report = sweep.sweep(root, dry_run=False)
+    states = by_id(report)
+    assert states["020"].derived == "deferred" and states["022"].derived == "superseded"
+    assert states["020"].changed is False and states["022"].changed is False
+    assert intent.Document(files["020"]).meta["status"] == "deferred"
+    assert intent.Document(files["022"]).meta["status"] == "superseded"
+
+
+def test_a_shape_violation_keeps_draft_and_names_it(tmp_path: Path) -> None:
+    sweep = sweep_module()
+    root = build(tmp_path)
+    path = intents(root)["018"]
+    path.write_text(path.read_text().replace("## Outcome", "## Outcomes", 1))
+    expected = intent.first_violation(intent.Document(path))
+    assert expected is not None, "the planted edit is a violation"
+    state = by_id(sweep.sweep(root, dry_run=False))["018"]
+    assert state.derived == "draft" and state.changed is False and state.violation == expected.message
+    assert expected.message in " ".join(state.evidence)
+
+
+def test_an_intent_already_at_its_derived_state_is_reported_unchanged(tmp_path: Path) -> None:
+    sweep = sweep_module()
+    root = build(tmp_path)
+    intent.set_status(intent.Document(intents(root)["003"]), "complete")
+    report = sweep.sweep(root, dry_run=True)
+    state = by_id(report)["003"]
+    assert state.status == "complete" and state.derived == "complete" and state.changed is False
+    assert "003" not in {s.id for s in report.changes}
+
+
+def test_the_sweep_reads_git_and_the_tree_only_with_no_gh_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sweep = sweep_module()
+    root = build(tmp_path)
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    for tool in ("git",):
+        found = shutil.which(tool)
+        assert found, tool
+        (binaries / tool).symlink_to(found)
+    monkeypatch.setenv("PATH", str(binaries))
+    assert shutil.which("gh") is None
+    assert {s.id: s.derived for s in sweep.sweep(root, dry_run=True).states} == EXPECTED
+
+
+def test_the_command_exits_one_while_something_would_change_and_zero_after(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    sweep_module()
+    from dkify import cli
+
+    root = build(tmp_path)
+    monkeypatch.chdir(root)
+    assert cli.main(["--json", "intent", "sweep", "--dry-run"]) == 1
+    out = capsys.readouterr().out.strip().splitlines()
+    assert out and out[-1].startswith("{") and '"dry_run": true' in out[-1]
+    assert cli.main(["--json", "intent", "sweep"]) == 1
+    capsys.readouterr()
+    assert cli.main(["--json", "intent", "sweep", "--dry-run"]) == 0
+    assert intent.Document(intents(root)["003"]).meta["status"] == "complete"

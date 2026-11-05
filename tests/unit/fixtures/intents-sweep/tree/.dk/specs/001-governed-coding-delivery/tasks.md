@@ -1,0 +1,184 @@
+# Tasks: fixture
+
+## Phase 1 — Everything
+
+- [x] T001 [kind:code] [model:mid] Row 1 — `src/row1.py`
+- [x] T002 [kind:code] [model:mid] Row 2 — `src/row2.py`
+- [x] T003 [kind:code] [model:mid] Row 3 — `src/row3.py`
+- [x] T004 [kind:code] [model:mid] Row 4 — `src/row4.py`
+- [x] T005 [kind:code] [model:mid] Row 5 — `src/row5.py`
+- [x] T006 [kind:code] [model:mid] Row 6 — `src/row6.py`
+- [x] T007 [kind:code] [model:mid] Row 7 — `src/row7.py`
+- [x] T008 [kind:code] [model:mid] Row 8 — `src/row8.py`
+- [x] T009 [kind:code] [model:mid] Row 9 — `src/row9.py`
+- [x] T010 [kind:code] [model:mid] Row 10 — `src/row10.py`
+- [x] T011 [kind:code] [model:mid] Row 11 — `src/row11.py`
+- [x] T012 [kind:code] [model:mid] Row 12 — `src/row12.py`
+- [x] T013 [kind:code] [model:mid] Row 13 — `src/row13.py`
+- [x] T014 [kind:code] [model:mid] Row 14 — `src/row14.py`
+- [x] T015 [kind:code] [model:mid] Row 15 — `src/row15.py`
+- [x] T016 [kind:code] [model:mid] Row 16 — `src/row16.py`
+- [x] T017 [kind:code] [model:mid] Row 17 — `src/row17.py`
+- [x] T018 [kind:code] [model:mid] Row 18 — `src/row18.py`
+- [x] T019 [kind:code] [model:mid] Row 19 — `src/row19.py`
+- [x] T020 [kind:code] [model:mid] Row 20 — `src/row20.py`
+- [x] T021 [kind:code] [model:mid] Row 21 — `src/row21.py`
+- [x] T022 [kind:code] [model:mid] Row 22 — `src/row22.py`
+- [x] T023 [kind:code] [model:mid] Row 23 — `src/row23.py`
+- [x] T024 [kind:code] [model:mid] Row 24 — `src/row24.py`
+- [x] T025 [kind:code] [model:mid] Row 25 — `src/row25.py`
+- [x] T026 [kind:code] [model:mid] Row 26 — `src/row26.py`
+- [x] T027 [kind:code] [model:mid] Row 27 — `src/row27.py`
+- [x] T028 [kind:code] [model:mid] Row 28 — `src/row28.py`
+- [x] T029 [kind:code] [model:mid] Row 29 — `src/row29.py`
+- [x] T030 [kind:code] [model:mid] Row 30 — `src/row30.py`
+- [x] T031 [kind:code] [model:mid] Row 31 — `src/row31.py`
+- [x] T032 [kind:code] [model:mid] Row 32 — `src/row32.py`
+- [x] T033 [kind:code] [model:mid] Row 33 — `src/row33.py`
+- [x] T034 [kind:code] [model:mid] Row 34 — `src/row34.py`
+- [x] T035 [kind:code] [model:mid] Row 35 — `src/row35.py`
+- [x] T036 [kind:code] [model:mid] Row 36 — `src/row36.py`
+- [x] T037 [kind:code] [model:mid] Row 37 — `src/row37.py`
+- [x] T038 [kind:code] [model:mid] Row 38 — `src/row38.py`
+- [x] T039 [kind:code] [model:mid] Row 39 — `src/row39.py`
+- [x] T040 [kind:code] [model:mid] Row 40 — `src/row40.py`
+- [x] T041 [kind:code] [model:mid] Row 41 — `src/row41.py`
+- [x] T042 [kind:code] [model:mid] Row 42 — `src/row42.py`
+- [x] T043 [kind:code] [model:mid] Row 43 — `src/row43.py`
+- [x] T044 [kind:code] [model:mid] Row 44 — `src/row44.py`
+- [x] T045 [kind:code] [model:mid] Row 45 — `src/row45.py`
+- [x] T046 [kind:code] [model:mid] Row 46 — `src/row46.py`
+- [x] T047 [kind:code] [model:mid] Row 47 — `src/row47.py`
+- [x] T048 [kind:code] [model:mid] Row 48 — `src/row48.py`
+- [x] T049 [kind:code] [model:mid] Row 49 — `src/row49.py`
+- [x] T050 [kind:code] [model:mid] Row 50 — `src/row50.py`
+- [x] T051 [kind:code] [model:mid] Row 51 — `src/row51.py`
+- [x] T052 [kind:code] [model:mid] Row 52 — `src/row52.py`
+- [x] T053 [kind:code] [model:mid] Row 53 — `src/row53.py`
+- [x] T054 [kind:code] [model:mid] Row 54 — `src/row54.py`
+- [x] T055 [kind:code] [model:mid] Row 55 — `src/row55.py`
+- [x] T056 [kind:code] [model:mid] Row 56 — `src/row56.py`
+- [x] T057 [kind:code] [model:mid] Row 57 — `src/row57.py`
+- [x] T058 [kind:code] [model:mid] Row 58 — `src/row58.py`
+- [x] T059 [kind:code] [model:mid] Row 59 — `src/row59.py`
+- [x] T060 [kind:code] [model:mid] Row 60 — `src/row60.py`
+- [ ] T061 [kind:code] [model:mid] Row 61 — `src/row61.py`
+- [ ] T062 [kind:code] [model:mid] Row 62 — `src/row62.py`
+- [ ] T063 [kind:code] [model:mid] Row 63 — `src/row63.py`
+- [ ] T064 [kind:code] [model:mid] Row 64 — `src/row64.py`
+- [ ] T065 [kind:code] [model:mid] Row 65 — `src/row65.py`
+- [ ] T066 [kind:code] [model:mid] Row 66 — `src/row66.py`
+- [ ] ⏸ T067 (deferred — operator-sign-off: GitHub write target, App and permissions — repository owner and org approver) [kind:code] [model:mid] Row 67 — `src/row67.py`
+- [ ] T068 [kind:code] [model:mid] Row 68 — `src/row68.py`
+- [ ] T069 [kind:code] [model:mid] Row 69 — `src/row69.py`
+- [ ] T070 [kind:code] [model:mid] Row 70 — `src/row70.py`
+- [ ] T071 [kind:code] [model:mid] Row 71 — `src/row71.py`
+- [ ] T072 [kind:code] [model:mid] Row 72 — `src/row72.py`
+- [ ] T073 [kind:code] [model:mid] Row 73 — `src/row73.py`
+- [ ] T074 [kind:code] [model:mid] Row 74 — `src/row74.py`
+- [ ] T075 [kind:code] [model:mid] Row 75 — `src/row75.py`
+- [ ] T076 [kind:code] [model:mid] Row 76 — `src/row76.py`
+- [ ] T077 [kind:code] [model:mid] Row 77 — `src/row77.py`
+- [x] T078 [kind:code] [model:mid] Row 78 — `src/row78.py`
+- [x] T079 [kind:code] [model:mid] Row 79 — `src/row79.py`
+- [x] T080 [kind:code] [model:mid] Row 80 — `src/row80.py`
+- [x] T081 [kind:code] [model:mid] Row 81 — `src/row81.py`
+- [x] T082 [kind:code] [model:mid] Row 82 — `src/row82.py`
+- [x] T083 [kind:code] [model:mid] Row 83 — `src/row83.py`
+- [x] T084 [kind:code] [model:mid] Row 84 — `src/row84.py`
+- [x] T085 [kind:code] [model:mid] Row 85 — `src/row85.py`
+- [x] T086 [kind:code] [model:mid] Row 86 — `src/row86.py`
+- [x] T087 [kind:code] [model:mid] Row 87 — `src/row87.py`
+- [x] T088 [kind:code] [model:mid] Row 88 — `src/row88.py`
+- [x] T089 [kind:code] [model:mid] Row 89 — `src/row89.py`
+- [x] T090 [kind:code] [model:mid] Row 90 — `src/row90.py`
+- [x] T091 [kind:code] [model:mid] Row 91 — `src/row91.py`
+- [x] T092 [kind:code] [model:mid] Row 92 — `src/row92.py`
+- [x] T093 [kind:code] [model:mid] Row 93 — `src/row93.py`
+- [x] T094 [kind:code] [model:mid] Row 94 — `src/row94.py`
+- [x] T095 [kind:code] [model:mid] Row 95 — `src/row95.py`
+- [x] T096 [kind:code] [model:mid] Row 96 — `src/row96.py`
+- [x] T097 [kind:code] [model:mid] Row 97 — `src/row97.py`
+- [x] T098 [kind:code] [model:mid] Row 98 — `src/row98.py`
+- [x] T099 [kind:code] [model:mid] Row 99 — `src/row99.py`
+- [x] T100 [kind:code] [model:mid] Row 100 — `src/row100.py`
+- [x] T101 [kind:code] [model:mid] Row 101 — `src/row101.py`
+- [x] T102 [kind:code] [model:mid] Row 102 — `src/row102.py`
+- [x] T103 [kind:code] [model:mid] Row 103 — `src/row103.py`
+- [x] T104 [kind:code] [model:mid] Row 104 — `src/row104.py`
+- [x] T105 [kind:code] [model:mid] Row 105 — `src/row105.py`
+- [x] T106 [kind:code] [model:mid] Row 106 — `src/row106.py`
+- [x] T107 [kind:code] [model:mid] Row 107 — `src/row107.py`
+- [x] T108 [kind:code] [model:mid] Row 108 — `src/row108.py`
+- [x] T109 [kind:code] [model:mid] Row 109 — `src/row109.py`
+- [x] T110 [kind:code] [model:mid] Row 110 — `src/row110.py`
+- [x] T111 [kind:code] [model:mid] Row 111 — `src/row111.py`
+- [x] T112 [kind:code] [model:mid] Row 112 — `src/row112.py`
+- [x] T113 [kind:code] [model:mid] Row 113 — `src/row113.py`
+- [x] T114 [kind:code] [model:mid] Row 114 — `src/row114.py`
+- [x] T115 [kind:code] [model:mid] Row 115 — `src/row115.py`
+- [x] T116 [kind:code] [model:mid] Row 116 — `src/row116.py`
+- [x] T117 [kind:code] [model:mid] Row 117 — `src/row117.py`
+- [x] T118 [kind:code] [model:mid] Row 118 — `src/row118.py`
+- [x] T119 [kind:code] [model:mid] Row 119 — `src/row119.py`
+- [x] T120 [kind:code] [model:mid] Row 120 — `src/row120.py`
+- [x] T121 [kind:code] [model:mid] Row 121 — `src/row121.py`
+- [x] T122 [kind:code] [model:mid] Row 122 — `src/row122.py`
+- [x] T123 [kind:code] [model:mid] Row 123 — `src/row123.py`
+- [x] T124 [kind:code] [model:mid] Row 124 — `src/row124.py`
+- [x] T125 [kind:code] [model:mid] Row 125 — `src/row125.py`
+- [x] T126 [kind:code] [model:mid] Row 126 — `src/row126.py`
+- [x] T127 [kind:code] [model:mid] Row 127 — `src/row127.py`
+- [x] T128 [kind:code] [model:mid] Row 128 — `src/row128.py`
+- [x] T129 [kind:code] [model:mid] Row 129 — `src/row129.py`
+- [x] T130 [kind:code] [model:mid] Row 130 — `src/row130.py`
+- [x] T131 [kind:code] [model:mid] Row 131 — `src/row131.py`
+- [x] T132 [kind:code] [model:mid] Row 132 — `src/row132.py`
+- [x] T133 [kind:code] [model:mid] Row 133 — `src/row133.py`
+- [x] T134 [kind:code] [model:mid] Row 134 — `src/row134.py`
+- [x] T135 [kind:code] [model:mid] Row 135 — `src/row135.py`
+- [x] T136 [kind:code] [model:mid] Row 136 — `src/row136.py`
+- [x] T137 [kind:code] [model:mid] Row 137 — `src/row137.py`
+- [x] T138 [kind:code] [model:mid] Row 138 — `src/row138.py`
+- [x] T139 [kind:code] [model:mid] Row 139 — `src/row139.py`
+- [x] T140 [kind:code] [model:mid] Row 140 — `src/row140.py`
+- [x] T141 [kind:code] [model:mid] Row 141 — `src/row141.py`
+- [x] T142 [kind:code] [model:mid] Row 142 — `src/row142.py`
+- [x] T143 [kind:code] [model:mid] Row 143 — `src/row143.py`
+- [x] T144 [kind:code] [model:mid] Row 144 — `src/row144.py`
+- [x] T145 [kind:code] [model:mid] Row 145 — `src/row145.py`
+- [x] T146 [kind:code] [model:mid] Row 146 — `src/row146.py`
+- [x] T147 [kind:code] [model:mid] Row 147 — `src/row147.py`
+- [x] T148 [kind:code] [model:mid] Row 148 — `src/row148.py`
+- [x] T149 [kind:code] [model:mid] Row 149 — `src/row149.py`
+- [x] T150 [kind:code] [model:mid] Row 150 — `src/row150.py`
+- [x] T151 [kind:code] [model:mid] Row 151 — `src/row151.py`
+- [x] T152 [kind:code] [model:mid] Row 152 — `src/row152.py`
+- [x] T153 [kind:code] [model:mid] Row 153 — `src/row153.py`
+- [x] T154 [kind:code] [model:mid] Row 154 — `src/row154.py`
+- [x] T155 [kind:code] [model:mid] Row 155 — `src/row155.py`
+- [x] T156 [kind:code] [model:mid] Row 156 — `src/row156.py`
+- [x] T157 [kind:code] [model:mid] Row 157 — `src/row157.py`
+- [x] T158 [kind:code] [model:mid] Row 158 — `src/row158.py`
+- [ ] ⏸ T159 (deferred — scope-split: merged into T158) [kind:code] [model:mid] Row 159 — `src/row159.py`
+- [x] T160 [kind:code] [model:mid] Row 160 — `src/row160.py`
+- [x] T161 [kind:code] [model:mid] Row 161 — `src/row161.py`
+- [x] T162 [kind:code] [model:mid] Row 162 — `src/row162.py`
+- [x] T163 [kind:code] [model:mid] Row 163 — `src/row163.py`
+- [x] T164 [kind:code] [model:mid] Row 164 — `src/row164.py`
+- [x] T165 [kind:code] [model:mid] Row 165 — `src/row165.py`
+- [x] T166 [kind:code] [model:mid] Row 166 — `src/row166.py`
+- [x] T167 [kind:code] [model:mid] Row 167 — `src/row167.py`
+- [x] T168 [kind:code] [model:mid] Row 168 — `src/row168.py`
+- [x] T169 [kind:code] [model:mid] Row 169 — `src/row169.py`
+- [x] T170 [kind:code] [model:mid] Row 170 — `src/row170.py`
+- [x] T171 [kind:code] [model:mid] Row 171 — `src/row171.py`
+- [x] T172 [kind:code] [model:mid] Row 172 — `src/row172.py`
+- [x] T173 [kind:code] [model:mid] Row 173 — `src/row173.py`
+- [x] T174 [kind:code] [model:mid] Row 174 — `src/row174.py`
+- [x] T175 [kind:code] [model:mid] Row 175 — `src/row175.py`
+- [x] T176 [kind:code] [model:mid] Row 176 — `src/row176.py`
+- [x] T177 [kind:code] [model:mid] Row 177 — `src/row177.py`
+- [x] T178 [kind:code] [model:mid] Row 178 — `src/row178.py`
+- [x] T179 [kind:code] [model:mid] Row 179 — `src/row179.py`
+- [x] T180 [kind:code] [model:mid] Row 180 — `src/row180.py`
