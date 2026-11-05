@@ -2,12 +2,12 @@
  "schema": "dk.ci-review-fixture.v1",
  "repository": "data-kinetic/dk",
  "now": "2026-11-05T00:00:00Z",
- "note": "two days of the hub's CI as gh returns it (read against real runs on 2026-11-05: queue run head branches, the issue timeline's merge-queue events, the receipt and verdict artifacts, the replay job's cache line, the publish job's refusal line)",
+ "note": "a queue run's head is the merge group's own commit (q<n>), distinct from the PR head (a<n>) its replay ran on; two days of the hub's CI as gh returns it (read against real runs on 2026-11-05: queue run head branches, the issue timeline's merge-queue events, the receipt and verdict artifacts, the replay job's cache line, the publish job's refusal line)",
  "calls": {
   "run list --workflow ci.yml --event merge_group": [
    {
     "databaseId": 5001,
-    "headSha": "a101a101a101a101a101a101a101a101a101a101",
+    "headSha": "q101q101q101q101q101q101q101q101q101q101",
     "headBranch": "gh-readonly-queue/main/pr-101-b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
     "status": "completed",
     "conclusion": "success",
@@ -20,7 +20,7 @@
    },
    {
     "databaseId": 5002,
-    "headSha": "a102a102a102a102a102a102a102a102a102a102",
+    "headSha": "q102q102q102q102q102q102q102q102q102q102",
     "headBranch": "gh-readonly-queue/main/pr-102-b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
     "status": "completed",
     "conclusion": "success",
@@ -33,7 +33,7 @@
    },
    {
     "databaseId": 5003,
-    "headSha": "a103a103a103a103a103a103a103a103a103a103",
+    "headSha": "q103q103q103q103q103q103q103q103q103q103",
     "headBranch": "gh-readonly-queue/main/pr-103-b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
     "status": "completed",
     "conclusion": "failure",
@@ -46,7 +46,7 @@
    },
    {
     "databaseId": 5004,
-    "headSha": "a104a104a104a104a104a104a104a104a104a104",
+    "headSha": "q104q104q104q104q104q104q104q104q104q104",
     "headBranch": "gh-readonly-queue/main/pr-104-b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
     "status": "completed",
     "conclusion": "cancelled",
@@ -59,7 +59,7 @@
    },
    {
     "databaseId": 5005,
-    "headSha": "a105a105a105a105a105a105a105a105a105a105",
+    "headSha": "q105q105q105q105q105q105q105q105q105q105",
     "headBranch": "gh-readonly-queue/main/pr-104-b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3",
     "status": "completed",
     "conclusion": "success",
@@ -72,7 +72,7 @@
    },
    {
     "databaseId": 5006,
-    "headSha": "a106a106a106a106a106a106a106a106a106a106",
+    "headSha": "q106q106q106q106q106q106q106q106q106q106",
     "headBranch": "gh-readonly-queue/main/pr-105-b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4",
     "status": "completed",
     "conclusion": "success",
@@ -255,7 +255,7 @@
      "run_attempt": 1,
      "event": "merge_group",
      "base_sha": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
-     "head_sha": "a101a101a101a101a101a101a101a101a101a101",
+     "head_sha": "q101q101q101q101q101q101q101q101q101q101",
      "tree": "t5001t5001t5001t5001t5001t5001t5001t5001",
      "checkset": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
      "jobs": [
@@ -286,11 +286,11 @@
    "artifacts": [
     {
      "id": 50010,
-     "name": "proof-receipt-a101a101a101a101a101a101a101a101a101a101",
+     "name": "proof-receipt-q101q101q101q101q101q101q101q101q101q101",
      "expired": false,
      "workflow_run": {
       "id": 5001,
-      "head_sha": "a101a101a101a101a101a101a101a101a101a101"
+      "head_sha": "q101q101q101q101q101q101q101q101q101q101"
      }
     }
    ]
@@ -304,7 +304,7 @@
      "run_attempt": 1,
      "event": "merge_group",
      "base_sha": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
-     "head_sha": "a102a102a102a102a102a102a102a102a102a102",
+     "head_sha": "q102q102q102q102q102q102q102q102q102q102",
      "tree": "t5002t5002t5002t5002t5002t5002t5002t5002",
      "checkset": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
      "jobs": [
@@ -335,11 +335,11 @@
    "artifacts": [
     {
      "id": 50020,
-     "name": "proof-receipt-a102a102a102a102a102a102a102a102a102a102",
+     "name": "proof-receipt-q102q102q102q102q102q102q102q102q102q102",
      "expired": false,
      "workflow_run": {
       "id": 5002,
-      "head_sha": "a102a102a102a102a102a102a102a102a102a102"
+      "head_sha": "q102q102q102q102q102q102q102q102q102q102"
      }
     }
    ]
@@ -353,7 +353,7 @@
      "run_attempt": 1,
      "event": "merge_group",
      "base_sha": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
-     "head_sha": "a103a103a103a103a103a103a103a103a103a103",
+     "head_sha": "q103q103q103q103q103q103q103q103q103q103",
      "tree": "t5003t5003t5003t5003t5003t5003t5003t5003",
      "checkset": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
      "jobs": [
@@ -384,11 +384,11 @@
    "artifacts": [
     {
      "id": 50030,
-     "name": "proof-receipt-a103a103a103a103a103a103a103a103a103a103",
+     "name": "proof-receipt-q103q103q103q103q103q103q103q103q103q103",
      "expired": false,
      "workflow_run": {
       "id": 5003,
-      "head_sha": "a103a103a103a103a103a103a103a103a103a103"
+      "head_sha": "q103q103q103q103q103q103q103q103q103q103"
      }
     }
    ]
@@ -406,7 +406,7 @@
      "run_attempt": 1,
      "event": "merge_group",
      "base_sha": "b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3",
-     "head_sha": "a105a105a105a105a105a105a105a105a105a105",
+     "head_sha": "q105q105q105q105q105q105q105q105q105q105",
      "tree": "t5005t5005t5005t5005t5005t5005t5005t5005",
      "checkset": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
      "jobs": [
@@ -437,11 +437,11 @@
    "artifacts": [
     {
      "id": 50050,
-     "name": "proof-receipt-a105a105a105a105a105a105a105a105a105a105",
+     "name": "proof-receipt-q105q105q105q105q105q105q105q105q105q105",
      "expired": false,
      "workflow_run": {
       "id": 5005,
-      "head_sha": "a105a105a105a105a105a105a105a105a105a105"
+      "head_sha": "q105q105q105q105q105q105q105q105q105q105"
      }
     }
    ]

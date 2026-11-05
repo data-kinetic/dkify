@@ -352,8 +352,12 @@ REVIEW_METRICS = ("replay_p50_cold", "replay_p95_cold", "replay_p50_warm", "repl
                   "publish_refusals")
 TABLE_ROW = re.compile(r"^\| (\w+) \| ([^|]*?) \|", re.M)
 LABEL = ("ci-eval", "1D76DB", "A recommendation of the daily CI review (dkify ci review); graduated by a person's label")
+FLAKE_LABEL = ("flake", "D93F0B", "A test or job whose outcome differed across runs of one commit (dkify ci review); quarantine it, never retry it")
 MARKER = "<!-- dk-ci-eval:{id} -->"
 MARKER_RE = re.compile(r"<!-- dk-ci-eval:([\w-]+) -->")
+FLAKE_MARKER = "<!-- dk-flake:{id} -->"
+FLAKE_MARKER_RE = re.compile(r"<!-- dk-flake:([\w.-]+) -->")
+QUARANTINE_DAYS = 14
 ISSUE_FIELDS = "number,title,body,labels,state"
 DEFAULTS = {"reports": "common/ci-reviews", "plan": "common/plan/hub-target-plan.md", "replay_p50_cold_s": 600,
             "queue_wait_p50_s": 600, "group_size_mean_min": 2, "proof_p95_s": 1200, "cache_hit_rate_min_pct": 50,
@@ -387,8 +391,10 @@ def replay_runs(repo: str, start: datetime, end: datetime, notes: list[str] | No
     runs += listed_runs(repo, start, end, "--workflow", "ci.yml", "--event", "push", notes=notes)
     out = []
     for run in sorted(runs, key=lambda r: r["id"]):
-        job = next((j for j in jobs_of(repo, run["id"]) if str(j.get("name") or "").startswith(REPLAY_JOB)), None)
-        row = dict(run, seconds=None, cached=None, total=None, packages={})
+        jobs = jobs_of(repo, run["id"])
+        job = next((j for j in jobs if str(j.get("name") or "").startswith(REPLAY_JOB)), None)
+        row = dict(run, seconds=None, cached=None, total=None, packages={},
+                   jobs={str(j.get("name")): str(j.get("conclusion") or "") for j in jobs if j.get("name")})
         if job is not None:
             row["seconds"] = seconds(when(job.get("started_at")), when(job.get("completed_at")))
             log = job_log(repo, job["id"])
@@ -414,6 +420,38 @@ def publish_runs(repo: str, start: datetime, end: datetime, notes: list[str] | N
             row["refusal"] = m.group(1) if m else "unstated"
         out.append(row)
     return out
+
+
+# ----------------------------------------------------------------------------- flakes (FR-004)
+
+
+def flakes_of(runs: list[dict], today: str) -> tuple[list[dict], list[int], int]:
+    """A job whose conclusion differs across completed runs of one commit (same `head`, so the same tree and checkset)
+    is a flake: name, the run ids on each side, the commit, and a proposed quarantine date. Also returned: the
+    comparable set (the ids of every run whose commit has more than one completed run) and the number of (commit, job)
+    pairs observed in it, the flake rate's denominator."""
+    from datetime import date, timedelta
+
+    by_head: dict[str, list[dict]] = {}
+    for run in runs:
+        if run.get("status") == "completed" and run.get("head") and run.get("jobs"):
+            by_head.setdefault(run["head"], []).append(run)
+    until = (date.fromisoformat(today) + timedelta(days=QUARANTINE_DAYS)).isoformat()
+    flakes, comparable, observed = [], [], 0
+    for head, group in sorted(by_head.items()):
+        if len(group) < 2:
+            continue
+        comparable += [r["id"] for r in group]
+        for name in sorted({n for r in group for n in r["jobs"]}):
+            seen = {r["id"]: r["jobs"][name] for r in group if name in r["jobs"] and r["jobs"][name] not in ("", "skipped", "cancelled")}
+            if len(seen) < 2:
+                continue
+            observed += 1
+            outcomes = set(seen.values())
+            if len(outcomes) > 1:
+                flakes.append({"name": name, "id": re.sub(r"[^\w.-]+", "-", name).strip("-").lower()[:60], "commit": head,
+                               "runs": sorted(seen), "outcomes": {str(k): v for k, v in sorted(seen.items())}, "until": until})
+    return flakes, sorted(set(comparable)), observed
 
 
 # ----------------------------------------------------------------------------- the review (FR-003, FR-007, FR-008)
@@ -475,6 +513,17 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
         notes += queued.get("notes", [])
     if not replays and not publishes and queued is None:
         raise CiReviewError(f"nothing to review: no ci.yml or publish.yml run in the last {since} (to {iso(end)})", code=3)
+    queue_jobs = []
+    heads = {r["id"]: r["head"] for r in queue_runs(repo, start, end)} if queued else {}
+    for rid in (queued or {}).get("runs", []):
+        try:
+            jobs = jobs_of(repo, rid)
+        except CiReviewError as exc:  # the run stays in every queue metric; it just cannot be compared job by job
+            notes.append(f"jobs of queue run {rid} unreadable ({exc}): not compared for flakes")
+            continue
+        queue_jobs.append({"id": rid, "status": "completed", "head": heads.get(rid),
+                           "jobs": {str(j.get("name")): str(j.get("conclusion") or "") for j in jobs if j.get("name")}})
+    flakes, comparable, observed = flakes_of(replays + queue_jobs, iso(end)[:10])
 
     def pick(name: str) -> dict:
         if queued is None:
@@ -507,7 +556,9 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
         metric("cache_hit_rate", round(cached / total, 3) if total else "unmeasured", "ratio", since, [r["id"] for r in cache_runs],
                "cached / total Turbo tasks from the replay log's `Cached:` line, summed over the runs"),
         pick("queue_wait_p50"), pick("queue_wait_p95"), pick("group_size_mean"), pick("group_size_max"), pick("rebuilds_per_red_entry"),
-        metric("flake_rate", "unmeasured", "ratio", since, [], "flake detection (differing outcomes on one checkset) lands with T007"),
+        metric("flake_rate", round(len(flakes) / observed, 3) if observed else "unmeasured",
+               "ratio", since, comparable, "jobs whose conclusion differs across completed runs of one commit, over the commits that ran more than once; "
+               "a flake is an issue to quarantine, never a retry"),
         metric("landings_per_day", round(len(landings) / (hours / 24), 2) if queued else "unmeasured", "PRs", since, landings,
                "PRs with a `merged` timeline event in the window, over the window's days"),
         metric("deployments_per_day", "no updater", "pins", since, [], "007-alchemy's updater and the `dk` tenant row do not exist yet (T012)"),
@@ -532,7 +583,7 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
             "previous": str(previous.relative_to(project)) if previous else None, "metrics": metrics,
             "refusals_by_reason": {reason: sorted(ids) for reason, ids in sorted(by_reason.items())},
             "cache_by_package": by_package, "replay_unclassified": [r["id"] for r in timed if r["cached"] is None],
-            "deltas": deltas, "ladder": [], "queue": queued, "settings": conf, "notes": notes}
+            "deltas": deltas, "ladder": [], "queue": queued, "settings": conf, "notes": notes, "flakes": flakes}
     data["recommendations"] = recommend(data)
     return data
 
@@ -617,8 +668,13 @@ def render_report(data: dict) -> str:
     if data.get("notes"):
         out += [f"Notes: {' · '.join(data['notes'])}", ""]
     out += ["## Metrics", "", metrics_table(data), ""]
-    out.append("### Publish refusals by reason")
-    out.append("")
+    out += ["### Flakes", ""]
+    if data.get("flakes"):
+        out += [f"- `{f['name']}` on `{f['commit'][:12]}`: " + ", ".join(f"run {rid} {outcome}" for rid, outcome in f["outcomes"].items())
+                + f" — quarantine proposed until {f['until']} (`quarantine #<issue> until {f['until']}`)" for f in data["flakes"]]
+    else:
+        out.append("none" if data["metrics"]["flake_rate"]["value"] != "unmeasured" else "unmeasured — no commit ran more than once in the window")
+    out += ["", "### Publish refusals by reason", ""]
     if data["refusals_by_reason"]:
         out += [f"- {reason}: {len(ids)} (run{'s' if len(ids) > 1 else ''} {', '.join(str(i) for i in ids)})" for reason, ids in data["refusals_by_reason"].items()]
     else:
@@ -726,51 +782,75 @@ def issue_body(rec: dict, data: dict) -> str:
     ]) + "\n"
 
 
-def file_issues(data: dict, *, dry_run: bool = False) -> dict:
-    """One `ci-eval` issue per recommendation, idempotent by the body marker: create when none carries it, edit when the
-    body moved, leave alone when equal. Failures are listed under `not_filed`; the report is written regardless."""
-    outcome = {"created": [], "updated": [], "existing": [], "not_filed": [], "dry_run": dry_run}
-    if not data["recommendations"]:
-        return outcome
+def flake_body(flake: dict, data: dict) -> str:
+    sides = "\n".join(f"- run {rid}: `{outcome}` — https://github.com/{data['repository']}/actions/runs/{rid}" for rid, outcome in flake["outcomes"].items())
+    return "\n".join([
+        FLAKE_MARKER.format(id=flake["id"]),
+        f"**Flake found by the CI review** ({data['date']}, window {data['window']['since']}): `{flake['name']}` concluded differently on two runs "
+        f"of commit `{flake['commit']}` (one tree, one checkset).",
+        "", sides, "",
+        f"Quarantine it, never retry it (FR-004, FR-005): mark the test `quarantine #<this issue> until {flake['until']}: <why>` in its own "
+        "runner's skip syntax; `dkify check` fails when the date passes. The retry anti-pattern is refused by the `guardrails` leg.",
+    ]) + "\n"
+
+
+def _file(items: list[dict], data: dict, *, search: str, marker_re: re.Pattern, label: tuple, title: object, body_of: object,
+          extra_labels: object, outcome: dict, dry_run: bool) -> None:
+    """Create, edit or leave alone, by body marker (the 021 pattern); every failure lands in `not_filed`."""
+    if not items:
+        return
     try:
-        listed = gh_json("issue", "list", "--state", "all", "--search", "dk-ci-eval in:body", "--json", ISSUE_FIELDS, "--limit", "200")
+        listed = gh_json("issue", "list", "--state", "all", "--search", search, "--json", ISSUE_FIELDS, "--limit", "200")
     except CiReviewError as exc:
         outcome["not_filed"].append({"id": "*", "why": str(exc)})
-        return outcome
+        return
     by_marker: dict[str, dict] = {}
     for issue in listed if isinstance(listed, list) else []:
-        for m in MARKER_RE.finditer(str(issue.get("body") or "")):
+        for m in marker_re.finditer(str(issue.get("body") or "")):
             by_marker.setdefault(m.group(1), issue)
     if not dry_run:
         try:
-            gh_json("label", "create", LABEL[0], "--color", LABEL[1], "--description", LABEL[2], "--force")
+            gh_json("label", "create", label[0], "--color", label[1], "--description", label[2], "--force")
         except CiReviewError as exc:
-            outcome["not_filed"].append({"id": "label", "why": str(exc)})
-    for rec in data["recommendations"]:
-        body = issue_body(rec, data)
-        have = by_marker.get(rec["id"])
+            outcome["not_filed"].append({"id": f"label {label[0]}", "why": str(exc)})
+    for item in items:
+        body = body_of(item, data)
+        have = by_marker.get(item["id"])
         try:
             if have is None:
                 if dry_run:
-                    outcome["created"].append({"id": rec["id"], "number": None})
+                    outcome["created"].append({"id": item["id"], "number": None})
                     continue
-                url = str(gh_json("issue", "create", "--title", rec["title"], "--label", LABEL[0], "--label", rec["phase"], "--body", body) or "")
+                labels = [a for extra in extra_labels(item) for a in ("--label", extra)]
+                url = str(gh_json("issue", "create", "--title", title(item), "--label", label[0], *labels, "--body", body) or "")
                 number = int(m.group(1)) if (m := re.search(r"/issues/(\d+)", url)) else None
-                rec["issue"] = number
-                outcome["created"].append({"id": rec["id"], "number": number})
-                emit.event("ci.review.issue", f"created #{number}: {rec['title']}", id=rec["id"], number=number, status="created")
+                item["issue"] = number
+                outcome["created"].append({"id": item["id"], "number": number})
+                emit.event("ci.review.issue", f"created #{number}: {title(item)}", id=item["id"], number=number, status="created")
                 continue
             number = int(have["number"])
-            rec["issue"] = number
+            item["issue"] = number
             if str(have.get("body") or "") == body:
-                outcome["existing"].append({"id": rec["id"], "number": number})
+                outcome["existing"].append({"id": item["id"], "number": number})
                 continue
             if not dry_run:
                 gh_json("issue", "edit", str(number), "--body", body)
-            outcome["updated"].append({"id": rec["id"], "number": number})
-            emit.event("ci.review.issue", f"updated #{number}: {rec['title']}", id=rec["id"], number=number, status="updated")
+            outcome["updated"].append({"id": item["id"], "number": number})
+            emit.event("ci.review.issue", f"updated #{number}: {title(item)}", id=item["id"], number=number, status="updated")
         except CiReviewError as exc:
-            outcome["not_filed"].append({"id": rec["id"], "why": str(exc)})
+            outcome["not_filed"].append({"id": item["id"], "why": str(exc)})
+
+
+def file_issues(data: dict, *, dry_run: bool = False) -> dict:
+    """One `ci-eval` issue per recommendation and one `flake` issue per flake, idempotent by the body marker: create
+    when none carries it, edit when the body moved, leave alone when equal. Failures are listed under `not_filed`; the
+    report is written regardless."""
+    outcome = {"created": [], "updated": [], "existing": [], "not_filed": [], "dry_run": dry_run}
+    _file(data["recommendations"], data, search="dk-ci-eval in:body", marker_re=MARKER_RE, label=LABEL,
+          title=lambda rec: rec["title"], body_of=issue_body, extra_labels=lambda rec: [rec["phase"]], outcome=outcome, dry_run=dry_run)
+    _file(data.get("flakes", []), data, search="dk-flake in:body", marker_re=FLAKE_MARKER_RE, label=FLAKE_LABEL,
+          title=lambda f: f"Flake: {f['name']} differed across runs {' and '.join(str(r) for r in f['runs'])}", body_of=flake_body,
+          extra_labels=lambda f: [], outcome=outcome, dry_run=dry_run)
     return outcome
 
 
