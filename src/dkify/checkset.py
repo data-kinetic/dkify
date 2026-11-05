@@ -94,6 +94,11 @@ def digest(project: Path) -> dict:
 
 
 def run_checkset(args: argparse.Namespace) -> int:
+    """`dkify ci checkset`; the other `ci` verbs (`queue`, feature 022) are answered by `ci_review`."""
+    if getattr(args, "action", "checkset") != "checkset":
+        from dkify import ci_review
+
+        return ci_review.run(args)
     project = paths.require_project()
     try:
         value = digest(project)

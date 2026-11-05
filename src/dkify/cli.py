@@ -281,8 +281,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="an intent to plan: it must pass `dkify intent check` before anything is written")
     p.set_defaults(fn=cmd_feature)
 
-    p = sub.add_parser("ci", help="checkset: the hash of the inputs of a gate run (the verdict's `checkset`)")
-    p.add_argument("action", choices=["checkset"])
+    p = sub.add_parser("ci", help="checkset: the hash of the inputs of a gate run (the verdict's `checkset`); "
+                                  "queue: the merge queue's wait, group size, rebuilds and proof timing from its runs")
+    p.add_argument("action", choices=["checkset", "queue"],
+                   help="checkset (the digest), or queue (`--since 7d`: the merge queue's metrics with the run ids used)")
+    p.add_argument("--since", default="7d", metavar="WINDOW",
+                   help="queue: how far back to read, as hours or days — `24h`, `7d` (default 7d)")
+    p.add_argument("--now", metavar="ISO",
+                   help="queue: the end of the window (ISO-8601, UTC); the clock when absent — for replays and tests")
     p.set_defaults(fn=cmd_ci)
 
     p = sub.add_parser("path", help="print the resolved path of a shared file (override > machine > central > packaged)")
