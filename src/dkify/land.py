@@ -843,14 +843,18 @@ def _pr_view(number: int) -> dict:
     return view
 
 
-def _find_pr(branch: str) -> dict | None:
+def _find_pr(branch: str, head: str) -> dict | None:
+    """The branch's open PR, else the merged PR whose head is this very commit. A merged PR behind the head is
+    an earlier landing of the branch: the commits since it need a PR of their own."""
     listed = _gh("pr", "list", "--head", branch, "--state", "all", "--json", "number,state,isDraft,url,headRefOid") or []
     if not isinstance(listed, list):
         return None
-    for wanted in ("OPEN", "MERGED"):
-        for item in listed:
-            if isinstance(item, dict) and item.get("state") == wanted:
-                return item
+    for item in listed:
+        if isinstance(item, dict) and item.get("state") == "OPEN":
+            return item
+    for item in listed:
+        if isinstance(item, dict) and item.get("state") == "MERGED" and str(item.get("headRefOid") or "") == head:
+            return item
     return None
 
 
@@ -901,7 +905,7 @@ def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interva
         raise Refused(f"git rev-parse HEAD failed: {err.strip()}", 2)
     head = out.strip()
     state = load_state(fdir)
-    found = _find_pr(branch)
+    found = _find_pr(branch, head)
     view = _pr_view(int(found["number"])) if found else None
     if view and view.get("state") == "MERGED":
         runs = _gh("run", "list", "--branch", branch, "--json", RUN_FIELDS, "--limit", "30") or []

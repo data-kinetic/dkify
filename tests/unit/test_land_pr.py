@@ -272,6 +272,20 @@ def test_an_already_merged_pr_is_recorded_without_a_push(repo, fake_gh) -> None:
     assert pushed(origin) is None and not [c for c in calls(log) if c[:2] in (["pr", "create"], ["pr", "merge"])]
 
 
+def test_a_merged_pr_behind_the_head_is_an_earlier_landing_so_a_new_pr_is_opened(repo, fake_gh) -> None:
+    """FR-007: the branch went on after its merge (post-merge records, a follow-up); the old PR is not this landing."""
+    root, fdir, origin = repo
+    head = head_of(root)
+    earlier = {"number": 49, "state": "MERGED", "isDraft": False, "url": "", "headRefOid": "9" * 40}
+    merged = view(root, state="MERGED", mergeCommit={"oid": "feedface" * 5})
+    log = fake_gh(scenario(root, views=[view(root), merged], checks=[PASS], runs=[[run(root)], [QUEUE_RUN]],
+                           **{"pr list": [[earlier]]}))
+    landing = land.pr(root, fdir, yes=True, timeout_s=60)
+    assert landing["pr"] == 50 and pushed(origin) == head
+    assert [c[:2] for c in calls(log) if c[:2] in (["pr", "create"], ["pr", "merge"])] == [["pr", "create"], ["pr", "merge"]]
+    assert not [c for c in calls(log) if c[:2] == ["pr", "view"] and c[2] == "49"], "the earlier PR is not read as this one"
+
+
 def test_a_draft_is_marked_ready_and_without_yes_nobody_is_asked_off_a_terminal(repo, fake_gh, monkeypatch) -> None:
     root, fdir, origin = repo
     merged = view(root, state="MERGED", mergeCommit={"oid": "feedface" * 5})
