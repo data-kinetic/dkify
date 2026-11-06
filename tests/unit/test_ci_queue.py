@@ -255,3 +255,41 @@ def test_the_listing_asks_for_the_window_and_a_listing_at_the_limit_is_named(pro
     monkeypatch.setenv("CI_REVIEW_SCENARIO", str(big))
     full = metrics(project)
     assert len(full["runs"]) == 199 and full["notes"] and "limit of 200" in full["notes"][0]
+
+
+def test_a_batch_is_a_chain_of_runs_each_built_on_the_previous_entrys_head(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """T018 (the rehearsal of 2026-11-06): ten entries enqueued inside 17 s got ten runs created within 7 s, `pr-60`'s base
+    being `pr-59`'s head and so on; they are one group of ten. A run an hour later that builds on the last head is the
+    next batch, not this one."""
+    scenario = json.loads((FIXTURES / "scenario.json").read_text())
+    runs = scenario["calls"]["run list --workflow ci.yml --event merge_group"]
+    head = "e0" * 20
+    for i in range(10):
+        pr, rid = 201 + i, 9001 + i
+        new_head = f"e{i + 1:x}" * 20 if i < 9 else "ea" * 20
+        new_head = (f"{i + 1:02x}" * 20)[:40]
+        runs.append({"databaseId": rid, "headSha": new_head, "headBranch": f"gh-readonly-queue/main/pr-{pr}-{head}", "status": "completed",
+                     "conclusion": "success", "event": "merge_group", "name": "ci", "createdAt": f"2026-11-04T12:00:{i:02d}Z",
+                     "updatedAt": f"2026-11-04T12:14:{i:02d}Z", "startedAt": f"2026-11-04T12:00:{i:02d}Z", "url": ""})
+        scenario["calls"][f"api repos/data-kinetic/dk/actions/runs/{rid}/artifacts"] = {"total_count": 0, "artifacts": []}
+        scenario["calls"][f"api repos/data-kinetic/dk/issues/{pr}/timeline"] = [
+            {"event": "added_to_merge_queue", "created_at": f"2026-11-04T11:59:{i:02d}Z"},
+            {"event": "merged", "created_at": "2026-11-04T12:16:00Z", "commit_id": new_head}]
+        head = new_head
+    # the next batch, an hour later, builds on the last head: not this group
+    runs.append({"databaseId": 9100, "headSha": "ff" * 20, "headBranch": f"gh-readonly-queue/main/pr-300-{head}", "status": "completed",
+                 "conclusion": "success", "event": "merge_group", "name": "ci", "createdAt": "2026-11-04T13:10:00Z",
+                 "updatedAt": "2026-11-04T13:24:00Z", "startedAt": "2026-11-04T13:10:00Z", "url": ""})
+    scenario["calls"]["api repos/data-kinetic/dk/actions/runs/9100/artifacts"] = {"total_count": 0, "artifacts": []}
+    scenario["calls"]["api repos/data-kinetic/dk/issues/300/timeline"] = []
+    altered = tmp_path / "batch.json"
+    altered.write_text(json.dumps(scenario))
+    monkeypatch.setenv("CI_REVIEW_SCENARIO", str(altered))
+    result = metrics(project)
+    batch = next(g for g in result["groups"] if 9001 in g["runs"])
+    assert batch["runs"] == list(range(9001, 9011)) and batch["prs"] == list(range(201, 211)) and batch["base"] == "e0" * 20
+    assert next(g for g in result["groups"] if 9100 in g["runs"])["runs"] == [9100], "an hour later is the next batch"
+    assert result["metrics"]["group_size_max"]["value"] == 10
+    assert "each entry's base is the previous entry's head" in result["metrics"]["group_size_mean"]["method"]
+    assert result["groups"][:4] == [{"base": "b1" * 20, "runs": [5001, 5002], "prs": [101, 102]}, {"base": "b2" * 20, "runs": [5003, 5004], "prs": [103, 104]},
+                                    {"base": "b3" * 20, "runs": [5005], "prs": [104]}, {"base": "b4" * 20, "runs": [5006], "prs": [105]}], "the recorded groups stand"

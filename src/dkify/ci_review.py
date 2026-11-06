@@ -219,16 +219,47 @@ def metric(name: str, value: object, unit: str, window: str, inputs: list[int], 
     return {"name": name, "value": value, "unit": unit, "window": window, "inputs": sorted(set(inputs)), "method": method}
 
 
+BATCH_WINDOW_S = 600   # entries of one ALLGREEN batch get their runs within seconds; the next batch comes after the queue's wait
+
+
 def groups_of(runs: list[dict]) -> list[dict]:
-    """Runs that share a base sha were built as one group (ALLGREEN builds every entry on the group's base)."""
-    found: dict[str, dict] = {}
+    """The queue's batches. ALLGREEN builds one run per entry, each entry on the previous entry's merge-group head
+    (the rehearsal of 2026-11-06: ten runs, `pr-60`'s base is `pr-59`'s head), so a run joins the group whose head it
+    builds on when the two were created within `BATCH_WINDOW_S` of each other; runs sharing one base are one group too.
+    A later batch starts on `main`'s tip, which is the last batch's head, hence the time bound."""
+    parent: dict[int, int] = {run["id"]: run["id"] for run in runs}
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: int, b: int) -> None:
+        parent[find(a)] = find(b)
+
+    by_base: dict[str, list[dict]] = {}
+    by_head: dict[str, dict] = {}
     for run in runs:
-        base = run["base"] or f"run-{run['id']}"
-        group = found.setdefault(base, {"base": base, "runs": [], "prs": []})
+        if run["base"]:
+            by_base.setdefault(run["base"], []).append(run)
+        if run["head"]:
+            by_head[run["head"]] = run
+    for run in runs:
+        for other in by_base.get(run["base"] or "", []):
+            union(run["id"], other["id"])
+        previous = by_head.get(run["base"] or "")
+        if previous is not None and previous["id"] != run["id"] and run["created"] and previous["created"] \
+                and abs((run["created"] - previous["created"]).total_seconds()) <= BATCH_WINDOW_S:
+            union(run["id"], previous["id"])
+    groups: dict[int, dict] = {}
+    for run in runs:  # runs arrive sorted by id: the first member's base is the batch's base
+        root = find(run["id"])
+        group = groups.setdefault(root, {"base": run["base"] or f"run-{run['id']}", "runs": [], "prs": []})
         group["runs"].append(run["id"])
         if run["pr"] is not None and run["pr"] not in group["prs"]:
             group["prs"].append(run["pr"])
-    return list(found.values())
+    return list(groups.values())
 
 
 def rebuilds_of(runs: list[dict], groups: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -302,7 +333,8 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
                      "queue wait and landings are unmeasured")
         waits, landing_runs = [], []
     wait_method = "the PR's issue timeline: `added_to_merge_queue` → `merged`, for PRs merged in the window; nearest rank"
-    group_method = "queue runs sharing one base_sha (the `pr-<n>-<base>` head branch) are one group"
+    group_method = ("a batch: queue runs created together where each entry's base is the previous entry's head (ALLGREEN builds one run "
+                    "per entry), or runs sharing one base")
     rows = [
         metric("queue_wait_p50", percentile(waits, 0.5) if waits else "unmeasured", "s", since, landing_runs, wait_method),
         metric("queue_wait_p95", percentile(waits, 0.95) if waits else "unmeasured", "s", since, landing_runs, wait_method),

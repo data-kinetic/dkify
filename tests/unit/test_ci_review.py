@@ -533,3 +533,10 @@ def test_an_unreadable_timeline_makes_the_wait_and_landing_rows_unmeasured_never
     assert "Notes: timeline(s) of PR #104 unreadable" in ci_review.render_report(data)
     assert m["group_size_mean"]["value"] == 1.5 and m["proof_p50"]["value"] == 900, "the runs' own numbers stand"
     assert data["recommendations"] == [], "no landings count: no recommendation floor is met"
+
+
+def test_the_reports_group_rows_carry_the_batch_method(project: Project) -> None:
+    """T018: the daily table says how a group is found, so a reader of the 2026-11-06 report knows why it changed."""
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    for name in ("group_size_mean", "group_size_max"):
+        assert "previous entry's head" in data["metrics"][name]["method"] and "sharing one base" in data["metrics"][name]["method"]
