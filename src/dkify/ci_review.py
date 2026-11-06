@@ -296,6 +296,11 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
     proofs = {rid: value for rid, value in proofs.items() if value is not None}
     no_receipt = [run["id"] for run in runs if receipts[run["id"]] is None]
 
+    unreadable = [pr for pr, entry in entries.items() if not entry["readable"]]
+    if unreadable:  # fail closed: a wait or a landing count read from part of the queue would be a wrong number, not a smaller one
+        notes.append(f"timeline(s) of PR {', '.join(f'#{pr}' for pr in unreadable)} unreadable (does the token have pull-requests: read?): "
+                     "queue wait and landings are unmeasured")
+        waits, landing_runs = [], []
     wait_method = "the PR's issue timeline: `added_to_merge_queue` → `merged`, for PRs merged in the window; nearest rank"
     group_method = "queue runs sharing one base_sha (the `pr-<n>-<base>` head branch) are one group"
     rows = [
@@ -306,7 +311,7 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
         metric("rebuilds_per_red_entry", round(len(rebuild_runs) / len(red), 2) if red else "unmeasured", "rebuilds", since,
                rebuild_inputs, "runs built again for the other PRs of a group after one of its runs concluded `failure`, per red entry; "
                "a rebuild run is credited once, to the first red entry by id"),
-        metric("landings_per_hour", round(len(landing_runs) / hours, 3), "PRs/h", since, landing_runs,
+        metric("landings_per_hour", "unmeasured" if unreadable else round(len(landing_runs) / hours, 3), "PRs/h", since, landing_runs,
                "PRs with a `merged` timeline event in the window, over the window's hours"),
         metric("proof_p50", percentile(list(proofs.values()), 0.5) if proofs else "unmeasured", "s", since, list(proofs),
                "queue run createdAt → updatedAt, only for runs whose proof-receipt artifact exists; nearest rank"),
@@ -316,7 +321,7 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
     return {"schema": "dk.ci-queue.v1", "repository": repo, "window": window, "runs": ids, "groups": groups,
             "heads": {str(run["id"]): run["head"] for run in runs},
             "red_entries": red, "rebuilds": rebuilds, "no_receipt": no_receipt,
-            "unreadable_timelines": [pr for pr, entry in entries.items() if not entry["readable"]], "notes": notes,
+            "unreadable_timelines": unreadable, "notes": notes,
             "metrics": {row["name"]: row for row in rows}}
 
 
@@ -772,8 +777,8 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
         metric("flake_rate", round(len(flakes) / observed, 3) if observed else "unmeasured",
                "ratio", since, comparable, "jobs whose conclusion differs across completed runs of one commit, over the commits that ran more than once; "
                "a flake is an issue to quarantine, never a retry"),
-        metric("landings_per_day", round(len(landings) / (hours / 24), 2) if queued else "unmeasured", "PRs", since, landings,
-               "PRs with a `merged` timeline event in the window, over the window's days"),
+        metric("landings_per_day", round(len(landings) / (hours / 24), 2) if queued and not queued["unreadable_timelines"] else "unmeasured",
+               "PRs", since, landings, "PRs with a `merged` timeline event in the window, over the window's days"),
         metric("deployments_per_day", "no updater", "pins", since, [], "007-alchemy's updater and the `dk` tenant row do not exist yet (T012)"),
         metric("landing_to_stage_p95", "no updater", "s", since, [], "007-alchemy's updater and the `dk` tenant row do not exist yet (T012)"),
         pick("proof_p50"), pick("proof_p95"),
@@ -796,7 +801,8 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
             "previous": str(previous.relative_to(project)) if previous else None, "metrics": metrics,
             "refusals_by_reason": {reason: sorted(ids) for reason, ids in sorted(by_reason.items())},
             "cache_by_package": by_package, "replay_unclassified": [r["id"] for r in timed if r["cached"] is None],
-            "deltas": deltas, "ladder": [], "queue": queued, "settings": conf, "notes": notes, "flakes": flakes}
+            "deltas": deltas, "ladder": [], "queue": queued, "settings": conf, "notes": notes, "flakes": flakes,
+            "unreadable_timelines": (queued or {}).get("unreadable_timelines", [])}
     data["recommendations"] = recommend(data)
     ladder = load_ladder(project)
     if ladder["changes"]:

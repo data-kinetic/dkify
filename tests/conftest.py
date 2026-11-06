@@ -53,6 +53,17 @@ def never_in_the_callers_repository(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def never_the_machines_git_config(monkeypatch):
+    """A CI runner has no global or system git config, and the suite passes there; a developer's machine may sign
+    everything (`tag.gpgsign true` turned `git tag v0-fixture` into a signed tag with no message, exit 128, in three
+    tests on 2026-11-05). Every git a test runs reads only the repository it made. Identity stays unset on purpose:
+    GIT_AUTHOR_* would outrank the `-c user.*` the attribution tests pass."""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    yield
+
+
+@pytest.fixture(autouse=True)
 def never_in_this_checkout(tmp_path_factory, monkeypatch):
     """A test starts outside any dkify project: run from the checkout, `cli.main` found this repo and its events
     (clean.legacy, tag.add, setup.* of temp homes) landed in the real .dk/runs/events.jsonl. Emit forgets the

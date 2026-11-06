@@ -516,3 +516,20 @@ def test_the_jobs_read_is_an_explicit_get_with_its_filter_field(project: Project
     ci_review.jobs_of("data-kinetic/dk", 7001)
     call = next(a for a in seen if "repos/data-kinetic/dk/actions/runs/7001/jobs" in a)
     assert call[call.index("-X") + 1] == "GET" and "filter=all" in call and call.index("-X") < call.index("-F")
+
+
+def test_an_unreadable_timeline_makes_the_wait_and_landing_rows_unmeasured_never_zero(project: Project) -> None:
+    """T017 (the first real report, run 42129828347): the job token could not read the PRs' timelines and the report said
+    0.0 landings a day while eight PRs had landed. A partial read is no number at all, and the note names the PRs."""
+    scenario = json.loads(project.scenario.read_text())
+    del scenario["calls"]["api repos/data-kinetic/dk/issues/104/timeline"]
+    project.scenario.write_text(json.dumps(scenario))
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    m = data["metrics"]
+    assert m["queue_wait_p50"]["value"] == "unmeasured" and m["queue_wait_p95"]["value"] == "unmeasured"
+    assert m["landings_per_day"]["value"] == "unmeasured" and m["landings_per_day"]["inputs"] == []
+    assert data["unreadable_timelines"] == [104]
+    assert any("PR #104 unreadable" in n and "pull-requests: read" in n for n in data["notes"])
+    assert "Notes: timeline(s) of PR #104 unreadable" in ci_review.render_report(data)
+    assert m["group_size_mean"]["value"] == 1.5 and m["proof_p50"]["value"] == 900, "the runs' own numbers stand"
+    assert data["recommendations"] == [], "no landings count: no recommendation floor is met"

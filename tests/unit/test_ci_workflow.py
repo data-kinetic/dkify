@@ -227,7 +227,8 @@ def test_the_review_runs_daily_and_on_demand_and_on_nothing_else(review):
 
 
 def test_the_review_token_reads_runs_writes_a_branch_and_files_issues_and_nothing_more(review):
-    assert review["permissions"] == {"actions": "read", "contents": "write", "issues": "write"}
+    assert review["permissions"] == {"actions": "read", "contents": "write", "issues": "write", "pull-requests": "read"}, \
+        "T017: without pull-requests: read the job token cannot read a PR's timeline, and the first real report had no landings"
     assert "permissions" not in review["jobs"]["review"], "no job-level widening"
 
 
