@@ -371,7 +371,8 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
     # (its egress marker, a worktree's in its main checkout), no plugin gets an OpenRouter key: D034, as nudges.
     connected = (config.ops_dir(project) / "egress.json").is_file()
     env = {k: v for k, v in os.environ.items()
-           if k not in ("VIRTUAL_ENV", "UV_PYTHON") and not (connected and k == "OPENROUTER_API_KEY")}
+           if k not in ("VIRTUAL_ENV", "UV_PYTHON", "DKIFY_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
+           and not (connected and k == "OPENROUTER_API_KEY")}
     shim = paths.dk_home() / "bin" / "dkify"
     # DK_PROJECT_ROOT: the task's files. DK_CONNECTION_ROOT: where the DK-OS connection lives (paths.connection_root).
     env.update({"DK_PROJECT_ROOT": str(project), "DK_CONNECTION_ROOT": str(paths.connection_root(project)),
