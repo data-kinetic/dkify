@@ -66,6 +66,10 @@ def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = Non
         if attribution.is_file()
         else "No dkify attribution rule: follow this repo's own conventions."
     )
+    docs_line = (
+        "Run instructions: read `.dk/docs/` (dkify, mini-factory, herdr) before the first command."
+        if cfg.get("docs") else ""
+    )
     rows = {
         "claude": "Claude Code: hooks block (exit 2) edits without a plan and feed tag violations back.",
         "codex": "Codex: the same hooks, after you approve them once in `/hooks` (untrusted projects skip them).",
@@ -81,6 +85,7 @@ def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = Non
         .replace("@@TAGS@@", tag_lines)
         .replace("@@ENFORCEMENT@@", enforcement)
         .replace("@@ATTRIBUTION@@", attribution_line)
+        .replace("@@DOCS@@", docs_line)
     ) + ("\n" + render.entries_context(owners) if owners else "")
 
 

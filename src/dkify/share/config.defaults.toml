@@ -21,6 +21,10 @@ ci = false
 # (author line and trailer block from .dk/memory/attribution.md, else the packaged seed).
 attribution = "none"
 
+# Render `.dk/docs/` from the packaged docs (`dkify init --docs` sets it). The files are dkify-owned; put a
+# project version in `.dk/overrides/docs/` to make it the source.
+docs = false
+
 [dkify]
 # The dkify build this repo runs: a full 40-character commit or a release tag (vX.Y.Z), never a branch. "" follows the
 # machine install. Read from .dk/config.toml only (it travels with the repo), then from .github/dkify.pin or

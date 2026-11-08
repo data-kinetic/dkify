@@ -171,6 +171,9 @@ def render_all(project: Path, cfg: dict, *, lock_entries: dict | None = None,
         ext = paths.resolve("hooks/omp-dkify.ts", project)
         if ext:
             files[".omp/extensions/dkify.ts"] = (ext[1].read_text(), f"{ext[0]}:hooks/omp-dkify.ts")
+    if cfg.get("docs"):
+        for name, (label, path) in paths.list_shared("docs", project, ".md").items():
+            files[f".dk/docs/{name}"] = (path.read_text(), f"{label}:docs/{name}")
     return files
 
 

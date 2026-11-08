@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-__version__ = "3.20.1"  # = pyproject.toml; scripts/bump_version.py writes both, a test holds them equal
+__version__ = "3.21.0"  # = pyproject.toml; scripts/bump_version.py writes both, a test holds them equal
 
 
 def build_receipt(package: Path | None = None) -> dict | None:

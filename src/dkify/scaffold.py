@@ -439,7 +439,7 @@ def seed_ci(root: Path, tx: Transaction, ci: bool = False) -> None:
                   "(a fine-grained token with Contents: read on data-kinetic/dkify); without it the first run fails and names the secret")
 
 
-def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = False) -> int:
+def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = False, docs: bool = False) -> int:
     root = root.resolve()
     if not root.is_dir():
         emit.event("init.error", f"not a directory: {root}", path=str(root))
@@ -463,9 +463,17 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
     try:
         project_config = root / ".dk" / "config.toml"
         if not project_config.exists():
-            tx.write(".dk/config.toml", PROJECT_CONFIG.format(agents=json.dumps(chosen)))
-        elif agents:  # `init --force --agents …` changes the agent list, not only the renders
-            tx.write(".dk/config.toml", config.edit_text(project_config.read_text(), "agents", chosen))
+            text = PROJECT_CONFIG.format(agents=json.dumps(chosen))
+            if docs:
+                text += "docs = true\n"
+            tx.write(".dk/config.toml", text)
+        elif agents or docs:  # `init --force --agents …` changes the agent list, not only the renders
+            text = project_config.read_text()
+            if agents:
+                text = config.edit_text(text, "agents", chosen)
+            if docs:
+                text = config.edit_text(text, "docs", True)
+            tx.write(".dk/config.toml", text)
         for filename, (_, path) in paths.list_shared("memory", root, ".md").items():
             if not (root / ".dk" / "memory" / filename).exists():
                 tx.write(f".dk/memory/{filename}", path.read_bytes())

@@ -34,7 +34,7 @@ def cmd_init(args: argparse.Namespace) -> int:
     from dkify import scaffold
 
     agents = [a.strip() for a in args.agents.split(",")] if args.agents else None
-    return scaffold.init(Path(args.path), agents, force=args.force, ci=args.ci)
+    return scaffold.init(Path(args.path), agents, force=args.force, ci=args.ci, docs=args.docs)
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
@@ -249,6 +249,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true", help="re-run on an existing project")
     p.add_argument("--ci", action="store_true",
                    help="also write .github/workflows/dk.yml (default: only when .github/ exists or ci = true)")
+    p.add_argument("--docs", action="store_true",
+                   help="also write .dk/docs/ with the dkify and mini-factory run instructions")
     p.set_defaults(fn=cmd_init)
 
     p = sub.add_parser("sync", help="re-resolve shared files and re-render agent surfaces")
