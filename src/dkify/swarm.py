@@ -773,11 +773,30 @@ def mark_ready(project: Path, branch: str) -> tuple[str, str]:
     return ("already ready" if code else "ready"), said.splitlines()[0] if said else ""
 
 
+def _wave_body(project: Path, m: dict, branch: str) -> str:
+    """The wave's draft body: the stage's own line, then the repository's review template filled from records.
+
+    One renderer for both PR doors (`land` and the wave), so a reviewer sees the same shape whichever opened it.
+    """
+    from dkify import features, prtemplate
+
+    lead = (f"Draft until the stage closes (FR-008).\n\nSwarm run `{m['run']}`, wave `{m.get('wave')}`, tasks: "
+            f"{', '.join(m.get('tasks') or [])}.\n\n")
+    try:
+        fdir = features.resolve(project, str(m.get("feature") or ""))
+        done = git(project, "rev-parse", "HEAD", check=False)
+        head = done.stdout.strip() if done.returncode == 0 else ""
+        return lead + prtemplate.render(project, fdir, str(m.get("base") or ""), head, 1)
+    except (features.FeatureError, prtemplate.TemplateMissing) as exc:
+        raise SwarmError(f"the draft PR for {branch} cannot carry the repository's review template: {exc}") from exc
+
+
 def pr(project: Path, m: dict, *, ready: bool = False) -> int:
     """The wave's PR: created draft, made ready at `stage close` (FR-008).
 
     Without `gh` the push already stands; this step reports itself skipped rather than failing a merge over a tool the
-    wave does not need.
+    wave does not need. A missing review template is a refusal, not a skip: a PR whose body no reviewer can check is
+    worse than a wave that stops and says why.
     """
     import shutil
 
@@ -809,8 +828,7 @@ def pr(project: Path, m: dict, *, ready: bool = False) -> int:
                     f"swarm {m['run']}: {branch} already has PR #{found.get('number')} ({found.get('url')}); nothing to open")
         return 0
     title = f"{m.get('feature') or 'swarm'}: wave {m.get('wave') or '?'}"
-    body = (f"Draft until the stage closes (FR-008).\n\nSwarm run `{m['run']}`, wave `{m.get('wave')}`, tasks: "
-            f"{', '.join(m.get('tasks') or [])}.\n")
+    body = _wave_body(project, m, branch)
     code, out, err = _gh(project, "pr", "create", "--draft", "--head", branch, "--title", title, "--body", body,
                          check=False)
     if code:

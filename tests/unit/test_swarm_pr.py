@@ -36,6 +36,36 @@ exit 1
 """
 
 
+TEMPLATE = """<!--
+lane: null
+hot_paths: null
+intent: null
+stage: null
+size: {"files":null,"additions":null,"deletions":null}
+gate: {"head":null,"result":"pending","receipt":null}
+risk: null
+-->
+
+## Outcome
+one imperative sentence
+
+## Why now
+one sentence
+
+## Acceptance
+the criteria
+
+## Evidence
+the commands and results
+
+## Size and leftovers
+the counts
+
+## Rollback
+the reversal
+"""
+
+
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     project = tmp_path / "project"
@@ -49,6 +79,11 @@ def world(tmp_path, monkeypatch):
     gh = bindir / "gh"
     gh.write_text(STUB)
     gh.chmod(0o755)
+    (project / ".github").mkdir()
+    (project / ".github" / "pull_request_template.md").write_text(TEMPLATE)
+    spec = project / ".dk" / "specs" / "006-replay-under-six"
+    spec.mkdir(parents=True)
+    (spec / "spec.md").write_text("# Feature specification: replay answers in six minutes\n")
     manifest = {"schema": "dk.swarm-run.v1", "run": "r1", "feature": "006-replay-under-six", "wave": "1",
                 "lead_branch": "feat", "status": "merged", "tasks": ["T007"]}
     swarm.save_manifest(project, manifest)
@@ -85,6 +120,30 @@ def test_a_draft_pr_is_created_for_the_branch(world):
     calls = log.read_text()
     assert "pr create --draft --head feat" in calls
     assert saved(project)["pr"]["draft"] is True and saved(project)["pr"]["url"].endswith("/pull/9")
+
+
+def test_the_draft_body_is_the_review_template(world):
+    project, m, log = world
+
+    assert swarm.pr(project, m) == 0
+
+    calls = log.read_text()
+    for heading in ("## Outcome", "## Why now", "## Acceptance", "## Evidence", "## Size and leftovers", "## Rollback"):
+        assert heading in calls, f"the repository's {heading} section is in the wave's body"
+    assert "lane: null" in calls, "the repository's header keys are the renderer's"
+    assert "Draft until the stage closes (FR-008)." in calls, "the wave's own line is kept"
+    assert "Swarm run `r1`, wave `1`, tasks: T007." in calls, "the run, wave and tasks it already named are kept"
+
+
+def test_without_the_review_template_the_wave_refuses(world):
+    project, m, log = world
+    (project / ".github" / "pull_request_template.md").unlink()
+
+    with pytest.raises(swarm.SwarmError) as caught:
+        swarm.pr(project, m)
+
+    assert "pull_request_template.md" in str(caught.value)
+    assert "pr create" not in log.read_text(), "nothing was opened"
 
 
 def test_an_existing_pr_is_left_alone(world, monkeypatch):
