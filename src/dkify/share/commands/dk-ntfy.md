@@ -55,3 +55,9 @@ curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: mini-factory: <event
 ## Output
 
 The topic, the message id and the readback result, or `nothing needed`.
+
+## User input
+
+The action (`create`, `subscribe` or `publish`) and the topic; default the topic to `mini-factory`, never the action.
+
+$ARGUMENTS

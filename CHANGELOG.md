@@ -2,6 +2,21 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.21.0 (2026-11-08)
+
+- **`dkify init --docs` renders `.dk/docs/`.** A new project gets `README.md`, `dkify.md`, `mini-factory.md` and
+  `herdr.md` under `.dk/docs/` in one scaffold pass, and `AGENTS.md` carries a line telling every agent to read them
+  before the first command instead of rediscovering the verbs on each run. The line is rendered only when `docs`
+  is on for the project.
+- **`dk-ntfy` bridges agents over a topic.** The command and its rendered skill create or confirm the topic, subscribe
+  to it and publish bounded lifecycle messages, with the credential in a header and never in argv, a URL, a pane
+  command or a log. It is informational: a subscribe read is not native state or proof of a gate.
+- **The repo renders what its own scaffold renders.** `AGENTS.md` and `.env.example` in the dk tree and in
+  `packages/py/dkify/` now carry their current blocks, so a clean clone's first `dkify sync` changes nothing. The
+  `dk-ntfy` body gained the `$ARGUMENTS` placeholder and closed with a `## User input` section like every other
+  command.
+- **The version guard follows the line.** `test_the_version_stays_inside_the_3_21_line` asserts 3.21, not 3.20.
+
 ## Unreleased — the 3.20 clean break
 
 - **A gate run says what it checked, and a wave reaches the remote once.** `dkify ci checkset` is the one
