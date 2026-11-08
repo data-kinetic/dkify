@@ -508,7 +508,8 @@ def board(project: Path, report: Report | None = None) -> dict:
                                  "reason": _plain(entry["title"]), "tag": "", "release": _plain(entry["needs"] or "a person")})
     sources = [p for p in (".dk/intents", "_attic/roadmap.md", "common/parked-items.md") if (project / p).exists()]
     return {"schema": BOARD_SCHEMA, "swept": {"date": report.date, "sha": report.sha}, "default_branch": report.default_branch,
-            "intents": intents, "reserved": reserved(project, present), "blockers": blockers, "parked": parked(project),
+            "intents": intents, "reserved": reserved(project, present), "mapped": mapped_rows(project, present),
+            "blockers": blockers, "parked": parked(project),
             "drift": [s.id for s in report.states if s.lagging],
             "path": [p.as_dict() for p in cleanup_path(project, report)],
             "next": (rec.as_dict() if (rec := recommend(project, report)) else None), "sources": sources}
@@ -557,11 +558,18 @@ def render_board(data: dict) -> str:
         for p in data["parked"]:
             out.append(f"- {p['intent']} — {p['item']} ({p['status']}; returns when: {p['returns_when']})")
     out += ["", "## Reserved", ""]
-    if data["reserved"]:
-        out.append("Numbers held by `_attic/roadmap.md` rows with no intent file yet:")
-        out.append("")
-        for r in data["reserved"]:
-            out.append(f"- `{r['slug']}` — {r['appetite'] or 'appetite not set'}; depends on {r['depends_on'] or '—'}")
+    if data["reserved"] or data.get("mapped"):
+        if data["reserved"]:
+            out.append("Numbers held by `_attic/roadmap.md` rows with no intent file yet:")
+            out.append("")
+            for r in data["reserved"]:
+                out.append(f"- `{r['slug']}` — {r['appetite'] or 'appetite not set'}; depends on {r['depends_on'] or '—'}")
+        if data.get("mapped"):
+            out.append("")
+            out.append("Reserved rows a mapping hands to the intent that carries them:")
+            out.append("")
+            for r in data["mapped"]:
+                out.append(f"- `{r['slug']}` → intent `{r['intent']}`")
     else:
         out.append("None: every roadmap row has its file.")
     out += ["", "## Blockers", ""]

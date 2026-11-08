@@ -375,3 +375,37 @@ def test_a_line_that_is_not_a_mapping_is_ignored(tmp_path: Path) -> None:
 
     assert sweep_module().mapping_lines(root) == {}, "an equal-looking pair without both backticked slugs is not a mapping"
     assert "008" in [r["id"] for r in sweep_module().reserved(root, _present(root, "036"))]
+
+
+def _board_data(reserved: list[dict], mapped: list[dict]) -> dict:
+    return {"schema": "dk.intent-board.v1", "swept": {"date": "2026-11-07", "sha": "abc"}, "default_branch": "main",
+            "intents": [], "reserved": reserved, "mapped": mapped, "blockers": [], "parked": [], "drift": [], "path": [],
+            "next": None, "sources": [".dk/intents", "_attic/roadmap.md"]}
+
+
+def test_the_board_renders_a_mapped_row_once_naming_its_intent(tmp_path: Path) -> None:
+    module = sweep_module()
+    data = _board_data(
+        [{"id": "007", "slug": "007-alchemy-promotes-staging", "serves": "", "appetite": "three stages", "depends_on": "006"}],
+        [{"id": "008", "slug": "008-factory-core", "serves": "", "appetite": "three stages", "depends_on": "004", "intent": "036"}],
+    )
+
+    section = module.render_board(data).split("## Reserved", 1)[1].split("\n##", 1)[0]
+
+    assert "Numbers held by `_attic/roadmap.md` rows with no intent file yet:" in section
+    assert "- `007-alchemy-promotes-staging` — three stages; depends on 006" in section
+    assert "Reserved rows a mapping hands to the intent that carries them:" in section
+    assert "- `008-factory-core` → intent `036`" in section
+    assert section.count("008-factory-core") == 1, "a mapped row is named once"
+    assert module.render_board(data) == module.render_board(data), "the render is deterministic"
+
+
+def test_a_section_with_only_mapped_rows_is_not_reported_empty(tmp_path: Path) -> None:
+    module = sweep_module()
+    data = _board_data([], [{"id": "010", "slug": "010-retire-the-runner", "serves": "", "appetite": "one stage",
+                             "depends_on": "009", "intent": "038"}])
+
+    section = module.render_board(data).split("## Reserved", 1)[1].split("\n##", 1)[0]
+
+    assert "None: every roadmap row has its file." not in section
+    assert "- `010-retire-the-runner` → intent `038`" in section
