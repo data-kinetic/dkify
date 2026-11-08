@@ -18,6 +18,35 @@ import subprocess
 from pathlib import Path
 
 HEADER_KEYS = ("lane", "hot_paths", "intent", "stage", "size", "gate", "risk")
+TEMPLATE = Path(".github") / "pull_request_template.md"
+HEADER_BLOCK = re.compile(r"<!--\n(.*?)-->", re.S)
+HEADING = re.compile(r"^##\s+(.+?)\s*$", re.M)
+KEY_LINE = re.compile(r"^([a-z_]+):")
+
+
+class TemplateMissing(RuntimeError):
+    """The repository's review template is missing, headerless or sectionless."""
+
+
+def template_of(project: Path) -> tuple[list[str], list[str]]:
+    """The repository's own template: its header keys and its `## ` headings, in file order.
+
+    The review contract belongs to the repository, not to dkify, so the body is this file's shape — a shell that
+    restates it in code drifts the first time the template changes.
+    """
+    path = project / TEMPLATE
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if not text.strip():
+        raise TemplateMissing(f"{TEMPLATE.as_posix()} is missing: the PR body is the repository's own review template")
+    block = HEADER_BLOCK.search(text)
+    keys = [m.group(1) for m in (KEY_LINE.match(line) for line in (block.group(1).splitlines() if block else [])) if m]
+    if not keys:
+        raise TemplateMissing(f"{TEMPLATE.as_posix()} carries no `key: value` header block")
+    headings = [h.strip() for h in HEADING.findall(text)]
+    if not headings:
+        raise TemplateMissing(f"{TEMPLATE.as_posix()} carries no `## ` sections")
+    return keys, headings
+
 HOT = (
     (re.compile(r"(^|/)(pnpm-lock\.yaml|uv\.lock|Cargo\.lock)$|(^|/)[^/]+\.lock$"), "lockfile"),
     (re.compile(r"^\.github/workflows/"), "workflow"),
@@ -145,6 +174,7 @@ def _attempt(project: Path, feature: str, head: str) -> dict[str, object] | None
 
 
 def render(project: Path, fdir: Path, base: str, head: str, attempt: int = 1) -> str:
+    keys, headings = template_of(project)
     feature = fdir.name
     intent = _intent_for(project, feature)
     stage = _stage(fdir)
@@ -171,8 +201,8 @@ def render(project: Path, fdir: Path, base: str, head: str, attempt: int = 1) ->
         "risk": None,
     }
     lines = ["<!--"]
-    for key in HEADER_KEYS:
-        value = header[key]
+    for key in keys:
+        value = header.get(key)
         lines.append(f"{key}: {'null' if value is None else json.dumps(value)}")
     lines.append("-->")
     evidence = [f"Head `{head}`; attempt {attempt}."]
@@ -187,33 +217,23 @@ def render(project: Path, fdir: Path, base: str, head: str, attempt: int = 1) ->
         _acceptance(fdir, stage)
         or "Not stated in `stage-status.md`; the stage's own exit gate governs."
     )
-    body = [
-        *lines,
-        "",
-        "## Outcome",
-        _spec_title(fdir),
-        "",
-        "## Why now",
-        f"Intent {intent.get('id')}: {intent.get('title')}"
-        if intent
-        else "No intent links this feature yet.",
-        "",
-        "## Acceptance",
-        acceptance,
-        "",
-        "## Evidence",
-        *[f"- {item}" for item in evidence],
-        "",
-        "## Size and leftovers",
-        (
-            f"{size['files']} files; +{size['additions']}/-{size['deletions']}; "
-            f"changed lines = {size['additions'] + size['deletions']}."
-            if size
-            else "Size unavailable (no diff against the base)."
-        ),
-        "Leftovers: none recorded by this renderer; `/dk-land` files any it knows.",
-        "",
-        "## Rollback",
-        "Revert the merge commit once landed; before that, close the PR.",
-    ]
-    return "\n".join(body) + "\n"
+    sections: dict[str, list[str]] = {
+        "outcome": [_spec_title(fdir)],
+        "why now": [f"Intent {intent.get('id')}: {intent.get('title')}" if intent
+                    else "No intent links this feature yet."],
+        "acceptance": [acceptance],
+        "evidence": [f"- {item}" for item in evidence],
+        "size and leftovers": [
+            (f"{size['files']} files; +{size['additions']}/-{size['deletions']}; "
+             f"changed lines = {size['additions'] + size['deletions']}."
+             if size
+             else "Size unavailable (no diff against the base)."),
+            "Leftovers: none recorded by this renderer; `/dk-land` files any it knows.",
+        ],
+        "rollback": ["Revert the merge commit once landed; before that, close the PR."],
+    }
+    body = [*lines, ""]
+    for heading in headings:
+        body += [f"## {heading}", *sections.get(heading.strip().lower(),
+                                                 ["unavailable: this renderer does not fill this section."]), ""]
+    return "\n".join(body[:-1]) + "\n"

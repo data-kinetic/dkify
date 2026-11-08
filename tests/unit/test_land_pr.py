@@ -69,6 +69,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, P
     monkeypatch.setenv("DKIFY_NO_NOTIFY", "1")
     monkeypatch.setattr(watch, "SLEEP", lambda seconds: None)
     root, fdir = build(tmp_path, pre_merge=CHECKLIST)
+    (root / ".github").mkdir()
+    (root / ".github" / "pull_request_template.md").write_text(TEMPLATE, encoding="utf-8")
     (root / ".dk" / "intents").mkdir()
     (root / ".dk" / "intents" / "019-open-work-closeout.md").write_text(INTENT)
     (fdir / "spec.md").write_text("# Feature specification: Leftovers become issues and the PR merges on green\n")
@@ -445,8 +447,6 @@ def test_a_dry_run_prints_the_body_and_writes_nothing(repo, fake_gh, capsys) -> 
     import argparse
 
     root, fdir, origin = repo
-    (root / ".github").mkdir()
-    (root / ".github" / "pull_request_template.md").write_text(TEMPLATE)
     log = fake_gh(scenario(root, views=[], checks=[], runs=[]))
 
     assert land.cmd_pr(argparse.Namespace(feature="019", yes=True, timeout="45m", dry_run=True)) == 0
@@ -458,3 +458,15 @@ def test_a_dry_run_prints_the_body_and_writes_nothing(repo, fake_gh, capsys) -> 
     assert pushed(origin) is None, "a dry run pushes nothing"
     writes = [c for c in calls(log) if c[:2] in (["pr", "create"], ["pr", "ready"], ["pr", "merge"])]
     assert writes == [], f"a dry run writes nothing on GitHub: {writes}"
+
+
+def test_a_missing_template_refuses_rather_than_inventing_a_body(repo, fake_gh) -> None:
+    import argparse
+
+    root, fdir, origin = repo
+    (root / ".github" / "pull_request_template.md").unlink()
+    fake_gh(scenario(root, views=[], checks=[], runs=[]))
+
+    assert land.cmd_pr(argparse.Namespace(feature="019", yes=True, timeout="45m", dry_run=True)) == 2
+
+    assert pushed(origin) is None, "a refusal pushes nothing"

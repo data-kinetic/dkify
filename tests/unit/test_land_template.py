@@ -7,9 +7,39 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from dkify import prtemplate
 
 HEADER = re.compile(r"<!--\n((?:[a-z_]+: .+\n)+)-->\n")
+TEMPLATE = """<!--
+lane: null
+hot_paths: null
+intent: null
+stage: null
+size: {"files":null,"additions":null,"deletions":null}
+gate: {"head":null,"result":"pending","receipt":null}
+risk: null
+-->
+
+## Outcome
+one imperative sentence
+
+## Why now
+one sentence
+
+## Acceptance
+the criteria
+
+## Evidence
+the commands and results
+
+## Size and leftovers
+the counts
+
+## Rollback
+the reversal
+"""
 
 
 def _git(project: Path, *args: str) -> str:
@@ -37,6 +67,8 @@ def _project(tmp_path: Path) -> tuple[Path, str, str]:
         encoding="utf-8",
     )
     (project / "a.txt").write_text("one\ntwo\n", encoding="utf-8")
+    (project / ".github").mkdir(parents=True)
+    (project / ".github" / "pull_request_template.md").write_text(TEMPLATE, encoding="utf-8")
     _git(project, "init", "-q", "-b", "main")
     _git(project, "config", "user.email", "t@example.com")
     _git(project, "config", "user.name", "t")
@@ -97,3 +129,40 @@ def test_no_records_still_parses(tmp_path: Path) -> None:
     header = _header(prtemplate.render(project, project / ".dk" / "specs" / "050-x", base, head, 1))
     assert header["intent"] is None
     assert header["gate"]["result"] == "unavailable"
+
+
+def test_the_repositorys_own_template_governs_the_body(tmp_path: Path) -> None:
+    project, base, head = _project(tmp_path)
+    (project / ".github" / "pull_request_template.md").write_text(
+        "<!--\nintent: null\nour_key: null\n-->\n\n## Why now\nours\n\n## Our own section\nours\n",
+        encoding="utf-8",
+    )
+    body = prtemplate.render(project, project / ".dk" / "specs" / "050-x", base, head, 1)
+    raw = HEADER.match(body)
+    assert raw is not None, body[:200]
+    pairs = dict(line.split(": ", 1) for line in raw.group(1).splitlines())
+    assert list(pairs) == ["intent", "our_key"], "the file's keys, in the file's order"
+    assert json.loads(pairs["intent"]) == "050"
+    assert pairs["our_key"] == "null", "a key the renderer has no value for is null, never invented"
+    assert "## Our own section" in body, "a heading the renderer does not fill keeps its place in the body"
+    assert "unavailable: this renderer does not fill this section." in body
+    assert "## Size and leftovers" not in body, "a section the template does not have is not invented"
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        (None, "missing"),
+        ("# no header block here\n\n## Outcome\nx\n", "headerless"),
+        ("<!--\nlane: null\n-->\n\nno sections at all\n", "sectionless"),
+    ],
+)
+def test_a_template_that_cannot_be_read_is_refused(tmp_path: Path, text: str | None, why: str) -> None:
+    project, base, head = _project(tmp_path)
+    path = project / ".github" / "pull_request_template.md"
+    path.unlink() if text is None else path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(prtemplate.TemplateMissing) as caught:
+        prtemplate.render(project, project / ".dk" / "specs" / "050-x", base, head, 1)
+
+    assert ".github/pull_request_template.md" in str(caught.value), f"the {why} template is named in the refusal"
