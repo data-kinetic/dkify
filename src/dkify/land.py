@@ -405,13 +405,16 @@ def cmd_pr(args: argparse.Namespace) -> int:
     project = paths.require_project()
     try:
         fdir = features.resolve(project, args.feature)
-        landing = pr(project, fdir, yes=args.yes, timeout_s=report.parse_duration(args.timeout))
+        landing = pr(project, fdir, yes=args.yes, timeout_s=report.parse_duration(args.timeout), dry_run=args.dry_run)
     except (features.FeatureError, LandError) as exc:
         emit.event("error", str(exc), log=False)
         return 2
     except Refused as exc:
         emit.event("land.refused", str(exc), log=False, code=exc.code)
         return exc.code
+    if landing.get("dry_run"):
+        emit.result(landing, f"dry run: {landing['title']}\n\n{landing['body']}")
+        return 0
     swept = landing.get("sweep") or {}
     outcome = (f"sweep: {swept['error']}" if swept.get("error") else f"sweep skipped: {swept['skipped']}" if swept.get("skipped")
                else f"sweep: {len(swept.get('changes') or [])} intent status change(s), {swept.get('board')} "
@@ -435,6 +438,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     r.add_argument("--feature", help="feature name, number or slug (default: the current branch's feature)")
     r.add_argument("--yes", action="store_true", help="the person's word: enqueue without asking")
     r.add_argument("--timeout", default="45m", help="give up waiting after this long (e.g. 45m, 2h; 0 = never); exit 4")
+    r.add_argument("--dry-run", action="store_true", help="print the title and the rendered body; push, open, ready and enqueue nothing")
     r.set_defaults(fn=cmd_pr)
 
 
@@ -921,7 +925,20 @@ def sweep_after_landing(project: Path) -> dict:
         return {"error": str(exc)}
 
 
-def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interval: float = 30.0) -> dict:
+def _pr_body(project: Path, fdir: Path, base: str, head: str, attempt: int) -> str:
+    """The PR body: the repository's own review template, filled from records.
+
+    A repository with no template is refused rather than given a body it did not ask for — the review contract is
+    the repository's, and a body nobody can check is worse than a stopped landing.
+    """
+    try:
+        return prtemplate.render(project, fdir, base, head, attempt)
+    except prtemplate.TemplateMissing as exc:
+        raise Refused(str(exc), 2) from exc
+
+
+def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interval: float = 30.0,
+       dry_run: bool = False) -> dict:
     """Push once, open or ready the PR, enqueue, wait by reading state, then read the PR and its run back before
     saying anything. Raises Refused (exit 1 or 2) when it stops; returns the landing when it merged."""
     from dkify import paths, watch
@@ -978,6 +995,11 @@ def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interva
             f"enqueue with the repository's merge method (attempt {attempt} of {MAX_ATTEMPTS})",
             f"wait until it merges (timeout {timeout_s or 'none'} s), then read the PR and its run back"]
     emit.event("land.plan", "plan: " + "; ".join(plan), plan=plan, attempt=attempt, head=head)
+    if dry_run:
+        title = f"{feature}: {_spec_title(fdir)}"[:120]
+        return {"dry_run": True, "title": title, "body": _pr_body(project, fdir, base, head, attempt),
+                "base": base, "head": head, "attempt": attempt, "needs_push": needs_push,
+                "pr": (view or {}).get("number")}
     if not yes:
         import sys
 
@@ -993,7 +1015,7 @@ def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interva
         emit.event("land.push", f"pushed {branch} at {head[:7]}", branch=branch, head=head)
     if view is None:
         title = f"{feature}: {_spec_title(fdir)}"[:120]
-        body = prtemplate.render(project, fdir, base, head, attempt)
+        body = _pr_body(project, fdir, base, head, attempt)
         url = str(_gh("pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body) or "")
         number = int(m[1]) if (m := re.search(r"/pull/(\d+)", url)) else None
         if number is None:

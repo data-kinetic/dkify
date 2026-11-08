@@ -19,6 +19,34 @@ from test_land_rows import FEATURE, build
 from dkify import land, watch
 
 BRANCH = FEATURE
+TEMPLATE = """<!--
+lane: null
+hot_paths: null
+intent: null
+stage: null
+size: {"files":null,"additions":null,"deletions":null}
+gate: {"head":null,"result":"pending","receipt":null}
+risk: null
+-->
+
+## Outcome
+one imperative sentence
+
+## Why now
+one sentence
+
+## Acceptance
+the criteria
+
+## Evidence
+the commands and results
+
+## Size and leftovers
+the counts
+
+## Rollback
+the reversal
+"""
 CHECKLIST = """# Pre-merge checklist
 
 - [x] FR-001 the readers — `test_land_rows.py`
@@ -407,7 +435,26 @@ def test_the_command_reports_the_landing_and_the_refusal_codes(repo, fake_gh, ca
     root, fdir, _ = repo
     merged = view(root, state="MERGED", mergeCommit={"oid": "feedface" * 5})
     fake_gh(scenario(root, views=[view(root), merged], checks=[PASS], runs=[[run(root)], [QUEUE_RUN]]))
-    assert land.cmd_pr(argparse.Namespace(feature="019", yes=True, timeout="45m")) == 0
+    assert land.cmd_pr(argparse.Namespace(feature="019", yes=True, timeout="45m", dry_run=False)) == 0
     assert "merged: PR #50 as feedfac" in capsys.readouterr().out
     fake_gh({"auth status": [{"__exit__": 1, "out": ""}]})
-    assert land.cmd_pr(argparse.Namespace(feature="019", yes=True, timeout="45m")) == 2
+    assert land.cmd_pr(argparse.Namespace(feature="019", yes=True, timeout="45m", dry_run=False)) == 2
+
+
+def test_a_dry_run_prints_the_body_and_writes_nothing(repo, fake_gh, capsys) -> None:
+    import argparse
+
+    root, fdir, origin = repo
+    (root / ".github").mkdir()
+    (root / ".github" / "pull_request_template.md").write_text(TEMPLATE)
+    log = fake_gh(scenario(root, views=[], checks=[], runs=[]))
+
+    assert land.cmd_pr(argparse.Namespace(feature="019", yes=True, timeout="45m", dry_run=True)) == 0
+
+    out = capsys.readouterr().out
+    assert "dry run:" in out
+    assert "lane: null" in out and "## Rollback" in out, "the repository's header keys and sections are rendered"
+    assert '"result": "unavailable"' in out, "no attempt belongs to this head, so the gate is not pass"
+    assert pushed(origin) is None, "a dry run pushes nothing"
+    writes = [c for c in calls(log) if c[:2] in (["pr", "create"], ["pr", "ready"], ["pr", "merge"])]
+    assert writes == [], f"a dry run writes nothing on GitHub: {writes}"
