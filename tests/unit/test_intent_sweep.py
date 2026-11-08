@@ -308,3 +308,104 @@ def test_an_intent_file_not_yet_committed_is_skipped_not_swept(tmp_path: Path) -
     assert any("025-being-written.md" in line and "not committed" in line for line in report.skipped)
     assert 'status: "draft"' in draft.read_text(), "untouched"
     assert {s.id: s.derived for s in report.states} == EXPECTED
+
+
+# ----------------------------------------------------------------------------- the roadmap's mapping lines (042)
+
+
+MAPPING = ("\nReserved rows that now have a real intent, recorded so the numbers never appear to align by accident:\n"
+           "`008-factory-core` → `036-factory-core`, `009-factory-delivery` → `037-factory-delivery`,\n"
+           "`010-retire-the-runner` → `038-retire-the-runner`. The reserved rows stay; the intents carry the work.\n")
+
+
+def _present(root: Path, *extra: str) -> set[str]:
+    """The numbers a sweep of this tree proves, plus whatever the test is pretending exists."""
+    report = sweep_module().sweep(root, dry_run=True)
+    return {s.id for s in report.states} | set(extra)
+
+
+def test_a_mapping_line_hands_its_row_to_the_intent_that_carries_it(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    roadmap = root / "_attic" / "roadmap.md"
+    roadmap.write_text(roadmap.read_text(encoding="utf-8") + MAPPING, encoding="utf-8")
+    module = sweep_module()
+
+    assert module.mapping_lines(root) == {"008": "036", "009": "037", "010": "038"}
+
+    present = _present(root, "036", "037", "038")
+    assert "008" not in [r["id"] for r in module.reserved(root, present)], "a mapped row is not reserved"
+    assert [r["id"] for r in module.reserved(root, present)] == ["007", "011", "012", "013", "014", "015", "016"]
+    handed = module.mapped_rows(root, present)
+    assert [(r["id"], r["intent"], r["slug"]) for r in handed] == [
+        ("008", "036", "008-factory-core"),
+        ("009", "037", "009-factory-delivery"),
+        ("010", "038", "010-retire-the-runner"),
+    ]
+    assert handed[0]["appetite"] == "three stages", "the mapped row keeps its roadmap cells"
+
+
+def test_without_a_mapping_every_row_is_reserved(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    module = sweep_module()
+
+    assert module.mapping_lines(root) == {}
+    assert "008" in [r["id"] for r in module.reserved(root, _present(root))]
+    assert module.mapped_rows(root, _present(root)) == []
+
+
+def test_a_mapping_to_an_intent_with_no_file_leaves_its_row_reserved(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    roadmap = root / "_attic" / "roadmap.md"
+    roadmap.write_text(roadmap.read_text(encoding="utf-8") + MAPPING, encoding="utf-8")
+    module = sweep_module()
+
+    present = _present(root)                     # 036/037/038 have no file in the fixture
+    assert "008" in [r["id"] for r in module.reserved(root, present)]
+    assert module.mapped_rows(root, present) == [], "a mapping to nothing is not work someone is doing"
+
+
+def test_a_line_that_is_not_a_mapping_is_ignored(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    roadmap = root / "_attic" / "roadmap.md"
+    roadmap.write_text(
+        roadmap.read_text(encoding="utf-8")
+        + "\nSee `008-factory-core` for 036-factory-core; also `009` → `037` is not the shape.\n",
+        encoding="utf-8",
+    )
+
+    assert sweep_module().mapping_lines(root) == {}, "an equal-looking pair without both backticked slugs is not a mapping"
+    assert "008" in [r["id"] for r in sweep_module().reserved(root, _present(root, "036"))]
+
+
+def _board_data(reserved: list[dict], mapped: list[dict]) -> dict:
+    return {"schema": "dk.intent-board.v1", "swept": {"date": "2026-11-07", "sha": "abc"}, "default_branch": "main",
+            "intents": [], "reserved": reserved, "mapped": mapped, "blockers": [], "parked": [], "drift": [], "path": [],
+            "next": None, "sources": [".dk/intents", "_attic/roadmap.md"]}
+
+
+def test_the_board_renders_a_mapped_row_once_naming_its_intent(tmp_path: Path) -> None:
+    module = sweep_module()
+    data = _board_data(
+        [{"id": "007", "slug": "007-alchemy-promotes-staging", "serves": "", "appetite": "three stages", "depends_on": "006"}],
+        [{"id": "008", "slug": "008-factory-core", "serves": "", "appetite": "three stages", "depends_on": "004", "intent": "036"}],
+    )
+
+    section = module.render_board(data).split("## Reserved", 1)[1].split("\n##", 1)[0]
+
+    assert "Numbers held by `_attic/roadmap.md` rows with no intent file yet:" in section
+    assert "- `007-alchemy-promotes-staging` — three stages; depends on 006" in section
+    assert "Reserved rows a mapping hands to the intent that carries them:" in section
+    assert "- `008-factory-core` → intent `036`" in section
+    assert section.count("008-factory-core") == 1, "a mapped row is named once"
+    assert module.render_board(data) == module.render_board(data), "the render is deterministic"
+
+
+def test_a_section_with_only_mapped_rows_is_not_reported_empty(tmp_path: Path) -> None:
+    module = sweep_module()
+    data = _board_data([], [{"id": "010", "slug": "010-retire-the-runner", "serves": "", "appetite": "one stage",
+                             "depends_on": "009", "intent": "038"}])
+
+    section = module.render_board(data).split("## Reserved", 1)[1].split("\n##", 1)[0]
+
+    assert "None: every roadmap row has its file." not in section
+    assert "- `010-retire-the-runner` → intent `038`" in section
