@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from dkify import emit
+from dkify import emit, prtemplate
 
 PHASES = ("pre-launch", "launch", "post-launch")
 PRE_PRODUCTION = "common/pre-production-checklist.md"
@@ -993,9 +993,7 @@ def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interva
         emit.event("land.push", f"pushed {branch} at {head[:7]}", branch=branch, head=head)
     if view is None:
         title = f"{feature}: {_spec_title(fdir)}"[:120]
-        rel = fdir.relative_to(project).as_posix()
-        body = (f"Feature `{feature}` — spec `{rel}/spec.md`, plan `{rel}/plan.md`, checklist `{rel}/checklists/pre-merge.md`.\n\n"
-                f"Opened by `dkify land pr`; it merges on green through the repository's merge method.\n")
+        body = prtemplate.render(project, fdir, base, head, attempt)
         url = str(_gh("pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body) or "")
         number = int(m[1]) if (m := re.search(r"/pull/(\d+)", url)) else None
         if number is None:
