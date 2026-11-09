@@ -182,6 +182,31 @@ def test_a_feature_on_a_ref_only_is_read_from_the_ref_as_the_allocator_reads(tmp
     assert "0/9" in " ".join(state.evidence)
 
 
+def test_a_stale_local_branch_never_shadows_the_newer_remote_ref(tmp_path: Path) -> None:
+    """#76: a local branch and its `origin/<name>` can both hold the folder; the newer commit wins.
+    A stale local branch (an ancestor of the remote's tip) must not make the sweep read its older
+    `tasks.md` and derive a state the refs no longer prove."""
+    sweep = sweep_module()
+    root = build(tmp_path)
+    stale = git(root, "rev-parse", ONREF_BRANCH)
+    git(root, "checkout", "-q", "-b", "newer", ONREF_BRANCH)
+    tasks_md = root / ".dk" / "specs" / ONREF_BRANCH / "tasks.md"
+    tasks_md.write_text(tasks_md.read_text().replace("- [ ]", "- [x]"), encoding="utf-8")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "023: every task on the newer commit")
+    fresh = git(root, "rev-parse", "HEAD")
+    git(root, "update-ref", f"refs/remotes/origin/{ONREF_BRANCH}", fresh)
+    git(root, "checkout", "-q", "main")
+    git(root, "branch", "-qD", "newer")
+    assert git(root, "rev-parse", ONREF_BRANCH) == stale, "the local branch stays stale"
+    assert git(root, "rev-parse", f"origin/{ONREF_BRANCH}") == fresh
+    state = by_id(sweep.sweep(root, dry_run=True))["023"]
+    assert state.ref == f"origin/{ONREF_BRANCH}", "the newer ref is read, not the stale branch"
+    evidence = " ".join(state.evidence)
+    assert "9/9" in evidence and "0/9" not in evidence
+    assert state.derived == "in-progress", "unmerged on the default branch, so still in-progress"
+
+
 def test_a_feature_numbered_unlike_its_intent_is_reported_and_never_renamed(tmp_path: Path) -> None:
     sweep = sweep_module()
     root = build(tmp_path)

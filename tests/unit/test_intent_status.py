@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from dkify import context, features, intent, intent_sweep
-from test_intent_sweep import EXPECTED, build, intents, snapshot
+from test_intent_sweep import EXPECTED, build, git, intents, snapshot
 
 pytestmark = pytest.mark.skipif(not hasattr(intent_sweep, "board") and not os.environ.get("DKIFY_T003_RED"),
                                 reason="T003 lands these red; T004 lands `board`, `render_board`, `write_board` and `intent status`")
@@ -109,6 +109,28 @@ def test_the_resume_section_names_the_sweep_the_next_step_and_the_command(tmp_pa
     resume = section(block, "## Resume")
     assert f"- Last sweep: {report.date} at {report.sha}" in resume
     assert "- Next:" in resume and "- Command:" in resume
+
+
+def test_the_resume_line_names_the_default_branch_head_not_the_checkout(tmp_path: Path) -> None:
+    """#79: the Resume line records the commit the evidence was proven against — the default
+    branch's head, resolved the same way the merged ancestry is — not the checkout's HEAD when the
+    checkout sits on a feature branch."""
+    root = build(tmp_path)
+    default = intent_sweep.default_branch(root)
+    head = git(root, "rev-parse", "--short", default)
+    assert intent_sweep.sweep(root, dry_run=False).sha == head, "same value on the default branch"
+    git(root, "checkout", "-q", "-b", "intents/board")
+    (root / ".dk" / "intents" / "notes.md").write_text("board branch work\n", encoding="utf-8")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "the board branch moves off the default")
+    branch = git(root, "rev-parse", "--short", "HEAD")
+    assert branch != head, "the checkout has moved off the default branch"
+    report = intent_sweep.sweep(root, dry_run=False)
+    path, _ = intent_sweep.write_board(root, intent_sweep.board(root, report))
+    lines = path.read_text(encoding="utf-8").splitlines()
+    line = next(ln for ln in lines if ln.startswith("- Last sweep:"))
+    assert line == f"- Last sweep: {report.date} at {head} (default branch {default})"
+    assert branch not in line
 
 
 def test_write_is_byte_idempotent_and_json_without_write_changes_nothing(tmp_path: Path) -> None:

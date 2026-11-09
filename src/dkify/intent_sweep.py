@@ -204,19 +204,54 @@ def _read(project: Path, ref: str | None, rel: str) -> str | None:
     return paths.git(project, "show", f"{ref}:{rel}")
 
 
+def _newer(project: Path, current: str, other: str) -> str:
+    """Of two refs holding the same folder, the one whose tip is newer: `other` when it is ahead of
+    `current` and `current` is not ahead of it; `current` when the reverse; and the later commit's
+    date when the two have diverged. `current` wins when git cannot say — the caller's order already
+    prefers the checkout's own branch."""
+    ahead = paths.git(project, "rev-list", "--count", f"{current}..{other}", ok=(0, 1))
+    behind = paths.git(project, "rev-list", "--count", f"{other}..{current}", ok=(0, 1))
+    if ahead is None or behind is None:
+        return current
+    forward, backward = int(ahead.strip() or 0), int(behind.strip() or 0)
+    if forward and not backward:
+        return other
+    if backward and not forward:
+        return current
+    if not forward and not backward:
+        return current
+    left = paths.git(project, "log", "-1", "--format=%ct", current)
+    right = paths.git(project, "log", "-1", "--format=%ct", other)
+    try:
+        return other if int(right) > int(left) else current
+    except (TypeError, ValueError):
+        return current
+
+
 def find_feature(project: Path, name: str) -> str | None | bool:
-    """Where the folder is: None for the checkout, a ref name, or False when no ref has it."""
+    """Where the folder is: None for the checkout, a ref name, or False when no ref has it.
+
+    Several refs can hold the folder — a local branch of the feature's name, its `origin/<name>`
+    remote-tracking branch. The newer commit wins (#76): a stale local branch must not shadow the
+    remote's newer `tasks.md` and stage status, or the sweep derives a state the refs no longer
+    prove."""
     if (project / ".dk" / "specs" / name).is_dir():
         return None
     if paths.git_root(project) is None:
         return False
     candidates = refs(project)
     ordered = sorted(candidates, key=lambda r: (r.split("/")[-1] != name, r.startswith("origin/"), r))
+    holders = []
     for ref in ordered:
         listed = (paths.git(project, "ls-tree", "--name-only", f"{ref}:.dk/specs") or "").split()
         if name in listed:
-            return ref
-    return False
+            holders.append(ref)
+    if not holders:
+        return False
+    best = holders[0]
+    for ref in holders[1:]:
+        best = _newer(project, best, ref)
+    return best
 
 
 def evidence(project: Path, name: str, default: str | None) -> Evidence | None:
@@ -363,7 +398,8 @@ def sweep(project: Path, *, dry_run: bool = True) -> Report:
                 intent.set_status(doc, derived)
                 _set_updated(path, day)
                 state.applied = True
-    sha = paths.git(project, "rev-parse", "--short", "HEAD") if in_git else None
+    sha = (paths.git(project, "rev-parse", "--short", default) if default
+           else paths.git(project, "rev-parse", "--short", "HEAD")) if in_git else None
     return Report(dry_run, states, sha.strip() if sha else None, day, default, skipped)
 
 
