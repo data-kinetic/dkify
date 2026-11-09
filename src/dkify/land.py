@@ -52,7 +52,7 @@ class LandError(Exception):
 class Row:
     """One leftover: where it is, what it says, and what the issue for it needs."""
 
-    id: str                      # pre-merge:<item id> | pre-production:<#> | errata:<#>
+    id: str                      # pre-merge:<item id> | pre-production:<#> | errata:<#> (errata:<stem>:<#> when several)
     source: str                  # repo-relative file
     line: int                    # 1-based line of the row in that file
     title: str
@@ -331,6 +331,9 @@ def _errata_files(project: Path, feature: str) -> list[str]:
 
 def _errata(project: Path, rel: str, feature: str) -> list[Row]:
     text = _read(project, rel) or ""
+    # two dated errata files for one feature can both hold row 1: the id carries the file's stem
+    # (`errata:<stem>:<n>`) so rows from different files never collide
+    stem = Path(rel).stem
     out: list[Row] = []
     for header, rows in _tables(text):
         cols = {name: _column(header, *names) for name, names in (
@@ -356,7 +359,7 @@ def _errata(project: Path, rel: str, feature: str) -> list[Row]:
             owner, tracked = cell(cells, "owner"), cell(cells, "tracked")
             where = f"{rel}:{line} row {n}"
             instructions, sources, missing = _instructions(project, tracked, "", text)
-            out.append(Row(id=f"errata:{n}", source=rel, line=line, title=item,
+            out.append(Row(id=f"errata:{stem}:{n}", source=rel, line=line, title=item,
                            phase=_phase([item, cell(cells, "state"), tracked], where), person=owner,
                            rationale=cell(cells, "evidence"), instructions=instructions, success=cell(cells, "closes"),
                            tracked_in=tracked, instruction_sources=sources, missing=missing,
@@ -509,7 +512,7 @@ def intent_for(project: Path, feature: str) -> tuple[str, str, str] | None:
 
 def _where(row: Row) -> str:
     kind = row.id.split(":", 1)[0]
-    key = row.id.split(":", 1)[1]
+    key = row.id.rsplit(":", 1)[-1]  # an errata id carries the file stem: the row number is the last segment
     return f"item {key}" if kind == "pre-merge" else f"row {key}"
 
 
@@ -607,6 +610,17 @@ def _link_back(project: Path, row: Row, number: int, url: str) -> None:
     os.replace(tmp, path)
 
 
+def _restore_links(project: Path, report: dict, group: list[Row], number: int, repo: Repo, dry_run: bool) -> None:
+    """Issue #41: every row in the group must carry `#<number>`; add the link back when a rerun finds it missing and
+    report the row under `linked`, so a process that stopped between `issue create` and the link heals on the next run."""
+    if dry_run:
+        return
+    for row in group:
+        if row.link is None:
+            _link_back(project, row, number, repo.issue(number))
+            report["linked"].append(f"{row.source}:{row.line}")
+
+
 def issues(project: Path, fdir: Path, *, dry_run: bool = False) -> dict:
     """One issue per leftover row (rows sharing a link share an issue), idempotent by the body marker."""
     feature = fdir.name
@@ -620,11 +634,18 @@ def issues(project: Path, fdir: Path, *, dry_run: bool = False) -> dict:
                        owner=row.owned_by)
     listed = _gh("issue", "list", "--state", "all", "--search", f"dk-land:{feature} in:body", "--json", ISSUE_FIELDS,
                  "--limit", "500") or []
+    # issue #39: with one errata file the pre-upgrade marker is `errata:<n>`; the id carries the file's stem now,
+    # so read the old form too. With several errata files `errata:<n>` is ambiguous and the row's link adopts instead.
+    errata_files = _errata_files(project, feature)
+    sole_stem = Path(errata_files[0]).stem if len(errata_files) == 1 else None
     by_marker: dict[str, dict] = {}
     for issue in listed if isinstance(listed, list) else []:
         for m in MARKER.finditer(str(issue.get("body") or "")):
             if m["feature"] == feature:
-                by_marker[m["row"]] = issue
+                key = m["row"]
+                if sole_stem and key.startswith("errata:") and key.count(":") == 1:
+                    key = f"errata:{sole_stem}:{key.split(':', 1)[1]}"
+                by_marker[key] = issue
     fetched: dict[int, dict] = {int(i["number"]): i for i in by_marker.values() if i.get("number") is not None}
     groups: dict[object, list[Row]] = {}
     for row in todo:
@@ -664,14 +685,17 @@ def issues(project: Path, fdir: Path, *, dry_run: bool = False) -> dict:
             continue
         issue = fetched[key]
         current = str(issue.get("body") or "")
+        current_title = str(issue.get("title") or "")
         have, want = _existing_phase(issue), phase
         keep_label = have is not None and not any(_row_names_phase(row) for row in group)
         label_args: list[str] = []
         if not keep_label and have != want:
             label_args += ["--add-label", want] + (["--remove-label", have] if have else [])
-        if current == body and not label_args:
+        title_args = ["--title", title] if current_title != title else []
+        if current == body and not label_args and not title_args:
             report["existing"].append({"rows": ids, "number": key})
             emit.event("land.issue", f"#{key} existing: {', '.join(ids)}", rows=ids, status="existing", number=key)
+            _restore_links(project, report, group, key, repo, dry_run)
             continue
         adopted = not any(MARKER.search(current) and m["row"] in ids for m in MARKER.finditer(current))
         report["plan"].append({"rows": ids, "number": key, "label": phase, "body": body, "action": "update",
@@ -680,10 +704,11 @@ def issues(project: Path, fdir: Path, *, dry_run: bool = False) -> dict:
             emit.event("land.issue", f"would update #{key}: {', '.join(ids)}", rows=ids, status="would_update", number=key,
                        body=body)
             continue
-        _gh("issue", "edit", str(key), "--body", body, *label_args)
+        _gh("issue", "edit", str(key), *title_args, "--body", body, *label_args)
         report["updated"].append({"rows": ids, "number": key, "adopted": adopted, "label": have if keep_label else want})
         emit.event("land.issue", f"updated #{key}: {', '.join(ids)}" + (" (adopted by link)" if adopted else ""),
                    rows=ids, status="updated", number=key, adopted=adopted)
+        _restore_links(project, report, group, key, repo, dry_run)
     return report
 
 
@@ -973,6 +998,17 @@ def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interva
     code, remote_sha, _ = _git(project, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}")
     remote_sha = remote_sha.strip() if code == 0 else ""
     needs_push = remote_sha != head
+    # issue #38: an open PR is accepted only when its head is this checkout's head. A stale local remote ref can say
+    # "pushed" while the PR carries another checkout's commit; both shas are named and nothing is enqueued. A PR
+    # merely behind this head is fine — the push below brings it up to head.
+    if view and view.get("state") == "OPEN":
+        pr_head = str(view.get("headRefOid") or "")
+        if pr_head and pr_head != head:
+            behind = _git(project, "merge-base", "--is-ancestor", pr_head, head)[0] == 0
+            if not behind or not needs_push:
+                raise Refused(f"the open PR #{view['number']} is at {pr_head[:7]}, not this checkout's head {head[:7]}: "
+                              f"another checkout moved the branch; pull or rebase onto it first, then run again. "
+                              f"Nothing was pushed or enqueued", 2)
     if remote_sha and needs_push:
         behind, _, _ = _git(project, "merge-base", "--is-ancestor", remote_sha, head)
         if behind != 0:
@@ -1026,9 +1062,10 @@ def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interva
     if view.get("isDraft"):
         _gh("pr", "ready", str(number))
         emit.event("land.pr", f"#{number} marked ready", pr=number, status="ready")
-    if str(view.get("reviewDecision") or "") == "REVIEW_REQUIRED":
+    if str(view.get("reviewDecision") or "") in ("REVIEW_REQUIRED", "CHANGES_REQUESTED"):
+        decision = str(view.get("reviewDecision"))
         save_state(fdir, pr=number, head=head, attempt=attempt, state="review_required", run=None)
-        raise Refused(f"review required on #{number}: a person approves; `land pr` never approves or bypasses")
+        raise Refused(f"review required on #{number} ({decision}): a person approves; `land pr` never approves or bypasses")
     direct = False
     if not view.get("autoMergeRequest"):
         try:

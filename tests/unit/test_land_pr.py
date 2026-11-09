@@ -221,13 +221,15 @@ def test_the_timeout_keeps_the_wait_resumable(repo, fake_gh) -> None:
     assert json.loads((fdir / "memory" / "land.json").read_text())["state"] == "waiting"
 
 
-def test_a_review_rule_stops_before_the_enqueue(repo, fake_gh) -> None:
+@pytest.mark.parametrize("decision", ["REVIEW_REQUIRED", "CHANGES_REQUESTED"])
+def test_a_review_rule_stops_before_the_enqueue(repo, fake_gh, decision: str) -> None:
     root, fdir, _ = repo
-    log = fake_gh(scenario(root, views=[view(root, reviewDecision="REVIEW_REQUIRED")], checks=[PASS], runs=[[run(root)]]))
+    log = fake_gh(scenario(root, views=[view(root, reviewDecision=decision)], checks=[PASS], runs=[[run(root)]]))
     with pytest.raises(land.Refused) as caught:
         land.pr(root, fdir, yes=True, timeout_s=60)
-    assert "review required on #50: a person approves" in str(caught.value)
-    assert not [c for c in calls(log) if c[:2] == ["pr", "merge"]]
+    assert f"review required on #50 ({decision}): a person approves" in str(caught.value)
+    assert json.loads((fdir / "memory" / "land.json").read_text())["state"] == "review_required"
+    assert not [c for c in calls(log) if c[:2] == ["pr", "merge"]], "never enqueues"
     assert not [c for c in calls(log) if c[:2] == ["pr", "review"]], "never approves"
 
 
@@ -399,6 +401,23 @@ def test_an_open_pr_whose_head_is_not_behind_this_head_is_refused_before_the_enq
     assert pushed(origin) == theirs, "nothing pushed over it"
     assert not [c for c in calls(log) if c[:2] in (["pr", "create"], ["pr", "merge"])]
     assert head != theirs
+
+
+def test_an_open_pr_at_another_head_is_refused_though_origin_matches_the_head(repo, fake_gh) -> None:
+    """Issue #38: origin already holds this head, but the open PR carries another commit. The PR is refused before
+    the enqueue, naming both shas, so the other checkout's commit is never merged."""
+    root, fdir, origin = repo
+    head = head_of(root)
+    git(root, "push", "-q", "origin", f"HEAD:refs/heads/{BRANCH}")
+    git(root, "fetch", "-q", "origin", BRANCH)
+    theirs = "b" * 40
+    log = fake_gh(scenario(root, views=[view(root, headRefOid=theirs)], checks=[PASS], runs=[[run(root)]],
+                           **{"pr list": [[{"number": 50, "state": "OPEN", "isDraft": False, "url": "", "headRefOid": theirs}]]}))
+    with pytest.raises(land.Refused) as exc:
+        land.pr(root, fdir, yes=True, timeout_s=60)
+    assert exc.value.code == 2 and theirs[:7] in str(exc.value) and head[:7] in str(exc.value)
+    assert not [c for c in calls(log) if c[:2] in (["pr", "create"], ["pr", "merge"])]
+    assert pushed(origin) == head, "the push never happened: origin was already at this head"
 
 
 def test_a_landing_after_a_recorded_merged_landing_starts_at_attempt_one(repo, fake_gh) -> None:

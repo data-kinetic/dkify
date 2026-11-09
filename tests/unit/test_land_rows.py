@@ -21,11 +21,17 @@ PRE_PRODUCTION = "common/pre-production-checklist.md"
 ERRATA = "common/errata/open-work-dispositions-2026-11-04.md"
 RUNBOOK = "common/runbooks/hub-stage-operations.md"
 PRE_MERGE = f".dk/specs/{FEATURE}/checklists/pre-merge.md"
+ERRATA_STEM = Path(ERRATA).stem
+
+
+def eid(n: int | str) -> str:
+    """The row id for errata item `n`: the id carries the source file's stem (#39)."""
+    return f"errata:{ERRATA_STEM}:{n}"
+
 
 LEFTOVERS = {"pre-production:1", "pre-production:2", "pre-production:6", "pre-production:4", "pre-production:5",
-             "pre-production:7", "errata:6", "errata:14", "errata:15", "errata:16", "errata:17"}
-OWNED = {"errata:2": "007-alchemy", "errata:3": "007-alchemy", "errata:5": "intent 018", "errata:9": "intent 018",
-         "errata:12": "007-alchemy"}
+             "pre-production:7", eid(6), eid(14), eid(15), eid(16), eid(17)}
+OWNED = {eid(2): "007-alchemy", eid(3): "007-alchemy", eid(5): "intent 018", eid(9): "intent 018", eid(12): "007-alchemy"}
 
 
 def build(tmp_path: Path, *, pre_merge: str | None = None, pre_production: str | None = None,
@@ -100,21 +106,21 @@ def test_instructions_come_from_the_row_when_it_cites_no_runbook(tmp_path: Path)
 def test_errata_rows_keep_their_person_success_and_links(tmp_path: Path) -> None:
     root, fdir = build(tmp_path)
     rows = by_id(land.rows(root, fdir))
-    fourteen = rows["errata:14"]
+    fourteen = rows[eid(14)]
     assert fourteen.source == ERRATA and fourteen.person == "Nick"
     assert fourteen.title.startswith("`k3s-slave-1` drained and uncordoned")
     assert fourteen.rationale == "the brief's timeline"
     assert fourteen.success.startswith("Nick confirms nothing in")
     assert fourteen.instructions == "" and fourteen.instruction_sources == [] and fourteen.missing == []
-    assert fourteen.link == rows["errata:15"].link == 28
-    six = rows["errata:6"]  # `runbook §5`: the errata's preamble names the runbook
+    assert fourteen.link == rows[eid(15)].link == 28
+    six = rows[eid(6)]  # `runbook §5`: the errata's preamble names the runbook
     assert six.instruction_sources == [f"{RUNBOOK} §5"]
     assert six.instructions.startswith("## 5. What stage does not have yet") and six.link == 33
-    sixteen = rows["errata:16"]  # cites a runbook that is not in the tree: a gap, never invented steps
+    sixteen = rows[eid(16)]  # cites a runbook that is not in the tree: a gap, never invented steps
     assert sixteen.instructions == "" and sixteen.instruction_sources == []
     assert sixteen.missing == ["common/runbooks/krang-bringup.md §3"] and sixteen.link == 30
-    assert rows["errata:17"].link == 29
-    assert rows["errata:12"].link == 27 and rows["errata:12"].owned_by == "007-alchemy"
+    assert rows[eid(17)].link == 29
+    assert rows[eid(12)].link == 27 and rows[eid(12)].owned_by == "007-alchemy"
 
 
 def test_the_eleven_leftovers_link_ten_distinct_issues(tmp_path: Path) -> None:
@@ -189,10 +195,25 @@ def test_rows_naming_another_feature_belong_to_it(tmp_path: Path) -> None:
     assert "pre-production:8" not in ids and "pre-production:1" in ids
 
 
+def test_two_errata_files_give_distinct_errata_row_ids(tmp_path: Path) -> None:
+    """Issue #39: two dated errata files for one feature can both hold row 1; the id carries the file's stem, so the
+    two rows stay distinct instead of collapsing into one issue."""
+    first = (f"# Dispositions of 2026-11-04\n\n4 November 2026 · feature `{FEATURE}`\n\n"
+             "| # | Item | State | Owner | Evidence | Closes when | Tracked in |\n|---|---|---|---|---|---|---|\n"
+             "| 1 | The first file's row one | person decision | Nick | the first list | Nick confirms | — |\n")
+    second = (f"# Dispositions of 2026-11-05\n\n5 November 2026 · feature `{FEATURE}`\n\n"
+              "| # | Item | State | Owner | Evidence | Closes when | Tracked in |\n|---|---|---|---|---|---|---|\n"
+              "| 1 | The second file's row one | person decision | Nick | the second list | Nick confirms | — |\n")
+    root, fdir = build(tmp_path, errata=first, errata_name="common/errata/dispositions-2026-11-04.md")
+    (root / "common/errata/dispositions-2026-11-05.md").write_text(second)
+    errata = [row for row in land.rows(root, fdir) if row.source.startswith("common/errata/")]
+    assert [row.id for row in errata] == ["errata:dispositions-2026-11-04:1", "errata:dispositions-2026-11-05:1"]
+
+
 def test_the_errata_is_found_by_the_feature_it_names_whatever_its_file_name(tmp_path: Path) -> None:
     root, fdir = build(tmp_path, errata_name="common/errata/dispositions.md")
     assert {row.id for row in land.rows(root, fdir) if row.source.startswith("common/errata/")} == {
-        "errata:2", "errata:3", "errata:5", "errata:6", "errata:9", "errata:12", "errata:14", "errata:15", "errata:16", "errata:17"}
+        f"errata:dispositions:{n}" for n in (2, 3, 5, 6, 9, 12, 14, 15, 16, 17)}
     other = (FIX / "errata.md").read_text().replace("019-open-work-closeout", "018-cli-api-docker-openhands")
     root, fdir = build(tmp_path / "b", errata=other)
     assert not [row for row in land.rows(root, fdir) if row.source.startswith("common/errata/")]
