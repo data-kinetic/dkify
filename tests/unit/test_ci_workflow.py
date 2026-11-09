@@ -148,13 +148,25 @@ def test_the_receipt_is_uploaded_under_the_queue_head(jobs):
     assert "--out proof-receipt.json" in receipt_step(jobs, "proof-receipt.mjs")["run"]
 
 
+EXCLUSION = re.compile(r"^no path matching (.+) moved in the queue diff$")
+
+
 def test_each_documented_exclusion_quotes_its_pattern(jobs):
-    """A reason that stops naming the pattern the `changes` job tests has stopped being true."""
+    """The reason must quote *the* pattern the `changes` job tests, not merely contain it.
+
+    A membership check lets a half-merged change through: the reason keeps the old pattern while the gate tests the
+    new one, the receipt still reads as true, and a subject silently stops being proved (2026-11-08, #106 → #108
+    landed the sentence and lost the pattern). Equality is the invariant — both are regex source, so compare the
+    strings.
+    """
     exclusions = json.loads(receipt_step(jobs, "proof-receipt.mjs")["env"]["DK_EXCLUSIONS"])
     assert set(exclusions) == set(RECEIPT_SUBJECT)
     found = patterns(jobs)
     for job, subject in RECEIPT_SUBJECT.items():
-        assert found[subject] in exclusions[job], (job, exclusions[job])
+        quoted = EXCLUSION.match(exclusions[job])
+        assert quoted, f"{job}'s exclusion is not in the expected shape: {exclusions[job]!r}"
+        assert quoted.group(1) == found[subject], (
+            f"{job}'s reason quotes {quoted.group(1)!r} while the gate tests {found[subject]!r}")
 
 
 def test_replay_reports_a_result_on_every_ref_the_queue_reads(jobs):
