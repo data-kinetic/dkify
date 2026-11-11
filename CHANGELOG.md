@@ -2,6 +2,13 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.21.3 (2026-11-11)
+
+- **The shipped CI stops importing a module 3.21 removed.** `packages/py/dkify/.github/workflows/ci.yml` still
+  asserted `dkify.upgrade_bootstrap.installed_bytes` on every sync, a check from the standalone repo's own era;
+  the first two publishes ran it and `main` went red on `ModuleNotFoundError` while every consumer gate passed.
+  The step is now `uv sync --locked`, which is the assertion that still means something in this tree.
+
 ## 3.21.2 (2026-11-11)
 
 - **The package lockfile is regenerated where it is used.** 3.21.1 tried to refresh `uv.lock` from inside the
