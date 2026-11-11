@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [[package]]
@@ -13,7 +13,7 @@ wheels = [
 
 [[package]]
 name = "dkify"
-version = "3.10.1"
+version = "3.21.2"
 source = { editable = "." }
 dependencies = [
     { name = "pyyaml" },

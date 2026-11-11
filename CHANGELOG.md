@@ -2,6 +2,13 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.21.2 (2026-11-11)
+
+- **The package lockfile is regenerated where it is used.** 3.21.1 tried to refresh `uv.lock` from inside the
+  monorepo, where `uv` resolves against the workspace root and leaves `packages/py/dkify/uv.lock` untouched — so
+  the published tree still failed `uv sync --locked` and its CI stayed red. The lock is now regenerated in the
+  standalone tree and copied back, and the publish workflow checks it with `uv lock --check` before pushing.
+
 ## 3.21.1 (2026-11-11)
 
 - **The package lockfile is regenerated for the published tree.** `packages/py/dkify/uv.lock` still described
