@@ -2,6 +2,16 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.21.1 (2026-11-11)
+
+- **The package lockfile is regenerated for the published tree.** `packages/py/dkify/uv.lock` still described
+  3.10.1, so the standalone repo's CI failed `uv sync --locked` on its first build after the 3.21.0 publish.
+  The lock now matches `pyproject.toml`, and a published tree builds `--locked` on its own.
+- **`PUBLISHING.md` documents how a release reaches `data-kinetic/dkify`.** Source of truth, the split, the
+  dispatch, the tag and image chain, the consumer's `.github/dkify.pin` contract, and the checklist for making
+  the repository public.
+- **The README no longer advertises 3.10.1** on a 3.21 tree.
+
 ## 3.21.0 (2026-11-08)
 
 - **`dkify init --docs` renders `.dk/docs/`.** A new project gets `README.md`, `dkify.md`, `mini-factory.md` and
