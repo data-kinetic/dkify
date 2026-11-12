@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 from dkify import emit, gitsrc, lock, paths, validate
@@ -326,6 +328,42 @@ def list_rows(project: Path, kind: str) -> list[dict]:
             for n, r in sorted(locked.items()) if r["kind"] == kind]
 
 
+# What a plugin child must never be handed, whatever the variable is called. The names are what this tree uses; the
+# shapes are what any GitHub credential looks like, so the next badly-named PAT cannot cross the boundary. A clean-proof
+# run failed on exactly this leak: a token-shaped value reached the child (issue #123, publish refusals 2026-11-09).
+_SECRET_SHAPES = (
+    re.compile(r"gh[pousr]_[A-Za-z0-9]{16,}"),  # classic, OAuth, user, server, refresh
+    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),  # fine-grained
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),  # an App or deploy key
+)
+_SECRET_NAMES = frozenset({"GH_ENTERPRISE_TOKEN", "GH_RUNNER_TOKEN", "GIT_ASKPASS", "SSH_ASKPASS",
+                           "DKIFY_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"})
+_INTERPRETER_NAMES = frozenset({"VIRTUAL_ENV", "UV_PYTHON"})
+
+
+def _is_secret(name: str, value: str) -> bool:
+    return name in _SECRET_NAMES or any(shape.search(value) for shape in _SECRET_SHAPES)
+
+
+def child_env(source: Mapping[str, str], *, connected: bool) -> tuple[dict[str, str], list[str]]:
+    """The plugin child's environment, and the credential names it dropped (never their values).
+
+    Four rules, in this order: the interpreter is the runtime's choice, so `VIRTUAL_ENV` and `UV_PYTHON` go; a
+    credential-shaped value goes whatever its variable is called; the names above go by name; and a connected tree
+    (D034) hands no plugin an OpenRouter key. Everything else survives, including non-credential tokens such as
+    `NPM_TOKEN`. The caller logs the dropped names, so a leak becomes a record instead of a failure."""
+    env: dict[str, str] = {}
+    dropped: list[str] = []
+    for name, value in source.items():
+        if name in _INTERPRETER_NAMES or (connected and name == "OPENROUTER_API_KEY"):
+            continue
+        if _is_secret(name, value):
+            dropped.append(name)
+            continue
+        env[name] = value
+    return env, sorted(dropped)
+
+
 def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None = None,
                 timeout: float | None = None) -> int | tuple[int, str]:
     """Run the plugin's runtime entry with `uv run --project <copy>` in its own environment,
@@ -370,9 +408,9 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
     # The runtime's own requires-python picks its interpreter (dk-core: <3.13, dkify: 3.14). Connected to DK-OS
     # (its egress marker, a worktree's in its main checkout), no plugin gets an OpenRouter key: D034, as nudges.
     connected = (config.ops_dir(project) / "egress.json").is_file()
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("VIRTUAL_ENV", "UV_PYTHON", "DKIFY_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
-           and not (connected and k == "OPENROUTER_API_KEY")}
+    env, dropped = child_env(os.environ, connected=connected)
+    if dropped:
+        emit.event("plugin.env", "", name=name, dropped=dropped, log=True)  # names, never values
     shim = paths.dk_home() / "bin" / "dkify"
     # DK_PROJECT_ROOT: the task's files. DK_CONNECTION_ROOT: where the DK-OS connection lives (paths.connection_root).
     env.update({"DK_PROJECT_ROOT": str(project), "DK_CONNECTION_ROOT": str(paths.connection_root(project)),
