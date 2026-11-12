@@ -254,6 +254,7 @@ COMMAND_MODULES = (
     "land",            # land issues|pr: a feature's last step (feature 021)
     "nudge",           # nudge
     "harness",         # harness new|verify|add|update|eject|list
+    "workflow",        # workflow plan|run (dk.app-workflow.v1)
     "plugin",          # plugin add|update|remove|list|exec
     "check",           # check (CI)
     "connect",         # connect|disconnect|ops (dkify-ops)

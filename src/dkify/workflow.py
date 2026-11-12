@@ -1,0 +1,250 @@
+"""`dkify workflow plan|run`.
+
+`<dir>/workflow.yaml` declares ordered `steps:` against `dk.app-workflow.v1`. `plan` validates the
+file and prints the order; `run --stub` walks each `gate` as a shell command, records one row per
+step in `.dk/runs/<run_id>/workflow.json`, and records every later step `skipped` after a failed
+`stop` step. A stub run calls no model; the real executor arrives with the factory, so `run`
+without `--stub` refuses.
+
+Gates run in the project directory the workflow belongs to (the directory itself when it is not
+inside a project), which is also where `.dk/runs/` is written: a gate like `test -d .dk` asks about
+the project, not about the directory that holds workflow.yaml.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from dkify import emit, paths, runlog
+
+FILE = "workflow.yaml"
+RECORD = "workflow.json"
+AGENTS = ("fast", "mid", "premium", "judge")
+ON_FAILURE = ("stop", "continue", "retry")
+_NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+_VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+                      r"(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")
+_TOP_KEYS = frozenset({"$schema", "name", "version", "steps"})
+_STEP_KEYS = frozenset({"id", "agent", "task", "inputs", "gate", "on_failure", "budget"})
+
+
+class WorkflowError(ValueError):
+    """Every problem with a workflow file, each message naming the step where it belongs."""
+
+    def __init__(self, problems: list[str]):
+        self.problems = list(problems)
+        super().__init__("; ".join(self.problems))
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    id: str
+    agent: str
+    task: str
+    inputs: tuple[str, ...]
+    gate: str
+    on_failure: str
+    budget: dict[str, float] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Workflow:
+    name: str
+    version: str
+    steps: tuple[Step, ...]
+
+
+def _q(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def validate(doc: object) -> tuple[Workflow | None, list[str]]:
+    """The document against dk.app-workflow.v1, or every problem found. Never stops at the first."""
+    if not isinstance(doc, dict):
+        return None, [f"{FILE} must be a mapping of name, version and steps"]
+    problems: list[str] = []
+    for key in doc:
+        if key not in _TOP_KEYS:
+            problems.append(f"{FILE} has unknown key {_q(key)}")
+    name = doc.get("name")
+    if name is None:
+        problems.append(f"{FILE} has no name")
+    elif not isinstance(name, str) or not _NAME.match(name):
+        problems.append(f"name {_q(name)} must be a lowercase slug")
+    version = doc.get("version")
+    if version is None:
+        problems.append(f"{FILE} has no version")
+    elif not isinstance(version, str) or not _VERSION.match(version):
+        problems.append(f"version {_q(version)} is not strict semver")
+    raw_steps = doc.get("steps")
+    if raw_steps is None:
+        problems.append(f"{FILE} has no steps")
+        return None, problems
+    if not isinstance(raw_steps, list):
+        problems.append(f"{FILE} steps must be a list")
+        return None, problems
+    if not raw_steps:
+        problems.append(f"{FILE} has no steps")
+    steps: list[Step] = []
+    seen: set[str] = set()
+    for index, raw in enumerate(raw_steps, 1):
+        if not isinstance(raw, dict):
+            problems.append(f"step {index} must be a mapping")
+            continue
+        step_id = raw.get("id")
+        if not isinstance(step_id, str) or not _NAME.match(step_id):
+            problems.append(f"step {index} has no id" if step_id is None
+                            else f"step {index} has an invalid id {_q(step_id)}")
+            continue  # every later message names the step, and this one has no name to use
+        if step_id in seen:
+            problems.append(f"duplicate step id {_q(step_id)}")
+            continue
+        seen.add(step_id)
+        before = len(problems)
+        label = f"step {_q(step_id)}"
+        for key in raw:
+            if key not in _STEP_KEYS:
+                problems.append(f"{label} has unknown key {_q(key)}")
+        agent = raw.get("agent")
+        if agent is None:
+            problems.append(f"{label} has no agent")
+        elif agent not in AGENTS:
+            problems.append(f"{label} has unknown agent {_q(agent)}")
+        task = raw.get("task")
+        if not isinstance(task, str) or not task.strip():
+            problems.append(f"{label} has no task")
+        inputs = raw.get("inputs")
+        if not isinstance(inputs, list) or not all(isinstance(item, str) for item in inputs):
+            problems.append(f"{label} needs inputs as a list of strings")
+        gate = raw.get("gate")
+        if not isinstance(gate, str) or not gate.strip():
+            problems.append(f"{label} has no gate")
+        on_failure = raw.get("on_failure")
+        if on_failure is None:
+            problems.append(f"{label} has no on_failure")
+        elif on_failure not in ON_FAILURE:
+            problems.append(f"{label} has unknown on_failure {_q(on_failure)}")
+        budget = raw.get("budget")
+        if budget is not None:
+            minutes = budget.get("minutes") if isinstance(budget, dict) else None
+            if not isinstance(budget, dict) or set(budget) != {"minutes"}:
+                problems.append(f"{label} budget needs only minutes")
+            elif isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or minutes <= 0:
+                problems.append(f"{label} budget.minutes must be a positive number")
+        if len(problems) == before:
+            steps.append(Step(id=step_id, agent=agent, task=task, inputs=tuple(inputs), gate=gate,
+                             on_failure=on_failure, budget=budget))
+    if problems:
+        return None, problems
+    return Workflow(name=name, version=version, steps=tuple(steps)), []
+
+
+def load(directory: Path) -> Workflow:
+    """`directory/workflow.yaml`, parsed and validated; WorkflowError names every problem."""
+    from dkify import validate as validate_module
+
+    if not directory.is_dir():
+        raise WorkflowError([f"{directory} is not a directory"])
+    doc, problems = validate_module.read_yaml(directory / FILE, FILE)
+    if problems:
+        raise WorkflowError([f"{FILE}: {problem.message}" for problem in problems])
+    workflow, problems = validate(doc)
+    if problems:
+        raise WorkflowError(problems)
+    assert workflow is not None  # validate returns one exactly when it returns no problems
+    return workflow
+
+
+def plan_lines(workflow: Workflow) -> list[str]:
+    return [f"{index}. {step.id} — {step.agent} — task {step.task} — gate {step.gate}"
+            for index, step in enumerate(workflow.steps, 1)]
+
+
+def as_data(workflow: Workflow) -> dict:
+    return {
+        "name": workflow.name,
+        "version": workflow.version,
+        "steps": [{"index": index, "id": step.id, "agent": step.agent, "task": step.task,
+                   "inputs": list(step.inputs), "gate": step.gate, "on_failure": step.on_failure,
+                   "budget": step.budget}
+                  for index, step in enumerate(workflow.steps, 1)],
+    }
+
+
+def _fail(exc: WorkflowError) -> int:
+    for problem in exc.problems:
+        emit.event("error", problem, log=False)
+    return 1
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    try:
+        workflow = load(Path(args.directory))
+    except WorkflowError as exc:
+        return _fail(exc)
+    emit.result(as_data(workflow), "\n".join(plan_lines(workflow)))
+    return 0
+
+
+def _record(project: Path, workflow: Workflow, rows: list[dict]) -> tuple[str, Path]:
+    run_id = runlog.new_run_id()
+    path = runlog.run_dir(project, run_id) / RECORD
+    runlog.write_json(path, {"run_id": run_id, "workflow": workflow.name, "steps": rows})
+    return run_id, path
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    if not args.stub:
+        return _fail(WorkflowError(["the real executor arrives with the factory"]))
+    directory = Path(args.directory)
+    try:
+        workflow = load(directory)
+    except WorkflowError as exc:
+        return _fail(exc)
+    project = paths.find_project(directory) or directory  # gates and .dk/runs belong to the project
+    rows: list[dict] = []
+    stopped = False
+    for step in workflow.steps:
+        if stopped:
+            rows.append({"step": step.id, "state": "skipped", "exit": None, "seconds": 0.0})
+            emit.say(f"{len(rows)}. {step.id} — skipped")
+            continue
+        started = time.monotonic()
+        outcome = subprocess.run(step.gate, shell=True, cwd=project)
+        seconds = round(time.monotonic() - started, 3)
+        state = "ran" if outcome.returncode == 0 else "failed"
+        rows.append({"step": step.id, "state": state, "exit": outcome.returncode,
+                     "seconds": seconds})
+        emit.say(f"{len(rows)}. {step.id} — {state} (exit {outcome.returncode}, {seconds}s)")
+        # `retry` needs the real executor; a stub fails closed and stops.
+        stopped = state == "failed" and step.on_failure != "continue"
+    run_id, path = _record(project, workflow, rows)
+    failed = sum(1 for row in rows if row["state"] == "failed")
+    emit.result({"run_id": run_id, "path": str(path), "steps": rows},
+                f"workflow {workflow.name}: {len(rows)} step(s), {failed} failed — {path}")
+    return 1 if failed else 0
+
+
+def cmd_workflow(args: argparse.Namespace) -> int:
+    return cmd_plan(args) if args.workflow_action == "plan" else cmd_run(args)
+
+
+def register(sub) -> None:
+    p = sub.add_parser("workflow", help="plan and stub-run a workflow.yaml (dk.app-workflow.v1)")
+    ws = p.add_subparsers(dest="workflow_action", metavar="<action>", required=True)
+    pl = ws.add_parser("plan", help="validate <dir>/workflow.yaml and print the ordered plan")
+    pl.add_argument("directory", metavar="DIR", help="the workflow directory holding workflow.yaml")
+    rn = ws.add_parser("run", help="walk the steps in order; --stub runs only the gates")
+    rn.add_argument("directory", metavar="DIR", help="the workflow directory holding workflow.yaml")
+    rn.add_argument("--stub", action="store_true",
+                    help="run each gate and record the walk; no model is called")
+    for sp in (pl, rn):
+        sp.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
+                        help="emit NDJSON")
+    p.set_defaults(fn=cmd_workflow)
