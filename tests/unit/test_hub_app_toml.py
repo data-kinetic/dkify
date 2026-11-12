@@ -34,7 +34,10 @@ def test_the_declaration_names_what_this_repo_actually_builds_and_runs():
     doc = tomllib.loads(APP_TOML.read_text(encoding="utf-8"))
     assert doc["schema"] == "dkav3.app.v1"
     assert doc["name"] == "dk"
-    assert doc["images"] == {"os-api": "ghcr.io/data-kinetic/os-api"}, "the image the publish job pushes"
+    assert doc["images"] == {
+        "os-api": "ghcr.io/data-kinetic/os-api",
+        "os-app": "ghcr.io/data-kinetic/os-app",
+    }, "the images the publish and app-image jobs push"
     assert doc["verdict"]["producer_workflow"] == ".github/workflows/publish.yml", "the workflow T003 guards"
     assert doc["verdict"]["artifact"] == "verdict-<sha>"
     assert doc["commands"]["boot"] == "node dist/main.js", "the Dockerfile's CMD"
