@@ -30,6 +30,8 @@ NETWORK_MODULES: dict[str, tuple[str, str, str]] = {
                  "project names, paths or content; nothing is sent without --yes"),
     "report": ("outbound", "gh issue search with an error signature (report issue --dedupe)",
                "sends a hash, never content; issue drafts are printed, never filed"),
+    "api": ("outbound", "a DK API at DK_API_URL or ~/.config/dkify/api.json: repositories, profiles, intents (dkify api, onboard, intent offload)",
+            "sends the intent body and the repository name the operator names, to that origin only; the bearer key is sent as a header and never logged"),
 }
 #: Imports that mean "this module can talk to the network" (urllib.parse is parsing only).
 NETWORK_IMPORTS = ("socket", "ssl", "http", "http.client", "http.server", "urllib", "urllib.request",

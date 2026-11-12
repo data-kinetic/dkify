@@ -4,6 +4,7 @@ so `dkify --version` and the hooks stay fast."""
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -139,6 +140,69 @@ def cmd_feature(args: argparse.Namespace) -> int:
         return 1
     emit.result(info)
     return 0
+
+
+def cmd_onboard(args: argparse.Namespace) -> int:
+    from dkify import onboard
+
+    return onboard.run(args)
+
+
+def cmd_api(args: argparse.Namespace) -> int:
+    """`dkify api connect|status|clear`: where the credential is, never what it is."""
+    from dkify import api
+
+    if args.api_action == "connect":
+        url = args.url.strip().rstrip("/")
+        key = args.key or os.environ.get(api.KEY_ENV)
+        if not key:
+            emit.event("error", f"no API key: pass --key, or set {api.KEY_ENV} (it is stored 0600 in "
+                                f"{api.config_path()})", log=False)
+            return 2
+        host = url.split("://", 1)[-1].split("/", 1)[0]
+        if not url.startswith(("http://", "https://")) or not host:
+            emit.event("error", f"--url must be an absolute http(s) URL, not {url!r}", log=False)
+            return 2
+        try:
+            path = api.save_config(url, key)
+        except api.ApiConfigError as exc:
+            emit.event("error", str(exc), log=False)
+            return 2
+        emit.result({"url": url, "path": str(path), "mode": "0600"},
+                    f"stored the URL and the API key for {url} in {path} (0600)")
+        return 0
+    if args.api_action == "clear":
+        try:
+            removed = api.clear_config()
+        except api.ApiConfigError as exc:
+            emit.event("error", str(exc), log=False)
+            return 2
+        path = api.config_path()
+        note = f"; {api.URL_ENV}/{api.KEY_ENV} in the environment still apply" \
+            if os.environ.get(api.URL_ENV) or os.environ.get(api.KEY_ENV) else ""
+        emit.result({"path": str(path), "removed": removed},
+                    (f"removed {path}" if removed else f"nothing stored at {path}") + note)
+        return 0
+    try:  # status
+        stored = api.load_config()
+    except api.ApiConfigError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    path = api.config_path()
+    url = os.environ.get(api.URL_ENV) or stored.get("url")
+    key = os.environ.get(api.KEY_ENV) or stored.get("key")
+    url_source = "environment" if os.environ.get(api.URL_ENV) else ("file" if stored.get("url") else None)
+    key_source = "environment" if os.environ.get(api.KEY_ENV) else ("file" if stored.get("key") else None)
+    mode = oct(path.stat().st_mode & 0o777) if path.exists() else None
+    payload = {"url": url, "url_source": url_source, "key": "set" if key else "unset", "key_source": key_source,
+               "config": str(path), "config_mode": mode}
+    lines = [f"url: {url or '(none)'}" + (f"  [{url_source}]" if url_source else ""),
+             f"key: {'set' if key else '(none)'}" + (f"  [{key_source}]" if key_source else ""),
+             f"config: {path}" + ("" if mode is None else f"  ({mode})")]
+    if mode not in (None, "0o600"):
+        emit.warn(f"{path} is {mode}, not 0600: `dkify api connect` rewrites it privately")
+    emit.result(payload, "\n".join(lines))
+    return 0 if url and key else 1
 
 
 def cmd_ci(args: argparse.Namespace) -> int:
@@ -302,6 +366,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--issues", action="store_true",
                    help="review: file each recommendation as one `ci-eval` issue, keyed by a body marker (create or update)")
     p.set_defaults(fn=cmd_ci)
+
+    p = sub.add_parser("onboard", help="register this repository with the DK API and print the delivery profile it "
+                                       "declares (dkify app check runs first, offline)")
+    p.add_argument("--repo", metavar="OWNER/NAME", help="the repository (default: this checkout's `origin`)")
+    p.add_argument("--installation-id", type=int, metavar="N",
+                   help="the GitHub App installation id for that repository")
+    p.add_argument("--url", metavar="URL",
+                   help="the API base URL for this run (default: DK_API_URL, else the stored credential)")
+    p.set_defaults(fn=cmd_onboard)
+
+    p = sub.add_parser("api", help="the DK API credential: connect (store base URL + key, 0600), status, clear")
+    api_actions = p.add_subparsers(dest="api_action", metavar="<action>", required=True)
+    c = api_actions.add_parser("connect", help="store the base URL and an org API key outside the repo (~/.config/dkify)")
+    c.add_argument("--url", required=True, metavar="URL", help="the API base URL, e.g. https://api.stage.datakinetic.com")
+    c.add_argument("--key", metavar="KEY",
+                   help="the org API key (default: DK_API_KEY, so the key stays out of the shell history)")
+    c.set_defaults(fn=cmd_api)
+    api_actions.add_parser("status", help="which URL and key dkify would use, and where each came from").set_defaults(fn=cmd_api)
+    api_actions.add_parser("clear", help="remove the stored credential (the environment is not touched)").set_defaults(fn=cmd_api)
 
     p = sub.add_parser("path", help="print the resolved path of a shared file (override > machine > central > packaged)")
     p.add_argument("rel", help="e.g. templates/spec.md")

@@ -12,6 +12,7 @@ is that property. Nothing here writes a file: `check` is a reader, and the verbs
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -577,7 +578,8 @@ def run_create(args) -> int:
 
 
 def register(sub) -> None:
-    """`dkify intent`: one group, six verbs; `create` here, `check`/`split`/`submit` below, `sweep` in intent_sweep."""
+    """`dkify intent`: one group; `create` here, `check`/`split`/`submit`/`offload` below, the board and `sweep` in
+    intent_sweep, and `status <id>` over the API."""
     parser = sub.add_parser("intent", help="create, check, split and submit intents: the door in, and the shape gate")
     actions = parser.add_subparsers(dest="action", metavar="<intent>")
     new = actions.add_parser("create", help="write the next numbered intent from the packaged template")
@@ -597,12 +599,22 @@ def register(sub) -> None:
     submit = actions.add_parser("submit", help="check it, set it ready, and commit it as one record")
     submit.add_argument("target", metavar="NNN", help="the intent to submit: a path, or its number")
     submit.set_defaults(fn=run_submit)
+    offload = actions.add_parser("offload", help="hand a checked intent to the DK API: print its id and the command "
+                                                "that watches it")
+    offload.add_argument("target", metavar="FILE", help="the intent to deliver: it must pass `dkify intent check` first")
+    offload.add_argument("--repo", metavar="OWNER/NAME", help="the repository (default: this checkout's `origin`)")
+    offload.add_argument("--base", metavar="BRANCH",
+                         help="the branch to deliver against (default: origin's default branch, else this checkout's)")
+    offload.set_defaults(fn=run_offload)
     sweep = actions.add_parser("sweep", help="derive every intent's status from the tree and the refs, and rewrite "
                                              "status: and updated: to match (exit 1 while anything changes)")
     sweep.add_argument("--dry-run", action="store_true", help="print every change with its evidence and write nothing")
     sweep.set_defaults(fn=run_sweep)
     status = actions.add_parser("status", help="the board: every intent's state, the reserved numbers, the blockers and where "
-                                               "to resume (JSON; --write renders .dk/intents/STATUS.md)")
+                                               "to resume (JSON; --write renders .dk/intents/STATUS.md); with an ID, that "
+                                               "intent as the API holds it")
+    status.add_argument("id", nargs="?", default=None, metavar="ID",
+                        help="a remote intent id: print its state, pr_number and latest event instead of the board")
     status.add_argument("--write", action="store_true", help="render the board between the markers of .dk/intents/STATUS.md")
     status.set_defaults(fn=run_status)
 
@@ -616,7 +628,13 @@ def run_sweep(args) -> int:
 def run_status(args) -> int:
     from dkify import intent_sweep
 
+    if getattr(args, "id", None):  # an id reads that intent from the API; no id is the board, exactly as before
+        return status(args.id)
     return intent_sweep.cmd_status(args)
+
+
+def run_offload(args) -> int:
+    return offload(args.target, args.repo, args.base)
 
 
 def closed(doc: Document) -> str | None:
@@ -934,4 +952,171 @@ def run_submit(args) -> int:
         return 2
     emit.result({"intent": doc.path.stem, "path": str(doc.path), "status": "ready", "commit": _git(project, "rev-parse", "--short", "HEAD").strip()},
                 f"{doc.path.stem} is ready and committed. Next: /dk-auto {doc.path}")
+    return 0
+
+# ----------------------------------------------------------------------------- offload and remote status
+
+#: what a 404 from an intent route most likely means while feature 047's T005 is unshipped
+NO_INTENT_ROUTES = "the intent routes ship with feature 047's T005, so the API has none yet and nothing was accepted"
+INTENT_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+def default_base(project: Path) -> str:
+    """The branch an intent is delivered against: origin's default branch, else the checked-out one, else `main`."""
+    head = (paths.git(project, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD") or "").strip()
+    return (head.rsplit("/", 1)[-1] if head else "") or paths.current_branch(project) or "main"
+
+
+def refresh(client, repository_name: str, details: dict, project: Path | None) -> None:
+    """Re-read the repository's declaration after a `stale_profile` refusal, so the retry delivers against what the
+    file declares now: the profile route when the repository is identifiable, a re-registration otherwise. A
+    repository that cannot be identified is a person's decision, never a guess."""
+    from dkify import onboard
+
+    identifier = str(details.get("repositoryId") or details.get("repository_id") or "")
+    installation = details.get("installationId") or details.get("installation_id")
+    if not identifier:  # the refusal named no id: the list route carries it, and the installation with it
+        listed = client.get("/v1/repositories")
+        rows = listed.get("repositories") if isinstance(listed, dict) else listed
+        match = next((row for row in rows or [] if isinstance(row, dict)
+                      and str(row.get("fullName") or "").lower() == repository_name.lower()), None)
+        if match:
+            identifier = str(match.get("id") or "")
+            installation = match.get("installationId", installation)
+    if identifier:
+        import time  # a fresh key: each re-read is its own operation, and the route stores what it reads
+
+        client.post(f"/v1/repositories/{identifier}/profile", {},
+                    idempotency_key=hashlib.sha256(f"{identifier}:{time.time_ns()}".encode()).hexdigest())
+        return
+    if installation:
+        try:
+            data = onboard.declaration(project)[1] if project is not None else b""
+        except onboard.OnboardError:
+            data = b""
+        onboard.register(client, repository_name, int(installation), data)
+        return
+    raise IntentError(f"{repository_name} has no current declaration that can be re-read: run "
+                      f"`dkify onboard --repo {repository_name}` and deliver the intent again")
+
+
+def post_intent(client, body: dict, key: str, project: Path | None):
+    """One POST, and exactly one retry when the API refuses the intent as `stale_profile`: a second such refusal is
+    reported, never retried again."""
+    from dkify import api
+
+    try:
+        return client.post("/v1/intents", body, idempotency_key=key)
+    except api.ApiError as exc:
+        if exc.code != "stale_profile":
+            raise
+        refresh(client, str(body["repository"]), exc.details, project)
+        return client.post("/v1/intents", body, idempotency_key=key)
+
+
+def offload(path, repo: str | None = None, base: str | None = None) -> int:
+    """Deliver one intent: the module's own check first (so a refused file never reaches the network), then the file's
+    bytes with the repository and the base, then the id and the command that watches it."""
+    from dkify import api, onboard
+
+    try:
+        doc = Document(Path(path).expanduser())
+    except IntentError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    report = result_for(doc)
+    found = report["violation"]
+    if found is not None:
+        emit.result(report, f"{found['code']}: {found['message']}\n  {doc.path.name}:{found['line']} — {found['fix']}")
+        return 1
+    project = paths.find_project()
+    repository_name = repo or (onboard.repository(project) if project is not None else None)
+    if not repository_name:
+        emit.event("error", "no repository to deliver against: pass `--repo owner/name`", log=False)
+        return 2
+    if base is None:
+        if project is None:
+            emit.event("error", "no base branch to deliver against: pass `--base <branch>` outside a checkout", log=False)
+            return 2
+        base = default_base(project)
+    body = {"repository": repository_name, "base": base, "body": doc.text}
+    key = hashlib.sha256(doc.path.read_bytes()).hexdigest()  # the same file twice is the same intent
+    try:
+        answer = post_intent(api.client(), body, key, project)
+    except api.ApiConfigError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    except api.ApiUnreachable as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    except IntentError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    except api.ApiError as exc:
+        note = f" — {NO_INTENT_ROUTES}" if exc.status == 404 else ""
+        emit.event("error", f"{exc.describe()}{note}", log=False)
+        return 1
+    answer = answer if isinstance(answer, dict) else {}
+    intent_id = str(answer.get("id") or answer.get("intentId") or "")
+    if not intent_id:
+        emit.event("error", "the API accepted the intent but answered no id: read it back with `GET /v1/intents`",
+                   log=False)
+        return 1
+    payload = {"id": intent_id, "state": answer.get("state"), "repository": repository_name, "base": base,
+               "sha256": key, "created": answer.get("created")}
+    emit.result(payload, f"{intent_id} — {repository_name} at {base}\n  watch it: dkify intent status {intent_id}")
+    return 0
+
+
+def latest_event(client, intent_id: str) -> dict | None:
+    """The append-only trail's last row, or None while `GET /v1/intents/:id/events` is not deployed (404)."""
+    from dkify import api
+
+    try:
+        answer = client.get(f"/v1/intents/{intent_id}/events")
+    except api.ApiError as exc:
+        if exc.status == 404:
+            return None
+        raise
+    rows = answer.get("events") if isinstance(answer, dict) else answer
+    rows = [row for row in rows or [] if isinstance(row, dict)]
+    return max(rows, key=lambda row: row.get("seq") or 0) if rows else None
+
+
+def status(intent_id: str) -> int:
+    """What the API holds for one intent: its state, its `pr_number` and the latest event."""
+    from dkify import api
+
+    if not INTENT_ID.fullmatch(intent_id):
+        emit.event("error", f"{intent_id!r} is not an intent id", log=False)
+        return 2
+    try:
+        client = api.client()
+        detail = client.get(f"/v1/intents/{intent_id}")
+    except api.ApiConfigError as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    except api.ApiUnreachable as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    except api.ApiError as exc:
+        if exc.status == 404:
+            emit.event("error", f"no intent {intent_id}: {exc.describe()} — it does not exist, or the intent routes "
+                                "are not deployed yet (feature 047's T005)", log=False)
+        else:
+            emit.event("error", exc.describe(), log=False)
+        return 1
+    detail = detail if isinstance(detail, dict) else {}
+    try:
+        latest = latest_event(client, intent_id)  # a second read: its refusal must not hide the state above
+    except (api.ApiError, api.ApiUnreachable) as exc:
+        latest = None
+        emit.warn(f"the intent's event trail is not readable: {exc}")
+    state = detail.get("state") or "?"
+    number = detail.get("pr_number", detail.get("prNumber"))
+    payload = {"id": intent_id, "state": state, "pr_number": number, "latest": latest, "intent": detail}
+    lines = [f"{intent_id}  state={state}  pr_number={number if number is not None else '-'}"]
+    lines.append(f"latest event: {latest.get('at') or '?'} {latest.get('kind') or '?'}"
+                 if latest else "latest event: (none)")
+    emit.result(payload, "\n".join(lines))
     return 0

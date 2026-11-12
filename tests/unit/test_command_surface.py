@@ -12,8 +12,9 @@ from pathlib import Path
 from dkify import cli
 
 SURFACE = (
-    "app", "check", "ci", "clean", "config", "connect", "constitution", "dashboard", "disconnect", "doctor", "feature",
-    "feedback", "gates", "graph", "ground", "harness", "heal", "hook", "init", "intent", "land", "model", "nudge", "ops",
+    "api", "app", "check", "ci", "clean", "config", "connect", "constitution", "dashboard", "disconnect", "doctor",
+    "feature", "feedback", "gates", "graph", "ground", "harness", "heal", "hook", "init", "intent", "land", "model",
+    "nudge", "onboard", "ops",
     "path",
     "plugin", "report", "setup", "stage", "swarm", "sync", "tag", "task", "tasks", "upgrade", "usage", "watch",
 )
