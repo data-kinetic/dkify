@@ -171,3 +171,51 @@ def test_300_rows_under_half_a_second(repo):
     assert counts["total"] == 300
     assert counts["landed"] > 60 and counts["awaiting_merge"] > 0 and counts["held"] >= 1
     assert elapsed < 0.5, f"state.view took {elapsed:.3f}s for 300 rows"
+
+
+# --------------------------------------------------------------------------- dkify#969: a rebase parks a row for ever
+
+def test_an_unreachable_commit_is_superseded_not_awaiting_merge():
+    """A rebase leaves the attempt's commit on no ref but refs/dkify/attempts/*; it can never merge."""
+    text = "- [ ] T001 do it — `x.py`\n"
+    latest = {"T001": attempt("done", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef")}
+    view = state.fold("001-demo", tasks.parse_text(text), latest,
+                      lambda commits: set(), lambda commits: {"deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"})
+    got = view.tasks["T001"]
+    assert got.state == state.RUNNABLE, got.state
+    assert "unreachable" in got.reasons[0] and "deadbeefdead" in got.reasons[0], got.reasons
+
+
+def test_a_commit_on_a_live_ref_still_awaits_merge():
+    """The control at the same version: a commit that a branch still holds is genuinely waiting."""
+    text = "- [ ] T001 do it — `x.py`\n"
+    latest = {"T001": attempt("done", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef")}
+    view = state.fold("001-demo", tasks.parse_text(text), latest,
+                      lambda commits: set(), lambda commits: set())
+    got = view.tasks["T001"]
+    assert got.state == state.AWAITING, got.state
+    assert "not in HEAD yet" in got.reasons[0]
+
+
+def test_commits_unreachable_proves_only_what_it_can(tmp_path):
+    """The oracle with real git: HEAD's tip is live, a commit kept only on an attempt ref is not."""
+    def run(*args):
+        return subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, text=True, check=True).stdout.strip()
+
+    run("init", "-q", "-b", "main")
+    run("config", "user.email", "t@example.invalid")
+    run("config", "user.name", "test")
+    (tmp_path / "a.txt").write_text("one\n")
+    run("add", "a.txt")
+    run("commit", "-qm", "one")
+    live = run("rev-parse", "HEAD")
+    (tmp_path / "a.txt").write_text("two\n")
+    run("commit", "-qam", "two")
+    stray = run("rev-parse", "HEAD")
+    run("update-ref", f"refs/dkify/attempts/run-1/T001", stray)
+    run("reset", "-q", "--hard", live)  # the rebase: the attempt's commit leaves every branch
+
+    got = state.commits_unreachable(tmp_path, [live, stray])
+    assert stray in got
+    assert live not in got
+    assert state.commits_unreachable(tmp_path, ["0" * 40]) == set()  # unknown here: nothing is proven

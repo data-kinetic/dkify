@@ -33,6 +33,7 @@ from dkify.tasks import Row, TaskFile
 LANDED, AWAITING, HELD, WAITING, RUNNABLE = "landed", "awaiting_merge", "held", "waiting", "runnable"
 STATES = (LANDED, AWAITING, HELD, WAITING, RUNNABLE)
 COMMIT_OUTCOMES = ("done", "merged", "awaiting_merge")
+ATTEMPT_REF = "refs/dkify/attempts/"  # where a rolled-back attempt's commit lives; it never merges
 HOLD_NOTE = re.compile(r"\((?P<kind>deferred|blocked)\b\s*(?:[—\-–:]+\s*)?(?P<note>[^)\n]*)\)")
 
 
@@ -131,10 +132,39 @@ def commits_in_head(project: Path, commits: Iterable[str]) -> set[str]:
     return found
 
 
+def commits_unreachable(project: Path, commits: Iterable[str]) -> set[str]:
+    """`commits` that are provably unreachable: they resolve here, and no ref outside `refs/dkify/attempts/*` holds
+    them. A rebase leaves an attempt's commit on that ref alone, where it can never enter HEAD (#969); a sha this
+    repository does not hold is NOT reported — not knowing is not proof, and such a row keeps the old reading."""
+    dead: set[str] = set()
+    for commit in {c.strip().lower() for c in commits if c and c.strip()}:
+        try:
+            full = subprocess.run(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], cwd=project,
+                                  capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise StateError(f"git rev-parse {commit} failed: {exc}") from exc
+        if full.returncode != 0:  # not a commit in this repository: nothing is proven, so leave the row as it was
+            continue
+        sha = full.stdout.strip()
+        try:
+            refs = subprocess.run(["git", "for-each-ref", f"--contains={sha}", "--format=%(refname)"],
+                                  cwd=project, capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise StateError(f"git for-each-ref --contains {sha} failed: {exc}") from exc
+        if refs.returncode != 0:
+            raise StateError(f"git for-each-ref --contains {sha} failed: {refs.stderr.strip()}")
+        if not any(not ref.startswith(ATTEMPT_REF) for ref in refs.stdout.split()):
+            dead.add(commit)
+    return dead
+
+
 def fold(feature: str, taskfile: TaskFile, latest: dict[str, dict],
-         in_head: Callable[[list[str]], set[str]]) -> View:
+         in_head: Callable[[list[str]], set[str]],
+         unreachable: Callable[[list[str]], set[str]] | None = None) -> View:
     """Pure fold: rows + latest attempt per task + an ancestry oracle → one state per row.
-    `in_head` is called at most once, with every commit still in question."""
+    `in_head` is called at most once, with every commit still in question; `unreachable` once, with the
+    commits HEAD does not hold — one that resolves here and on no live ref was rebased away and cannot
+    merge (#969). No oracle (or an unproven sha) keeps today's awaiting_merge."""
     graph = Graph(taskfile)
     view = View(feature, taskfile, graph)
     base: dict[str, tuple[str, list[str]]] = {}
@@ -163,8 +193,17 @@ def fold(feature: str, taskfile: TaskFile, latest: dict[str, dict],
     for tid, commit in candidates.items():
         if commit in merged:
             base[tid] = (LANDED, [f"commit {commit[:12]} is in HEAD"])
-        elif tid not in base:
-            base[tid] = (AWAITING, [f"commit {commit[:12]} is not in HEAD yet; row not ticked"])
+    superseded: dict[str, str] = {}
+    stray = {tid: commit for tid, commit in candidates.items() if commit not in merged and tid not in base}
+    if stray:
+        dead = (unreachable or (lambda commits: set()))(sorted(set(stray.values())))
+        for tid, commit in stray.items():
+            if commit not in dead:
+                base[tid] = (AWAITING, [f"commit {commit[:12]} is not in HEAD yet; row not ticked"])
+            else:
+                superseded[tid] = (f"attempt {latest.get(tid, {}).get('attempt', '?')}"
+                                   f"'{'' if not latest.get(tid) else 's'} commit {commit[:12]} is unreachable"
+                                   " — its base moved (rebase or force-push); the row needs a fresh attempt")
 
     status: dict[str, str] = {}
     for tid, (state, _) in base.items():
@@ -183,7 +222,9 @@ def fold(feature: str, taskfile: TaskFile, latest: dict[str, dict],
     for row in taskfile.rows:
         tid = row.id
         attempt = latest.get(tid)
-        if tid in base:
+        if tid in superseded:
+            state, reasons = status[tid], [superseded[tid]]
+        elif tid in base:
             state, reasons = base[tid]
         elif status[tid] == RUNNABLE:
             state, reasons = RUNNABLE, []
@@ -237,4 +278,6 @@ def view(project: Path, feature_dir: Path) -> View:
     path = tasks_path(feature_dir)
     taskfile = tasks.parse(path)
     latest = runlog.latest_by_task(project, feature_dir.name)
-    return fold(feature_dir.name, taskfile, latest, lambda commits: commits_in_head(project, commits))
+    return fold(feature_dir.name, taskfile, latest,
+                lambda commits: commits_in_head(project, commits),
+                lambda commits: commits_unreachable(project, commits))
