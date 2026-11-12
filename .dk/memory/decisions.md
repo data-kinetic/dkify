@@ -369,3 +369,10 @@ Feature 849 (#901, intent 029). `cli._run` resolves the repo's dkify pin (`[dkif
 Feature 849 (#901). Over an existing install, `install.sh` shows each repo's pin status and the settings that change because a packaged default changed (`config.review`'s `inherited-change`), each with the `.dk/config.local.toml` line that keeps the old value. It applies through `dkify upgrade --apply` for trusted refs. For `DKIFY_SOURCE`, or an installed build without `upgrade` (3.10.0), it uses a read-only `setup --sync-all --plan` from the candidate. The intent's hand-kept behaviour-changes register is dropped.
 **Why**: default changes are already detected, and consent, journal and rollback already exist; a register would duplicate them and drift.
 **Consequences**: behaviour changes that are not settings (a patch format, for example) are still the job of UPGRADING.md and CHANGELOG. The owner ruled on 2026-10-25 ("Warn and make clear … but proceed anyway"): the install warns clearly with the listing, then proceeds, with no consent gate.
+
+## D-20261112-core-line-budget-30000 — the core line budget is 30,000, not 20,000
+Raised by Nick on 2026-11-12. The 20,000 ladder (`D-20261024-core-line-budget-20000`) had reached 19,990 non-blank
+lines under `src/dkify` — ten lines of headroom — so a 41-line correctness fix (dkify#969: an attempt whose commit a
+rebase made unreachable must read superseded, not awaiting merge) could not land without cramming. The budget's purpose
+is to make growth deliberate, not to force a weaker fix; the next raise wants the same evidence: the count, the change
+that needs it, and the owner's word.
