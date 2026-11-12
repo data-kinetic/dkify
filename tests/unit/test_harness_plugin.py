@@ -591,6 +591,50 @@ def test_plugin_exec_lets_uv_fetch_private_git_with_the_gh_helper(project, marke
     assert not any("ghp_" in v or "github_pat_" in v for v in env.values())
 
 
+def test_plugin_exec_scrubs_credentials_by_shape_not_name(project, market, monkeypatch):
+    """#123: a token under a name nobody listed reached the plugin child, and the clean-proof run failed on it."""
+    import shutil as _shutil
+
+    from dkify import emit, gitsrc, proc
+
+    market.release("demo", "plugin", plugin_files("demo", runtime=True), "1.0.0")
+    use_sources(project, str(market.root))
+    install.add(project, "plugin", "demo")
+    real_which = _shutil.which
+    monkeypatch.setattr(gitsrc.shutil, "which", lambda cmd: "/usr/bin/gh" if cmd == "gh" else real_which(cmd))
+    classic = "gh" + "p_" + "a" * 36  # built here: no credential-shaped literal in the tree
+    fine = "git" + "hub_pat_" + "b" * 30
+    pem = "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----\n"
+    monkeypatch.setenv("GITHUB_PAT", classic)  # the name clean-proof run 42459118507 tripped on
+    monkeypatch.setenv("DKIFY_PAT", fine)
+    monkeypatch.setenv("SOME_APP_KEY", pem)
+    monkeypatch.setenv("NPM_TOKEN", "npm_" + "c" * 10)
+    events: list[dict] = []
+    monkeypatch.setattr(emit, "event", lambda kind, message="", /, **data: events.append({"event": kind, **data}))
+    seen = {}
+    monkeypatch.setattr(proc, "run", lambda argv, cwd=None, env=None, **kw: seen.update(env=env) or (0, b"", b"", False))
+    assert install.plugin_exec(project, "demo", []) == 0
+    env = seen["env"]
+    for gone in ("GITHUB_PAT", "DKIFY_PAT", "SOME_APP_KEY"):
+        assert gone not in env
+    assert env["NPM_TOKEN"] == "npm_" + "c" * 10  # a non-credential survives
+    assert not any(classic in v or fine in v or "PRIVATE KEY" in v for v in env.values())
+    [dropped] = [e for e in events if e["event"] == "plugin.env"]
+    assert {"GITHUB_PAT", "DKIFY_PAT", "SOME_APP_KEY"} <= set(dropped["dropped"])
+    assert dropped["name"] == "demo"
+    assert "a" * 36 not in json.dumps(events)  # names, never values
+
+
+def test_child_env_drops_the_interpreter_and_a_connected_openrouter_key():
+    source = {"PATH": "/usr/bin", "VIRTUAL_ENV": "/venv", "UV_PYTHON": "3.14", "OPENROUTER_API_KEY": "or-key",
+              "GH_TOKEN": "any-value", "NPM_TOKEN": "npm_keep"}
+    env, dropped = install.child_env(source, connected=True)
+    assert env == {"PATH": "/usr/bin", "NPM_TOKEN": "npm_keep"}
+    assert dropped == ["GH_TOKEN"]
+    env, dropped = install.child_env(source, connected=False)
+    assert env["OPENROUTER_API_KEY"] == "or-key" and dropped == ["GH_TOKEN"]
+
+
 def test_no_gh_means_no_helper_and_no_git_config_change(monkeypatch):
     from dkify import gitsrc
 
