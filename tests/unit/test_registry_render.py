@@ -206,7 +206,7 @@ def test_a_row_renders_its_namespace_and_appproject(tmp_path):
     assert ("https://kubernetes.default.svc", "dk-ops") in destinations
     assert ("https://kubernetes.default.svc", "dk-platform") in destinations
     assert docs["kustomization.yaml"]["resources"] == [
-        "namespace.yaml", "appproject.yaml", "certificate.yaml", "route.yaml",
+        "namespace.yaml", "appproject.yaml", "certificate.yaml", "route.yaml", "object-store.yaml",
     ]
 
 
@@ -248,3 +248,33 @@ def test_a_repeated_host_name_is_refused_at_its_pointer(tmp_path):
     built = tenants.plan(root, settings(root))
     assert [(f.rule, f.pointer) for f in built.findings] == [("request.name", "/requests/2/name")]
     assert not built.files
+
+
+def test_a_bucket_renders_a_grant_and_secret_names_and_no_value(tmp_path):
+    root = project(tmp_path)
+    built = tenants.plan(root, settings(root))
+    assert not built.findings
+    docs = list(yaml.safe_load_all(built.files["infra/generated/tenants/ops/object-store.yaml"]))
+    assert [doc["metadata"]["name"] for doc in docs] == ["evidence-s3"]
+    spec = docs[0]["spec"]
+    assert spec["secretStoreRef"] == {"name": "ops"}
+    assert spec["target"]["template"]["type"] == "Opaque"
+    assert {entry["secretKey"]: entry["remoteRef"]["key"] for entry in spec["data"]} == {
+        "access_key_id": "S3_OPS_EVIDENCE_ACCESS_KEY_ID",
+        "secret_access_key": "S3_OPS_EVIDENCE_SECRET_ACCESS_KEY",
+    }
+    grants = yaml.safe_load(built.files["infra/garage/grants.yaml"])
+    assert grants["grants"] == [
+        {"tenant": "bl", "bucket": "weights", "key_ref": "bl-weights"},
+        {"tenant": "ops", "bucket": "evidence", "key_ref": "ops-evidence"},
+    ]
+    rendered = b"".join(built.files.values())
+    assert b"SECRET_ACCESS_KEY" in rendered  # the name travels
+    assert b"S3_OPS_EVIDENCE_SECRET_ACCESS_KEY=" not in rendered  # a value never does
+
+
+def test_one_tenant_only_skips_the_aggregated_grants(tmp_path):
+    root = project(tmp_path)
+    built = tenants.plan(root, settings(root), only="ops")
+    assert "infra/garage/grants.yaml" not in built.files
+    assert set(built.dirs) == {"infra/generated/tenants/ops"}
