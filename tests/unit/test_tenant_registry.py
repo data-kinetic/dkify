@@ -37,6 +37,7 @@ def test_the_ops_tenant_has_its_database_in_the_hub_cluster() -> None:
     assert ops is not None, "the operations tenant is what #196 exists to register"
     assert ops["repo"] == "data-kinetic/ops"
     assert ops["target"] == "hub"
+    assert ops["namespace"] == "dk-ops", "the ops tenant renders into dk-ops"
     database = ops["database"]
     assert database["cluster"].endswith("/postgres"), "the database belongs in the hub's CNPG cluster"
     assert database["name"] == "ops"
