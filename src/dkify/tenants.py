@@ -304,9 +304,9 @@ def plan(project: Path, cfg: dict, *, only: str | None = None) -> Plan:
         for name, doc in objects.items():
             built.files[f"{base}/{name}"] = bytes_for(row.id, doc)
     if only is None:
-        chosen = [row for row in tenant_rows]
-        for path, doc in tenant_store.aggregate(chosen, decls, cfg).items():
-            built.files[path] = bytes_for(None, doc)
+        for module in (tenant_store, tenant_db):
+            for path, doc in module.aggregate(tenant_rows, decls, cfg).items():
+                built.files[path] = bytes_for(None, doc)
     return built
 
 

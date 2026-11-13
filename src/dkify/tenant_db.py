@@ -1,4 +1,4 @@
-"""A tenant's database and the extensions it may have — provided or refused by name.
+"""A tenant's database, its roles and the extensions it may have — provided or refused by name.
 
 `registry/extensions.yaml` records the extensions the Postgres image a tenant's database runs on
 provides, beside that image's digest. The render reads the file, takes the image marked
@@ -55,7 +55,11 @@ def objects(row: Row, decl: dict) -> dict[str, dict]:
         return {}
     namespace, cluster = where
     need = needs[0]
+    identifiers = need["role_identifiers"]
+    secrets = [capability_secret(row, capability, identifiers[capability], namespace)
+               for capability in ("owner", "runtime")]
     return {
+        "database-secrets.yaml": secrets,
         "database.yaml": {
             "apiVersion": "postgresql.cnpg.io/v1",
             "kind": "Database",
@@ -69,6 +73,48 @@ def objects(row: Row, decl: dict) -> dict[str, dict]:
                 "extensions": [{"name": name, "ensure": "present"}
                                for name in sorted(need.get("extensions", []))],
             },
+        },
+    }
+
+
+# Every role the platform creates is a login that can do only what its capability needs; CNPG
+# writes the password from the Secret the ExternalSecret below keeps current.
+ROLE_FIELDS = {
+    "login": True,
+    "nosuperuser": True,
+    "nobypassrls": True,
+    "nocreatedb": True,
+    "nocreaterole": True,
+    "noreplication": True,
+}
+
+
+def role(tenant: str, identifier: str, capability: str) -> dict:
+    return {"name": identifier, "ensure": "present", **ROLE_FIELDS,
+            "passwordSecret": {"name": f"{tenant}-{capability}"}}
+
+
+def capability_secret(row: Row, capability: str, identifier: str, namespace: str) -> dict:
+    """One value-free credential: the Secret's name, the remote key's name, never a password."""
+    name = f"{row.id}-{capability}"
+    return {
+        "apiVersion": "external-secrets.io/v1beta1",
+        "kind": "ExternalSecret",
+        "metadata": {"name": name, "namespace": namespace},
+        "spec": {
+            "secretStoreRef": {"name": row.id},
+            "target": {
+                "name": name,
+                "creationPolicy": "Owner",
+                "template": {
+                    "type": "kubernetes.io/basic-auth",
+                    "metadata": {"labels": {"cnpg.io/reload": "true"}},
+                    "data": {"username": identifier, "password": "{{ .password }}"},
+                },
+            },
+            "data": [{"secretKey": "password",
+                      "remoteRef": {"key": f"PG_{row.id.upper().replace('-', '_')}_"
+                                           f"{capability.upper()}_PASSWORD"}}],
         },
     }
 
@@ -103,4 +149,28 @@ def refusals(tenant_rows: list[Row], decls: dict[str, dict], provided: set[str])
                         f"the image this cluster runs does not provide {name!r}: add it to "
                         f"registry/extensions.yaml only from the image that ships it",
                     ))
+    return out
+
+
+def aggregate(tenant_rows: list[Row], decls: dict[str, dict], cfg: dict) -> dict[str, dict]:
+    """One Cluster fragment per cluster: every role in one sorted list (no CRD merge key)."""
+    from dkify import config
+
+    clusters: dict[tuple[str, str], list[dict]] = {}
+    for row in tenant_rows:
+        where = placement(row)
+        needs = decls[row.id].get("database", {}).get("needs", [])
+        if where is None or not needs:
+            continue
+        for capability, identifier in sorted((needs[0].get("role_identifiers") or {}).items()):
+            clusters.setdefault(where, []).append(role(row.id, identifier, capability))
+    root = config.get(cfg, "registry.clusters")
+    out: dict[str, dict] = {}
+    for (namespace, name), roles in sorted(clusters.items()):
+        out[f"{root}/{namespace}/{name}/managed-roles.yaml"] = {
+            "apiVersion": "postgresql.cnpg.io/v1",
+            "kind": "Cluster",
+            "metadata": {"name": name, "namespace": namespace},
+            "spec": {"managed": {"roles": sorted(roles, key=lambda entry: entry["name"])}},
+        }
     return out
