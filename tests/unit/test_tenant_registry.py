@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import yaml
+from dkify import config, tenants
 from jsonschema import Draft202012Validator
 
 HUB = Path(__file__).resolve().parents[5]
@@ -39,3 +40,26 @@ def test_the_ops_tenant_has_its_database_in_the_hub_cluster() -> None:
     assert ops["target"] == "hub"
     assert ops["namespace"] == "dk-ops", "the ops tenant renders into dk-ops"
     assert "database" not in ops, "the database is declared in the tenant's app.toml, never a second time here"
+
+
+def test_the_ops_row_owns_its_domain() -> None:
+    ops = next(row for row in rows() if row["id"] == "ops")
+    assert ops["domain"] == "ops.datakinetic.com"
+
+
+def test_a_row_without_a_domain_is_read_under_the_platform_zone(tmp_path: Path) -> None:
+    (tmp_path / "registry").mkdir()
+    (tmp_path / "registry" / "tenants.yaml").write_text(
+        "tenants:\n"
+        "  - id: acme\n"
+        "    repo: data-kinetic/acme\n"
+        "    doppler_project: dk-acme\n"
+        "    namespace: dk-acme\n"
+        "    target: hub\n"
+        "    verdict_policy: stage\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "registry" / "tenants.schema.json").write_bytes(SCHEMA.read_bytes())
+    loaded, findings = tenants.rows(tmp_path, config.load(tmp_path)[0])
+    assert not findings
+    assert loaded[0].domain == "acme.datakinetic.com"
