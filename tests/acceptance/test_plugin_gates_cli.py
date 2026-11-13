@@ -52,7 +52,12 @@ def _connector_repo(tmp_path: Path) -> Repo:
 
 
 def _result(out: str) -> dict:
-    return [json.loads(line) for line in out.splitlines() if line.startswith('{"event": "result"')][-1]
+    # A result line is a `dk.log.v1` event: it now leads with `ts`, so match the event, not the prefix.
+    return [
+        json.loads(line)
+        for line in out.splitlines()
+        if line.startswith("{") and '"event": "result"' in line
+    ][-1]
 
 
 # ---------- 1. a plugin gate that hangs is stopped, with all it started, and is a timeout: never a pass
