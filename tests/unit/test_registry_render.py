@@ -127,3 +127,45 @@ def test_a_row_without_a_declaration_stops_the_render(tmp_path):
     cfg, tenant_rows = loaded(root)
     with pytest.raises(tenants.Precondition, match=r"registry/apps/bl/app\.toml"):
         tenants.declarations(root, cfg, tenant_rows, INDEX)
+
+
+def test_the_writer_is_byte_stable_and_leaves_no_drift(tmp_path):
+    built = tenants.Plan(
+        files={
+            "infra/generated/tenants/ops/a.yaml": b"one\n",
+            "infra/generated/tenants/ops/b.yaml": b"two\n",
+        },
+        dirs=["infra/generated/tenants/ops"],
+    )
+    assert tenants.write(tmp_path, built.files) == sorted(built.files)
+    assert tenants.compare(tmp_path, built) == []
+    tenants.write(tmp_path, built.files)  # a second write changes nothing
+    assert (tmp_path / "infra/generated/tenants/ops/a.yaml").read_bytes() == b"one\n"
+
+
+def test_check_reports_drift_and_a_stray_file_and_writes_nothing(tmp_path):
+    built = tenants.Plan(files={"infra/generated/tenants/ops/a.yaml": b"one\n"},
+                         dirs=["infra/generated/tenants/ops"])
+    tenants.write(tmp_path, built.files)
+    edited = tmp_path / "infra/generated/tenants/ops/a.yaml"
+    edited.write_bytes(b"hand edit\n")
+    (tmp_path / "infra/generated/tenants/ops/stray.yaml").write_bytes(b"x\n")
+    drift = tenants.compare(tmp_path, built)
+    assert {f.pointer for f in drift} == {
+        "infra/generated/tenants/ops/a.yaml",
+        "infra/generated/tenants/ops/stray.yaml",
+    }
+    assert all(f.rule == "render.drift" for f in drift)
+    assert edited.read_bytes() == b"hand edit\n"
+
+
+def test_a_finding_stops_the_render_before_a_byte_is_written(tmp_path):
+    root = project(tmp_path, registry="bad/tenants.yaml")
+    assert tenants.render(root, settings(root), check=False, only=None) == 1
+    assert not (root / "infra").exists()
+
+
+def test_only_an_unknown_row_is_refused(tmp_path):
+    root = project(tmp_path)
+    with pytest.raises(tenants.Precondition, match="--only nope"):
+        tenants.plan(root, settings(root), only="nope")
