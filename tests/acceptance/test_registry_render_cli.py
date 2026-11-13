@@ -99,6 +99,15 @@ def renderable(dk, make_repo) -> Path:
     (platform / "platform.json").write_bytes(PLATFORM)
     (platform / "dkav3.app.v1.schema.json").write_bytes(schema_bytes)
     (platform / "SHA256SUMS").write_text(sums, encoding="utf-8")
+    (repo / "registry" / "extensions.yaml").write_text(
+        "active: ghcr.io/data-kinetic/cnpg-postgres:18.6-pgcron@sha256:" + "c" * 64 + "\n"
+        "images:\n"
+        "  - image: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:" + "d" * 64 + "\n"
+        "    provides: [pg_stat_statements]\n"
+        "  - image: ghcr.io/data-kinetic/cnpg-postgres:18.6-pgcron@sha256:" + "c" * 64 + "\n"
+        "    base: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:" + "d" * 64 + "\n"
+        "    provides: [pg_stat_statements, pg_cron]\n",
+        encoding="utf-8")
     return repo
 
 
@@ -165,3 +174,16 @@ def test_kustomize_build_accepts_each_tenant_tree(dk, make_repo):
             kustomization = yaml.safe_load(
                 (tenant_dir / "kustomization.yaml").read_text(encoding="utf-8"))
             assert kustomization["resources"], tenant_dir
+
+
+def test_an_extension_the_image_lacks_is_refused_and_nothing_is_written(dk, make_repo):
+    repo = renderable(dk, make_repo)
+    allowlist = repo / "registry" / "extensions.yaml"
+    allowlist.write_text(allowlist.read_text(encoding="utf-8").replace(
+        "active: ghcr.io/data-kinetic/cnpg-postgres:18.6-pgcron@sha256:" + "c" * 64,
+        "active: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:" + "d" * 64),
+        encoding="utf-8")
+    res = dk("registry", "render", cwd=repo)
+    assert res.returncode == 1
+    assert "pg_cron" in res.stdout and "/database/needs/0/extensions/0" in res.stdout
+    assert not (repo / "infra").exists()

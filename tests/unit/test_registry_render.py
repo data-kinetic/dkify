@@ -42,6 +42,15 @@ def project(tmp_path: Path, *, registry: str = "tenants.yaml",
     (platform / "platform.json").write_bytes(PLATFORM)
     (platform / app.SCHEMA_FILE).write_bytes(SCHEMA_BYTES)
     (platform / "SHA256SUMS").write_text(SUMS, encoding="utf-8")
+    (root / "registry" / "extensions.yaml").write_text(
+        "active: ghcr.io/data-kinetic/cnpg-postgres:18.6-pgcron@sha256:" + "c" * 64 + "\n"
+        "images:\n"
+        "  - image: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:" + "d" * 64 + "\n"
+        "    provides: [pg_stat_statements]\n"
+        "  - image: ghcr.io/data-kinetic/cnpg-postgres:18.6-pgcron@sha256:" + "c" * 64 + "\n"
+        "    base: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:" + "d" * 64 + "\n"
+        "    provides: [pg_stat_statements, pg_cron]\n",
+        encoding="utf-8")
     return root
 
 
@@ -317,3 +326,24 @@ def test_a_request_removed_from_the_declaration_takes_its_objects_with_it(tmp_pa
     (root / "registry" / "apps" / "ops" / "app.toml").write_text(declared, encoding="utf-8")
     again, _ = tenants.plan_and_write(root, settings(root))
     assert again.keys() == first.keys()
+
+
+def test_an_extension_the_active_image_lacks_is_refused_by_name_and_pointer(tmp_path):
+    root = project(tmp_path)
+    allowlist = root / "registry" / "extensions.yaml"
+    allowlist.write_text(allowlist.read_text(encoding="utf-8").replace(
+        "active: ghcr.io/data-kinetic/cnpg-postgres:18.6-pgcron@sha256:" + "c" * 64,
+        "active: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie@sha256:" + "d" * 64),
+        encoding="utf-8")
+    built = tenants.plan(root, settings(root))
+    assert [(f.rule, f.pointer, f.tenant) for f in built.findings] == [
+        ("database.extension", "/database/needs/0/extensions/0", "ops"),
+    ]
+    assert "pg_cron" in built.findings[0].message
+    assert not built.files
+
+
+def test_an_extension_the_active_image_provides_renders(tmp_path):
+    root = project(tmp_path)
+    built = tenants.plan(root, settings(root))
+    assert not built.findings, built.findings
