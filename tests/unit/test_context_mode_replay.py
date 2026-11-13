@@ -947,7 +947,9 @@ def test_an_off_arm_that_is_not_done_makes_the_case_unrunnable_and_skips_its_on_
     assert [line["event"] for line in lines[:-1]] == [
         "replay.run", "replay.row", "replay.cleanup", "replay.unrunnable"]
     matrix = _matrix(world)
-    assert {k: v for k, v in result.items() if k != "event"} == matrix
+    # The result line is a dk.log.v1 event: `event` and `ts` are the envelope, the matrix is the payload.
+    assert result["ts"]
+    assert {k: v for k, v in result.items() if k not in {"event", "ts"}} == matrix
     assert [(r["arm"], r["outcome"], r["gates_passed"]) for r in matrix["rows"]] == [("off", "gate_failed", False)]
     assert matrix["unrunnable"] == [{"case_id": f"{SPEC}/T001", "reason": "gate_failed"}]
     assert [e["arm"] for e in _log(world)] == ["off"]  # no `on` run, no substitute
