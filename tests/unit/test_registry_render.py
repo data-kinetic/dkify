@@ -152,16 +152,17 @@ def test_the_writer_is_byte_stable_and_leaves_no_drift(tmp_path):
         },
         dirs=["infra/generated/tenants/ops"],
     )
-    assert tenants.write(tmp_path, built.files) == sorted(built.files)
+    written, removed = tenants.write(tmp_path, built.files, built.dirs)
+    assert written == sorted(built.files) and removed == []
     assert tenants.compare(tmp_path, built) == []
-    tenants.write(tmp_path, built.files)  # a second write changes nothing
+    tenants.write(tmp_path, built.files, built.dirs)  # a second write changes nothing
     assert (tmp_path / "infra/generated/tenants/ops/a.yaml").read_bytes() == b"one\n"
 
 
 def test_check_reports_drift_and_a_stray_file_and_writes_nothing(tmp_path):
     built = tenants.Plan(files={"infra/generated/tenants/ops/a.yaml": b"one\n"},
                          dirs=["infra/generated/tenants/ops"])
-    tenants.write(tmp_path, built.files)
+    tenants.write(tmp_path, built.files, built.dirs)
     edited = tmp_path / "infra/generated/tenants/ops/a.yaml"
     edited.write_bytes(b"hand edit\n")
     (tmp_path / "infra/generated/tenants/ops/stray.yaml").write_bytes(b"x\n")
@@ -278,3 +279,41 @@ def test_one_tenant_only_skips_the_aggregated_grants(tmp_path):
     built = tenants.plan(root, settings(root), only="ops")
     assert "infra/garage/grants.yaml" not in built.files
     assert set(built.dirs) == {"infra/generated/tenants/ops"}
+
+
+FORBIDDEN = {"subprocess", "socket", "http", "urllib", "ssl", "requests", "httpx", "telnetlib"}
+
+
+def test_no_render_module_imports_a_process_or_network_library():
+    """FR-020: the renderer writes and reads files — never a child process, never a socket."""
+    import ast
+
+    src = paths.PACKAGE_SHARE.parent
+    for name in ("registry", "tenants", "tenant_net", "tenant_store"):
+        tree = ast.parse((src / f"{name}.py").read_text(encoding="utf-8"))
+        imported: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported |= {alias.name.split(".")[0] for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module.split(".")[0])
+        assert not imported & FORBIDDEN, (name, imported & FORBIDDEN)
+
+
+def test_a_request_removed_from_the_declaration_takes_its_objects_with_it(tmp_path):
+    root = project(tmp_path)
+    declared = (root / "registry" / "apps" / "ops" / "app.toml").read_text(encoding="utf-8")
+    first, _ = tenants.plan_and_write(root, settings(root))
+    assert "infra/generated/tenants/ops/certificate.yaml" in first
+
+    (root / "registry" / "apps" / "ops" / "app.toml").write_text(
+        declared.replace('[[requests]]\nkind = "host"\nname = "board"\n'
+                         'reason = "the operations board"\n\n', "", 1), encoding="utf-8")
+    written, removed = tenants.plan_and_write(root, settings(root))
+    assert "infra/generated/tenants/ops/certificate.yaml" in removed
+    assert "infra/generated/tenants/ops/certificate.yaml" not in written
+    assert not (root / "infra/generated/tenants/ops/certificate.yaml").exists()
+
+    (root / "registry" / "apps" / "ops" / "app.toml").write_text(declared, encoding="utf-8")
+    again, _ = tenants.plan_and_write(root, settings(root))
+    assert again.keys() == first.keys()

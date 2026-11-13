@@ -307,8 +307,14 @@ def plan(project: Path, cfg: dict, *, only: str | None = None) -> Plan:
     return built
 
 
-def write(project: Path, files: dict[str, bytes]) -> list[str]:
-    """Write every file through a temp file and one `os.replace`; create dirs, delete nothing."""
+def write(project: Path, files: dict[str, bytes], dirs: list[str] | None = None
+          ) -> tuple[list[str], list[str]]:
+    """Write every file through a temp file and one `os.replace`.
+
+    A file inside a tenant directory this plan does not produce is a render output of an older run —
+    the directory exists only because the render made it — so it is removed and reported, never left
+    behind or silently dropped (a removed request must leave no certificate).
+    """
     written: list[str] = []
     for rel, data in sorted(files.items()):
         path = project / rel
@@ -317,7 +323,17 @@ def write(project: Path, files: dict[str, bytes]) -> list[str]:
         tmp.write_bytes(data)
         os.replace(tmp, path)
         written.append(rel)
-    return written
+    removed: list[str] = []
+    for base in dirs or []:
+        directory = project / base
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.glob("*.yaml")):
+            rel = str(path.relative_to(project))
+            if rel not in files:
+                path.unlink()
+                removed.append(rel)
+    return written, removed
 
 
 def compare(project: Path, built: Plan) -> list[Finding]:
@@ -346,6 +362,16 @@ def _report(findings: list[Finding]) -> list[dict]:
     from dataclasses import asdict
 
     return [asdict(finding) for finding in findings]
+
+
+def plan_and_write(project: Path, cfg: dict, *,
+                   only: str | None = None) -> tuple[dict[str, bytes], list[str]]:
+    """The plan, written; returns what it wrote and what it removed. A refusal writes nothing."""
+    built = plan(project, cfg, only=only)
+    if built.findings:
+        raise Precondition(f"{len(built.findings)} finding(s); nothing written")
+    written, removed = write(project, built.files, built.dirs)
+    return {rel: built.files[rel] for rel in written}, removed
 
 
 def render(project: Path, cfg: dict, *, check: bool, only: str | None) -> int:
@@ -382,7 +408,11 @@ def render(project: Path, cfg: dict, *, check: bool, only: str | None) -> int:
                  else f"registry render --check: current ({len(built.files)} file(s))")
         emit.result(payload, human)
         return 1 if drift else 0
-    written = write(project, built.files)
+    written, removed = write(project, built.files, built.dirs)
+    for rel in removed:
+        emit.event("render.removed", f"removed {rel}: the render no longer produces it", log=False)
     payload["render"]["wrote"] = written
-    emit.result(payload, f"registry render: {len(written)} file(s) for {len(built.dirs)} tenant(s)")
+    payload["render"]["removed"] = removed
+    emit.result(payload, f"registry render: {len(written)} file(s) for {len(built.dirs)} tenant(s)"
+                         + (f", {len(removed)} removed" if removed else ""))
     return 0

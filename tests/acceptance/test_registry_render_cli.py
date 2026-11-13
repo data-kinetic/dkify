@@ -1,11 +1,18 @@
-"""`dkify registry render`'s command surface: its flags, and the preconditions it refuses on.
+"""`dkify registry render`: its flags and refusals, and the tree it writes, in a real project.
 
-The planning engine (`dkify.tenants`) is built row by row; this file proves what the command itself
-owes: the verb is registered with its flags, the six `[registry]` keys have defaults, and a missing
-project, registry or verified `.dk/platform/` is exit 2 naming what is missing, writing nothing.
+The command is proven black-box: the verb and its flags, the six `[registry]` keys, the three
+preconditions, then a full render of two tenants — written, checked, reversed when a request is
+removed, and every document read back as YAML (SC-001, SC-002, FR-013, FR-019, FR-020).
 """
 
 from __future__ import annotations
+
+import hashlib
+import shutil
+import subprocess
+from pathlib import Path
+
+import yaml
 
 DEFAULTS = {
     "tenants": "registry/tenants.yaml",
@@ -57,3 +64,104 @@ def test_the_config_keys_have_defaults(dk, make_repo):
     for key, value in DEFAULTS.items():
         got = dk.ok("--json", "config", "get", f"registry.{key}", cwd=repo).result()
         assert (got["value"], got["layer"]) == (value, "packaged"), (key, got)
+
+
+HUB = Path(__file__).resolve().parents[5]
+FIX = Path(__file__).resolve().parents[1] / "unit" / "fixtures" / "registry"
+RELEASE = "platform-v1.0.0"
+PLATFORM = b'{"channels": {}}\n'
+ORDER = ("namespace.yaml", "appproject.yaml", "certificate.yaml", "route.yaml",
+         "object-store.yaml", "database.yaml", "database-secrets.yaml")
+HOST_REQUEST = '[[requests]]\nkind = "host"\nname = "board"\nreason = "the operations board"\n\n'
+
+
+def renderable(dk, make_repo) -> Path:
+    """A renderable project: the fixture rows and declarations, under a verified release."""
+    repo = make_repo("empty")
+    dk.init(repo)
+    schema_bytes = (HUB / ".dk" / "platform" / "dkav3.app.v1.schema.json").read_bytes()
+    sums = "".join([
+        f"{hashlib.sha256(PLATFORM).hexdigest()}  platform.json\n",
+        f"{hashlib.sha256(schema_bytes).hexdigest()}  dkav3.app.v1.schema.json\n",
+    ])
+    platform_sha, schema_sha = (line.split()[0] for line in sums.splitlines())
+    (repo / "registry").mkdir()
+    shutil.copy(HUB / "registry" / "tenants.schema.json", repo / "registry" / "tenants.schema.json")
+    shutil.copy(FIX / "tenants.yaml", repo / "registry" / "tenants.yaml")
+    for tenant in ("ops", "bl"):
+        (repo / "registry" / "apps" / tenant).mkdir(parents=True)
+        text = (FIX / "apps" / tenant / "app.toml").read_text(encoding="utf-8")
+        (repo / "registry" / "apps" / tenant / "app.toml").write_text(
+            text.replace("a" * 64, platform_sha).replace("b" * 64, schema_sha), encoding="utf-8")
+    platform = repo / ".dk" / "platform"
+    platform.mkdir(parents=True)
+    (platform / "RELEASE").write_text(RELEASE + "\n", encoding="utf-8")
+    (platform / "platform.json").write_bytes(PLATFORM)
+    (platform / "dkav3.app.v1.schema.json").write_bytes(schema_bytes)
+    (platform / "SHA256SUMS").write_text(sums, encoding="utf-8")
+    return repo
+
+
+def snapshot(repo: Path) -> dict[str, bytes]:
+    return {str(path.relative_to(repo)): path.read_bytes()
+            for path in (repo / "infra").rglob("*.yaml")}
+
+
+def test_the_command_writes_a_tree_that_check_calls_current(dk, make_repo):
+    repo = renderable(dk, make_repo)
+    result = dk.ok("--json", "registry", "render", cwd=repo).result()
+    assert result["render"]["files"] == 13, result  # six per tenant, plus the store's grants file
+    tree = snapshot(repo)
+    assert len(tree) == 13
+    assert dk.ok("registry", "render", "--check", cwd=repo).returncode == 0
+    dk.ok("registry", "render", cwd=repo)
+    assert snapshot(repo) == tree  # a second write changes no byte
+
+
+def test_removing_a_host_request_reverses_the_tree(dk, make_repo):
+    repo = renderable(dk, make_repo)
+    dk.ok("registry", "render", cwd=repo)
+    before = snapshot(repo)
+    declaration = repo / "registry" / "apps" / "ops" / "app.toml"
+    declared = declaration.read_text(encoding="utf-8")
+    declaration.write_text(declared.replace(HOST_REQUEST, "", 1), encoding="utf-8")
+    drift = dk("registry", "render", "--check", cwd=repo)
+    assert drift.returncode == 1
+    assert "certificate.yaml" in drift.stdout
+    dk.ok("registry", "render", cwd=repo)
+    assert not (repo / "infra/generated/tenants/ops/certificate.yaml").exists()
+    assert not (repo / "infra/generated/tenants/ops/route.yaml").exists()
+    declaration.write_text(declared, encoding="utf-8")
+    dk.ok("registry", "render", cwd=repo)
+    assert snapshot(repo) == before
+
+
+def test_every_rendered_document_parses_and_the_kustomization_lists_it(dk, make_repo):
+    repo = renderable(dk, make_repo)
+    dk.ok("registry", "render", cwd=repo)
+    for tenant_dir in sorted((repo / "infra/generated/tenants").iterdir()):
+        names = sorted(path.name for path in tenant_dir.glob("*.yaml"))
+        documents = [doc
+                     for path in tenant_dir.glob("*.yaml")
+                     for doc in yaml.safe_load_all(path.read_text(encoding="utf-8"))]
+        assert all(isinstance(doc, dict) and doc.get("apiVersion") for doc in documents), tenant_dir
+        text = (tenant_dir / "kustomization.yaml").read_text(encoding="utf-8")
+        kustomization = yaml.safe_load(text)
+        assert kustomization["resources"] == [name for name in ORDER if name in names]
+    grants = yaml.safe_load((repo / "infra/garage/grants.yaml").read_text(encoding="utf-8"))
+    assert [grant["key_ref"] for grant in grants["grants"]] == ["bl-weights", "ops-evidence"]
+
+
+def test_kustomize_build_accepts_each_tenant_tree(dk, make_repo):
+    repo = renderable(dk, make_repo)
+    dk.ok("registry", "render", cwd=repo)
+    kustomize = shutil.which("kustomize")
+    for tenant_dir in sorted((repo / "infra/generated/tenants").iterdir()):
+        if kustomize:
+            built = subprocess.run([kustomize, "build", str(tenant_dir)],
+                                   capture_output=True, text=True)
+            assert built.returncode == 0, built.stderr
+        else:  # no kustomize here: the resource list is the structural half of FR-019
+            kustomization = yaml.safe_load(
+                (tenant_dir / "kustomization.yaml").read_text(encoding="utf-8"))
+            assert kustomization["resources"], tenant_dir
