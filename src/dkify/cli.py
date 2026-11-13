@@ -81,6 +81,13 @@ def cmd_config(args: argparse.Namespace) -> int:
         if args.action == "explain":
             docs = config.explanations()
             text = docs.get(args.key) or docs.get(args.key.rsplit(".", 1)[0])
+            keys = [] if text else config.explain(args.key)[1]
+            if keys:  # a table with no comment of its own: one line per documented key, not one long line
+                emit.result(
+                    {"key": args.key, "doc": None, "keys": [{"key": name, "doc": doc} for name, doc in keys]},
+                    "\n".join(f"{name}: {doc}" for name, doc in keys),
+                )
+                return 0
             emit.result({"key": args.key, "doc": text}, text or f"no documentation for {args.key}")
             return 0 if text else 1
         target = paths.dk_home() / "config.toml" if args.machine else None

@@ -106,3 +106,21 @@ def test_swarm_stops_on_a_misspelt_attribution(tmp_path: Path) -> None:
 def test_a_misspelt_nudge_via_was_already_refused_when_used(tmp_path: Path) -> None:  # control: green before too
     with pytest.raises(nudge.GeneratorError, match=r"unknown \[nudge\] via 'claud'"):
         nudge.generate("claud", "prompt", {}, tmp_path)
+
+
+def test_a_table_without_its_own_comment_answers_with_its_keys() -> None:
+    """`dkify config explain gates` is what a person types when they do not know the table; the sixteen other
+    packaged tables with no comment above them answer the same way instead of "no documentation" (feedback
+    96cec6feb1a18b8e)."""
+    text, keys = config.explain("gates")
+    assert text == "" and keys, "gates has no comment of its own and must answer with its keys"
+    named = dict(keys)
+    assert "gates.extra" in named and "gates.preset" in named
+    assert "name = \"e2e\"" in named["gates.extra"], "the extra table's shape must be in its own comment"
+
+
+def test_a_table_with_a_comment_is_answered_by_it() -> None:
+    documented = [name for name in config.explanations() if "." not in name]
+    assert documented, "the packaged defaults document at least one table"
+    text, keys = config.explain(documented[0])
+    assert text and not keys

@@ -291,6 +291,17 @@ def explanations() -> dict[str, str]:
     return docs
 
 
+def explain(key: str) -> tuple[str, list[tuple[str, str]]]:
+    """The documentation for a key, or — when the key is a table with no comment above it — that table's keys and
+    theirs, so `dkify config explain gates` answers instead of refusing. Seventeen of the packaged tables carry no
+    table comment; the keys' comments are the documentation that does exist (feedback 96cec6feb1a18b8e)."""
+    docs = explanations()
+    if key in docs:
+        return docs[key], []
+    children = [(name, text) for name, text in sorted(docs.items()) if name.startswith(f"{key}.")]
+    return "", children
+
+
 # --- set/unset: targeted line edits, so comments and layout in the user's file survive.
 
 def format_value(value: object) -> str:
