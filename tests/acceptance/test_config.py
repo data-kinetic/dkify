@@ -53,7 +53,14 @@ def test_get_reports_value_and_layer(dk, make_repo):
     repo = make_repo("go")
     dk.init(repo)
     res = dk.ok("--json", "config", "get", "lanes.premium.claude", cwd=repo)
-    assert res.result() == {"event": "result", "key": "lanes.premium.claude", "value": "opus", "layer": "packaged"}
+    result = res.result()
+    # `ts` belongs to the dk.log.v1 contract (issue #197); the payload is what this command reports.
+    assert result["event"] == "result" and result["ts"]
+    assert {k: result[k] for k in ("key", "value", "layer")} == {
+        "key": "lanes.premium.claude",
+        "value": "opus",
+        "layer": "packaged",
+    }
     assert dk("config", "get", "no.such.key", cwd=repo).returncode == 1
 
 

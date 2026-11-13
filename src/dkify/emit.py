@@ -56,7 +56,8 @@ def warn(message: str, **data: object) -> None:
 def result(payload: dict, human: str | None = None) -> None:
     """The final answer of a command. JSON mode prints the payload; human mode prints `human`."""
     if JSON:
-        print(json.dumps({"event": "result", **payload}, default=str), flush=True)
+        # Every line is a `dk.log.v1` event: `ts` is part of that contract, not an afterthought.
+        print(json.dumps({"ts": _now(), "event": "result", **payload}, default=str), flush=True)
     elif human is not None:
         print(human, flush=True)
 

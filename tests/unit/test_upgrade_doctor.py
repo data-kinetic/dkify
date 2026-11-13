@@ -64,8 +64,10 @@ def test_run_keeps_legacy_event_fields_counts_and_informational_notes(project, c
     warnings = [finding for finding in expected if finding.severity != "info"]
     assert [(f["level"], f["what"], f["fix"]) for f in actual] == warnings
     assert [f["code"] for f in actual] == [f.code for f in warnings]
-    assert events[-1] == {"event": "result", "findings": len(warnings),
-                          "errors": sum(f.severity == "error" for f in warnings)}
+    # `ts` is the dk.log.v1 envelope (issue #197); the fields this command reports are the assertion.
+    payload = {k: v for k, v in events[-1].items() if k != "ts"}
+    assert payload == {"event": "result", "findings": len(warnings),
+                       "errors": sum(f.severity == "error" for f in warnings)}
     assert status == bool(warnings)
     notes = [f for f in events if f["event"] == "doctor.note"]
     assert {f["code"] for f in notes} == {"doctor.nudge-budget", "doctor.worktree-setup-missing"}
