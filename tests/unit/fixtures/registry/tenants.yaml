@@ -1,0 +1,22 @@
+# Two valid rows for the render's own tests: `ops` carries a database, `bl` proves a second tenant.
+tenants:
+  - id: ops
+    repo: data-kinetic/ops
+    doppler_project: dk-ops
+    namespace: dk-ops
+    target: hub
+    verdict_policy: production
+    database:
+      cluster: dk-platform/shared
+      name: ops
+      owner: ops_migrator
+  - id: bl
+    repo: data-kinetic/bl
+    doppler_project: dk-bl
+    namespace: dk-bl
+    target: hub
+    verdict_policy: stage
+    database:
+      cluster: dk-platform/shared
+      name: bl
+      owner: bl_migrator
