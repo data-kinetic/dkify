@@ -171,7 +171,50 @@ def declarations(project: Path, cfg: dict, tenant_rows: list[Row],
     return out, findings
 
 
-PRODUCERS: tuple[Any, ...] = ()  # (row, decl) -> {file name: document}; each object family adds one
+def core_objects(row: Row, decl: dict) -> dict[str, dict]:
+    """The tenant's namespace and AppProject: the placement a row alone decides (FR-001)."""
+    destinations = [{"server": "https://kubernetes.default.svc", "namespace": row.namespace}]
+    if row.database:
+        destinations.append({"server": "https://kubernetes.default.svc",
+                             "namespace": row.database["cluster"].split("/", 1)[0]})
+    return {
+        "namespace.yaml": {
+            "apiVersion": "v1",
+            "kind": "Namespace",
+            "metadata": {
+                "name": row.namespace,
+                "labels": {
+                    "app.kubernetes.io/part-of": "dk",
+                    "dk/tenant": row.id,
+                    "pod-security.kubernetes.io/enforce": "restricted",
+                    "pod-security.kubernetes.io/warn": "restricted",
+                },
+            },
+        },
+        "appproject.yaml": {
+            "apiVersion": "argoproj.io/v1alpha1",
+            "kind": "AppProject",
+            "metadata": {"name": row.namespace, "namespace": "argocd"},
+            "spec": {
+                "description": f"tenant {row.id}, rendered from registry/tenants.yaml",
+                "sourceRepos": [row.repo],
+                "destinations": destinations,
+                "clusterResourceWhitelist": [
+                    {"group": "", "kind": "Namespace"},
+                    {"group": "rbac.authorization.k8s.io", "kind": "ClusterRole"},
+                ],
+                "namespaceResourceWhitelist": [
+                    {"group": "", "kind": "*"},
+                    {"group": "external-secrets.io", "kind": "ExternalSecret"},
+                    {"group": "postgresql.cnpg.io", "kind": "Database"},
+                    {"group": "traefik.io", "kind": "IngressRoute"},
+                ],
+            },
+        },
+    }
+
+
+PRODUCERS: tuple[Any, ...] = (core_objects,)  # (row, decl) -> {file name: document}
 
 
 def _objects(row: Row, decl: dict) -> dict[str, dict]:
