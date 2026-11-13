@@ -119,9 +119,9 @@ def snapshot(repo: Path) -> dict[str, bytes]:
 def test_the_command_writes_a_tree_that_check_calls_current(dk, make_repo):
     repo = renderable(dk, make_repo)
     result = dk.ok("--json", "registry", "render", cwd=repo).result()
-    assert result["render"]["files"] == 13, result  # six per tenant, plus the store's grants file
+    assert result["render"]["files"] == 15, result  # seven per tenant, plus the store's grants file
     tree = snapshot(repo)
-    assert len(tree) == 13
+    assert len(tree) == 15
     assert dk.ok("registry", "render", "--check", cwd=repo).returncode == 0
     dk.ok("registry", "render", cwd=repo)
     assert snapshot(repo) == tree  # a second write changes no byte

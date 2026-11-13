@@ -217,6 +217,7 @@ def test_a_row_renders_its_namespace_and_appproject(tmp_path):
     assert ("https://kubernetes.default.svc", "dk-platform") in destinations
     assert docs["kustomization.yaml"]["resources"] == [
         "namespace.yaml", "appproject.yaml", "certificate.yaml", "route.yaml", "object-store.yaml",
+        "database.yaml",
     ]
 
 
@@ -347,3 +348,35 @@ def test_an_extension_the_active_image_provides_renders(tmp_path):
     root = project(tmp_path)
     built = tenants.plan(root, settings(root))
     assert not built.findings, built.findings
+
+
+def test_a_need_renders_the_database_its_owner_and_its_extensions(tmp_path):
+    root = project(tmp_path)
+    built = tenants.plan(root, settings(root))
+    assert not built.findings
+    doc = yaml.safe_load(built.files["infra/generated/tenants/ops/database.yaml"])
+    assert doc["metadata"]["name"] == "ops-ops"
+    assert doc["metadata"]["namespace"] == "dk-platform"
+    spec = doc["spec"]
+    assert spec["cluster"] == {"name": "shared"}
+    assert spec["name"] == "ops"
+    assert spec["owner"] == "ops_migrator"
+    assert spec["databaseReclaimPolicy"] == "retain"
+    assert spec["extensions"] == [{"name": "pg_cron", "ensure": "present"}]
+    other = yaml.safe_load(built.files["infra/generated/tenants/bl/database.yaml"])
+    assert other["spec"]["owner"] == "bl_migrator" and other["metadata"]["name"] == "bl-bl"
+
+
+def test_a_need_without_a_row_cluster_is_refused_at_the_declaration(tmp_path):
+    root = project(tmp_path)
+    (root / "registry" / "tenants.yaml").write_text(
+        "tenants:\n"
+        "  - id: ops\n"
+        "    repo: data-kinetic/ops\n"
+        "    doppler_project: dk-ops\n"
+        "    namespace: dk-ops\n"
+        "    target: hub\n"
+        "    verdict_policy: production\n",
+        encoding="utf-8")  # the ops row with no database block: placement is the registry's
+    built = tenants.plan(root, settings(root))
+    assert ("database.cluster", "/database") in {(f.rule, f.pointer) for f in built.findings}

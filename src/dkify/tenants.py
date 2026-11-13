@@ -217,7 +217,8 @@ def core_objects(row: Row, decl: dict) -> dict[str, dict]:
     }
 
 
-PRODUCERS: tuple[Any, ...] = (core_objects, tenant_net.objects, tenant_store.objects)
+PRODUCERS: tuple[Any, ...] = (core_objects, tenant_net.objects, tenant_store.objects,
+                             tenant_db.objects)
 
 
 def _objects(row: Row, decl: dict) -> dict[str, dict]:

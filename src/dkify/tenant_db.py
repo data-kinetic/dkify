@@ -6,7 +6,8 @@ provides, beside that image's digest. The render reads the file, takes the image
 (FR-009): an
 extension is applied because an image was read, never because a declaration hoped for it.
 
-The Database object itself is T011's; this module's job now is the allowlist and its refusal.
+The Database object is one document per tenant: its name is the row's, its owner the need's owner
+identifier, and its extensions are present because the allowlist said the image provides them.
 """
 
 from __future__ import annotations
@@ -38,6 +39,40 @@ def allowlist(project: Path, cfg: dict) -> dict:
     return {"image": active, "provides": images[active]}
 
 
+def placement(row: Row) -> tuple[str, str] | None:
+    """`(namespace, cluster)` the row places its database in, or None when the row names none."""
+    if not row.database:
+        return None
+    namespace, name = row.database["cluster"].split("/", 1)
+    return namespace, name
+
+
+def objects(row: Row, decl: dict) -> dict[str, dict]:
+    """The tenant's one Database: row name, need owner, extensions present (FR-006, FR-008)."""
+    needs = decl.get("database", {}).get("needs", [])
+    where = placement(row)
+    if not needs or where is None:
+        return {}
+    namespace, cluster = where
+    need = needs[0]
+    return {
+        "database.yaml": {
+            "apiVersion": "postgresql.cnpg.io/v1",
+            "kind": "Database",
+            "metadata": {"name": f"{row.id}-{row.database['name']}", "namespace": namespace},
+            "spec": {
+                "cluster": {"name": cluster},
+                "name": row.database["name"],
+                "owner": need["role_identifiers"]["owner"],
+                "ensure": "present",
+                "databaseReclaimPolicy": "retain",
+                "extensions": [{"name": name, "ensure": "present"}
+                               for name in sorted(need.get("extensions", []))],
+            },
+        },
+    }
+
+
 def refusals(tenant_rows: list[Row], decls: dict[str, dict], provided: set[str]) -> list[Finding]:
     """One finding per extension the active image does not provide, naming it and its pointer."""
     from dkify.tenants import Finding
@@ -45,7 +80,21 @@ def refusals(tenant_rows: list[Row], decls: dict[str, dict], provided: set[str])
     out: list[Finding] = []
     for row in tenant_rows:
         needs = decls[row.id].get("database", {}).get("needs", [])
+        if needs and row.database is None:
+            out.append(Finding(
+                row.id, "database.cluster", "/database",
+                f"row {row.id!r} asks for a database but names no cluster: placement is the "
+                f"registry's, never the declaration's",
+            ))
         for need_index, need in enumerate(needs):
+            identifiers = need.get("role_identifiers") or {}
+            for capability in ("owner", "runtime"):
+                if capability not in identifiers:
+                    out.append(Finding(
+                        row.id, f"database.{capability}",
+                        f"/database/needs/{need_index}/role_identifiers",
+                        f"the need names no {capability} identifier",
+                    ))
             for extension_index, name in enumerate(need.get("extensions", [])):
                 if name not in provided:
                     out.append(Finding(
