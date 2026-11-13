@@ -132,6 +132,11 @@ def refusals(tenant_rows: list[Row], decls: dict[str, dict], provided: set[str])
                 f"row {row.id!r} asks for a database but names no cluster: placement is the "
                 f"registry's, never the declaration's",
             ))
+        if len(needs) > 1:
+            out.append(Finding(
+                row.id, "database.needs", "/database/needs",
+                f"{len(needs)} needs in one declaration: one database per tenant, named once",
+            ))
         for need_index, need in enumerate(needs):
             identifiers = need.get("role_identifiers") or {}
             for capability in ("owner", "runtime"):
@@ -141,6 +146,12 @@ def refusals(tenant_rows: list[Row], decls: dict[str, dict], provided: set[str])
                         f"/database/needs/{need_index}/role_identifiers",
                         f"the need names no {capability} identifier",
                     ))
+            if identifiers.get("owner") and identifiers.get("owner") == identifiers.get("runtime"):
+                out.append(Finding(
+                    row.id, "database.identifiers",
+                    f"/database/needs/{need_index}/role_identifiers",
+                    "owner and runtime are one identifier: the runtime must not own the database",
+                ))
             for extension_index, name in enumerate(need.get("extensions", [])):
                 if name not in provided:
                     out.append(Finding(

@@ -412,3 +412,28 @@ def test_each_capability_gets_a_value_free_secret(tmp_path):
     assert runtime["target"]["template"]["data"]["username"] == "ops_runtime"
     assert runtime["data"] == [{"secretKey": "password",
                                 "remoteRef": {"key": "PG_OPS_RUNTIME_PASSWORD"}}]
+
+
+def test_a_second_need_and_one_identifier_for_two_roles_are_refused(tmp_path):
+    root = project(tmp_path)
+    text = (FIX / "bad" / "app.toml").read_text(encoding="utf-8")
+    (root / "registry" / "apps" / "ops" / "app.toml").write_text(
+        text.replace("a" * 64, PLATFORM_SHA).replace("b" * 64, SCHEMA_SHA), encoding="utf-8")
+    built = tenants.plan(root, settings(root))
+    assert {(f.rule, f.pointer) for f in built.findings} == {
+        ("database.needs", "/database/needs"),
+        ("database.identifiers", "/database/needs/0/role_identifiers"),
+    }
+    assert not built.files
+
+
+def test_a_reserved_identifier_is_refused_by_the_contract_at_its_pointer(tmp_path):
+    root = project(tmp_path)
+    path = root / "registry" / "apps" / "ops" / "app.toml"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        'owner = "ops_migrator"', 'owner = "pg_superuser"', 1), encoding="utf-8")
+    built = tenants.plan(root, settings(root))
+    assert [(f.rule, f.pointer) for f in built.findings] == [
+        ("declaration.schema", "/database/needs/0/role_identifiers/owner"),
+    ]
+    assert not built.files
