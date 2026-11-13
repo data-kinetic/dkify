@@ -205,4 +205,46 @@ def test_a_row_renders_its_namespace_and_appproject(tmp_path):
     destinations = {(d["server"], d["namespace"]) for d in spec["destinations"]}
     assert ("https://kubernetes.default.svc", "dk-ops") in destinations
     assert ("https://kubernetes.default.svc", "dk-platform") in destinations
-    assert docs["kustomization.yaml"]["resources"] == ["namespace.yaml", "appproject.yaml"]
+    assert docs["kustomization.yaml"]["resources"] == [
+        "namespace.yaml", "appproject.yaml", "certificate.yaml", "route.yaml",
+    ]
+
+
+def test_each_host_request_renders_one_route_and_the_certificate_follows_the_set(tmp_path):
+    root = project(tmp_path)
+    built = tenants.plan(root, settings(root))
+    assert not built.findings
+    routes = list(yaml.safe_load_all(built.files["infra/generated/tenants/ops/route.yaml"]))
+    assert [route["metadata"]["name"] for route in routes] == ["board"]
+    spec = routes[0]["spec"]
+    assert spec["routes"][0]["match"] == "Host(`board.ops.datakinetic.com`)"
+    assert spec["routes"][0]["services"] == [{"name": "board", "port": 80}]
+    assert spec["tls"]["secretName"] == "ops-wildcard-tls"
+    certificate = yaml.safe_load(built.files["infra/generated/tenants/ops/certificate.yaml"])
+    assert certificate["metadata"]["name"] == "ops-wildcard"
+    assert certificate["spec"]["dnsNames"] == ["*.ops.datakinetic.com", "ops.datakinetic.com"]
+    assert certificate["spec"]["secretName"] == "ops-wildcard-tls"
+
+
+def test_a_tenant_without_a_host_request_has_no_certificate(tmp_path):
+    root = project(tmp_path)
+    path = root / "registry" / "apps" / "bl" / "app.toml"
+    path.write_text(path.read_text(encoding="utf-8").replace(
+        '[[requests]]\nkind = "host"\nname = "app"\nreason = "the tenant\'s own app"\n\n', "", 1),
+        encoding="utf-8")
+    built = tenants.plan(root, settings(root))
+    assert not built.findings
+    bl = [name for name in built.files if "/bl/" in name]
+    assert not [name for name in bl if name.endswith(("certificate.yaml", "route.yaml"))]
+    assert "infra/generated/tenants/ops/certificate.yaml" in built.files
+
+
+def test_a_repeated_host_name_is_refused_at_its_pointer(tmp_path):
+    root = project(tmp_path)
+    path = root / "registry" / "apps" / "ops" / "app.toml"
+    path.write_text(path.read_text(encoding="utf-8") + (
+        '\n[[requests]]\nkind = "host"\nname = "board"\n'
+        'reason = "a second board"\n'), encoding="utf-8")
+    built = tenants.plan(root, settings(root))
+    assert [(f.rule, f.pointer) for f in built.findings] == [("request.name", "/requests/2/name")]
+    assert not built.files
