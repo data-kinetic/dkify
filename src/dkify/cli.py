@@ -256,6 +256,7 @@ COMMAND_MODULES = (
     "tags",            # tag check|list
     "constitution",    # constitution show|recommend|apply
     "app",             # app check (dkav3.app.v1, #792)
+    "registry",        # registry render: a tenant's row and declaration into infra/generated/tenants/
     "report",          # report review|log|issue|prune, dashboard
     "watch",           # watch pr|ci|feature|session
     "land",            # land issues|pr: a feature's last step (feature 021)

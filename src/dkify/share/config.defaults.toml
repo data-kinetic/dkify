@@ -117,6 +117,21 @@ worktree_setup = ""
 # Seconds `worktree_setup` may take in one worktree before it is stopped and counted as a failure.
 worktree_setup_timeout_s = 600
 
+[registry]
+# `dkify registry render` reads these, all relative to the project root. The registry is one row per tenant: the
+# platform's promise about it, and the render's only placement input.
+tenants = "registry/tenants.yaml"
+# One directory per row holding the reviewed copy of that tenant's own `.dk/app.toml` (the requests it makes).
+apps = "registry/apps"
+# The extensions the pinned Postgres image provides, beside the digest of the image that provides them.
+extensions = "registry/extensions.yaml"
+# Where each tenant's rendered objects go: namespace, AppProject, routes, certificate, store and database secrets.
+out = "infra/generated/tenants"
+# One generated managed-roles fragment per CNPG cluster, under this root (`<namespace>/<cluster>/managed-roles.yaml`).
+clusters = "infra/cnpg"
+# Every tenant's bucket→key grant, in one generated file the store reads.
+grants = "infra/garage/grants.yaml"
+
 [nudge]
 # off | suggest (print and notify) | auto (deliver). /dk-swarm and /dk-auto run in auto.
 mode = "suggest"
