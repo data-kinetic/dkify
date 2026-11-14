@@ -1,7 +1,9 @@
 # dk.telemetry.v1 binds dk.log.v1 and dk.metrics.v1: the required resource attributes, where each signal field lands
 # in Loki, Tempo and Mimir, and how an instrument name becomes a Prometheus series. A name uses an OpenTelemetry
 # semantic convention where one exists; dk. is only for DK-specific values. run_id never becomes a Loki index label
-# or a Mimir series label: it travels as structured metadata, a resource attribute, or a metric exemplar's trace id.
+# or a Mimir series label: it travels as structured metadata and a resource attribute. The required run-id readback is
+# Loki and Tempo; a metric reaches a run id only through an exemplar's trace id, and that join is optional because the
+# pinned pipeline does not transport exemplars (see `join`).
 contract: dk.telemetry.v1
 version: 1
 binds: [dk.log.v1, dk.metrics.v1]
@@ -30,7 +32,7 @@ resource_attributes:
     required: true
     origin: dk
     value: the run's UUID, the dk.log.v1 run_id field
-    stores: {loki: structured_metadata, tempo: resource, mimir: exemplar}
+    stores: {loki: structured_metadata, tempo: resource, mimir: exemplar_optional}
   - name: dk.org_id
     required: false
     origin: dk
@@ -41,7 +43,12 @@ signals:
   - {signal: logs, field: trace_id, attribute: trace_id, store: loki, location: structured_metadata, query: '{service_name="<service>"} | trace_id="<32 hex>"'}
   - {signal: traces, field: run_id, attribute: dk.run_id, store: tempo, location: resource, query: '{ resource.dk.run_id = "<uuid>" }'}
   - {signal: traces, field: trace_id, attribute: trace_id, store: tempo, location: trace_id, query: '/api/traces/<32 hex>'}
-  - {signal: metrics, field: trace_id, attribute: trace_id, store: mimir, location: exemplar, query: '/prometheus/api/v1/query_exemplars?query=<series>'}
+  - {signal: metrics, field: trace_id, attribute: trace_id, store: mimir, location: exemplar, optional: true, query: '/prometheus/api/v1/query_exemplars?query=<series>'}
+join:
+  run_id: a UUID, the dk.log.v1 run_id field; required in Loki (structured metadata) and Tempo (resource attribute)
+  trace_id: a separate 32-hex value, never the run id
+  mimir: optional; a metric series carries the run through service.name and the dk.* resource attributes, and a run id joins a sample only through an exemplar's trace id, only where the backend and the collector both support exemplar transport. The pinned pipeline does not (Prometheus Remote Write 1.0), so no sample carries one today.
+  upgrade_path: Prometheus Remote Write 2.0 (protobuf_message = io.prometheus.write.v2.Request) with native histograms and created timestamps (NHCB) is where exemplars become transportable; re-open the requirement when that path is adopted.
 metric_naming:
   rule: an OTel instrument named with dots becomes a Prometheus series with underscores; a counter ends _total and a histogram says its unit
   catalogue: dk.metrics.v1
@@ -55,6 +62,7 @@ collector:
 gateway:
   drop_from_metric_dimensions: [dk.run_id]
   send_exemplars: true
+  exemplar_transport: not carried by the pinned pipeline (Prometheus Remote Write 1.0); send_exemplars is set and is a no-op until the transport supports it
 generated:
   - {path: infra/platform/observability/alloy/configmap.yaml, from: infra/platform/observability/alloy/base.alloy}
   - {path: infra/platform/observability/tenant/collector/configmap.yaml, from: infra/platform/observability/tenant/collector/base.yaml}
