@@ -98,7 +98,7 @@ def capability_secret(row: Row, capability: str, identifier: str, namespace: str
     """One value-free credential: the Secret's name, the remote key's name, never a password."""
     name = f"{row.id}-{capability}"
     return {
-        "apiVersion": "external-secrets.io/v1beta1",
+        "apiVersion": "external-secrets.io/v1",
         "kind": "ExternalSecret",
         "metadata": {"name": name, "namespace": namespace},
         "spec": {
