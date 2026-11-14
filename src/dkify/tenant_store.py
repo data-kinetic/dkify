@@ -23,7 +23,7 @@ def name_of(tenant: str, bucket: str) -> str:
 def external_secret(row: Row, bucket: str) -> dict:
     stem = name_of(row.id, bucket)
     return {
-        "apiVersion": "external-secrets.io/v1beta1",
+        "apiVersion": "external-secrets.io/v1",
         "kind": "ExternalSecret",
         "metadata": {"name": f"{bucket}-s3", "namespace": row.namespace},
         "spec": {
