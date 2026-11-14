@@ -184,4 +184,10 @@ def aggregate(tenant_rows: list[Row], decls: dict[str, dict], cfg: dict) -> dict
             "metadata": {"name": name, "namespace": namespace},
             "spec": {"managed": {"roles": sorted(roles, key=lambda entry: entry["name"])}},
         }
+    if out:
+        out[f"{root}/kustomization.yaml"] = {
+            "apiVersion": "kustomize.config.k8s.io/v1beta1",
+            "kind": "Kustomization",
+            "resources": [path[len(root) + 1:] for path in sorted(out)],
+        }
     return out
