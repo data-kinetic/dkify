@@ -19,7 +19,7 @@ DEFAULTS = {
     "cache": ".dk/cache/declarations",
     "extensions": "registry/extensions.yaml",
     "out": "infra/generated/tenants",
-    "clusters": "infra/cnpg",
+    "clusters": "infra/platform/cnpg/roles",
     "grants": "infra/garage/grants.yaml",
 }
 

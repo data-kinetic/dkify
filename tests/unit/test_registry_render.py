@@ -390,7 +390,7 @@ def test_the_clusters_managed_roles_list_every_tenant_sorted(tmp_path):
     root = project(tmp_path)
     built = tenants.plan(root, settings(root))
     assert not built.findings
-    doc = yaml.safe_load(built.files["infra/cnpg/dk-platform/shared/managed-roles.yaml"])
+    doc = yaml.safe_load(built.files["infra/platform/cnpg/roles/dk-platform/shared/managed-roles.yaml"])
     assert doc["metadata"] == {"name": "shared", "namespace": "dk-platform"}
     roles = doc["spec"]["managed"]["roles"]
     assert [entry["name"] for entry in roles] == [
