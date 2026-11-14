@@ -6,6 +6,10 @@ tenants:
     namespace: dk-ops
     target: hub
     verdict_policy: production
+    declaration:
+      repo: data-kinetic/ops
+      path: .dk/app.toml
+      ref: main
     database:
       cluster: dk-platform/shared
       name: ops
@@ -16,6 +20,10 @@ tenants:
     namespace: dk-bl
     target: hub
     verdict_policy: stage
+    declaration:
+      repo: data-kinetic/bl
+      path: .dk/app.toml
+      ref: main
     database:
       cluster: dk-platform/shared
       name: bl

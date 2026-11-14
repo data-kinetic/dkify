@@ -18,7 +18,7 @@ import argparse
 
 from dkify import config, emit, paths
 
-KEYS = ("tenants", "apps", "extensions", "out", "clusters", "grants")
+KEYS = ("tenants", "cache", "extensions", "out", "clusters", "grants")
 
 
 def cmd_render(args: argparse.Namespace) -> int:
@@ -59,6 +59,25 @@ def cmd_render(args: argparse.Namespace) -> int:
     return tenants.render(project=project, cfg=cfg, check=args.check, only=args.only)
 
 
+def cmd_fetch(args: argparse.Namespace) -> int:
+    project = paths.find_project()
+    if project is None:
+        emit.event("error", "no dkify project: no .dk/config.toml above this directory", log=False)
+        return 2
+    cfg, _ = config.load(project)
+    from dkify import registry_fetch, tenants
+
+    try:
+        written = registry_fetch.sync(project, cfg, only=args.only)
+    except tenants.Precondition as exc:
+        emit.event("error", str(exc), log=False)
+        return 2
+    human = (f"registry fetch: {len(written)} checkout(s)" if written
+             else "registry fetch: nothing to fetch")
+    emit.result({"fetched": written}, human)
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("registry",
                        help="the tenant registry: render every row's objects, or check the tree")
@@ -72,3 +91,7 @@ def register(sub: argparse._SubParsersAction) -> None:
                    help="render or check one tenant's directory; the aggregated cluster and Garage "
                         "files are not written")
     r.set_defaults(fn=cmd_render)
+    f = rsub.add_parser("fetch",
+                        help="clone each row's declaration at its ref into the render's cache")
+    f.add_argument("--only", metavar="<tenant-id>", help="fetch one tenant's declaration")
+    f.set_defaults(fn=cmd_fetch)

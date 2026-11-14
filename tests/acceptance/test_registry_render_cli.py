@@ -16,7 +16,7 @@ import yaml
 
 DEFAULTS = {
     "tenants": "registry/tenants.yaml",
-    "apps": "registry/apps",
+    "cache": ".dk/cache/declarations",
     "extensions": "registry/extensions.yaml",
     "out": "infra/generated/tenants",
     "clusters": "infra/cnpg",
@@ -89,10 +89,12 @@ def renderable(dk, make_repo) -> Path:
     shutil.copy(HUB / "registry" / "tenants.schema.json", repo / "registry" / "tenants.schema.json")
     shutil.copy(FIX / "tenants.yaml", repo / "registry" / "tenants.yaml")
     for tenant in ("ops", "bl"):
-        (repo / "registry" / "apps" / tenant).mkdir(parents=True)
+        cached = (repo / ".dk" / "cache" / "declarations"
+                  / f"data-kinetic/{tenant}@main" / ".dk" / "app.toml")
+        cached.parent.mkdir(parents=True, exist_ok=True)
         text = (FIX / "apps" / tenant / "app.toml").read_text(encoding="utf-8")
-        (repo / "registry" / "apps" / tenant / "app.toml").write_text(
-            text.replace("a" * 64, platform_sha).replace("b" * 64, schema_sha), encoding="utf-8")
+        cached.write_text(text.replace("a" * 64, platform_sha).replace("b" * 64, schema_sha),
+                          encoding="utf-8")
     platform = repo / ".dk" / "platform"
     platform.mkdir(parents=True)
     (platform / "RELEASE").write_text(RELEASE + "\n", encoding="utf-8")
@@ -131,7 +133,8 @@ def test_removing_a_host_request_reverses_the_tree(dk, make_repo):
     repo = renderable(dk, make_repo)
     dk.ok("registry", "render", cwd=repo)
     before = snapshot(repo)
-    declaration = repo / "registry" / "apps" / "ops" / "app.toml"
+    declaration = (repo / ".dk" / "cache" / "declarations"
+                   / "data-kinetic/ops@main" / ".dk" / "app.toml")
     declared = declaration.read_text(encoding="utf-8")
     declaration.write_text(declared.replace(HOST_REQUEST, "", 1), encoding="utf-8")
     drift = dk("registry", "render", "--check", cwd=repo)
@@ -174,6 +177,15 @@ def test_kustomize_build_accepts_each_tenant_tree(dk, make_repo):
             kustomization = yaml.safe_load(
                 (tenant_dir / "kustomization.yaml").read_text(encoding="utf-8"))
             assert kustomization["resources"], tenant_dir
+
+
+def test_without_the_cached_declaration_the_render_names_the_fetch_command(dk, make_repo):
+    repo = renderable(dk, make_repo)
+    shutil.rmtree(repo / ".dk" / "cache")
+    res = dk("registry", "render", cwd=repo)
+    assert res.returncode == 2
+    assert "dkify registry fetch --only ops" in res.stdout
+    assert not (repo / "infra").exists()
 
 
 def test_an_extension_the_image_lacks_is_refused_and_nothing_is_written(dk, make_repo):

@@ -121,8 +121,9 @@ worktree_setup_timeout_s = 600
 # `dkify registry render` reads these, all relative to the project root. The registry is one row per tenant: the
 # platform's promise about it, and the render's only placement input.
 tenants = "registry/tenants.yaml"
-# One directory per row holding the reviewed copy of that tenant's own `.dk/app.toml` (the requests it makes).
-apps = "registry/apps"
+# Where `dkify registry fetch` caches each row's own `.dk/app.toml`, one directory per repo@ref; the render reads
+# this cache and never the network. The row names its repo, path and ref — there is no second authored copy.
+cache = ".dk/cache/declarations"
 # The extensions the pinned Postgres image provides, beside the digest of the image that provides them.
 extensions = "registry/extensions.yaml"
 # Where each tenant's rendered objects go: namespace, AppProject, routes, certificate, store and database secrets.
