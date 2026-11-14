@@ -11,6 +11,8 @@ Use `dkify tasks`, `dkify graph waves` and `dkify stage status` with an explicit
 ## Make and verify a scoped change
 
 Plan multi-step work before editing. Resolve the feature through the supported CLI, declare affected consumers and tests, then use `dkify task begin` and `dkify task verify`. Verification owns task commits and completion markers. Preserve failed-attempt evidence and report missing proof explicitly.
+`dkify telemetry check` reads a collector configuration against the shipped `dk.telemetry.v1` contract and
+names each missing or unknown resource attribute with its file and line, exit 2 — no network, no cluster.
 
 Follow the [development checks](development.md#local-setup-and-checks) in isolated temporary projects and homes. Keep shared templates and consumer contracts covered by their existing tests. Review command help, exit codes, NDJSON and user-file preservation when changing those interfaces.
 
