@@ -50,8 +50,8 @@ class Row:
     target: str
     verdict_policy: str
     domain: str
+    cluster: str
     declaration: dict[str, str] | None = None
-    database: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -109,7 +109,7 @@ def rows(project: Path, cfg: dict) -> tuple[list[Row], list[Finding]]:
             namespace=raw["namespace"], target=raw["target"], verdict_policy=raw["verdict_policy"],
             domain=raw.get("domain") or f"{raw['id']}.{DEFAULT_DOMAIN_SUFFIX}",
             declaration=raw.get("declaration"),
-            database=raw.get("database"),
+            cluster=config.get(cfg, "registry.cluster") or "",
         ))
     return out, findings
 
@@ -198,9 +198,9 @@ def declarations(project: Path, cfg: dict, tenant_rows: list[Row],
 def core_objects(row: Row, decl: dict) -> dict[str, dict]:
     """The tenant's namespace and AppProject: the placement a row alone decides (FR-001)."""
     destinations = [{"server": "https://kubernetes.default.svc", "namespace": row.namespace}]
-    if row.database:
+    if row.cluster:
         destinations.append({"server": "https://kubernetes.default.svc",
-                             "namespace": row.database["cluster"].split("/", 1)[0]})
+                             "namespace": row.cluster.split("/", 1)[0]})
     return {
         "namespace.yaml": {
             "apiVersion": "v1",

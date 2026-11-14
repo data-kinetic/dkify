@@ -10,10 +10,6 @@ tenants:
       repo: data-kinetic/ops
       path: .dk/app.toml
       ref: main
-    database:
-      cluster: dk-platform/shared
-      name: ops
-      owner: ops_migrator
   - id: bl
     repo: data-kinetic/bl
     doppler_project: dk-bl
@@ -24,7 +20,3 @@ tenants:
       repo: data-kinetic/bl
       path: .dk/app.toml
       ref: main
-    database:
-      cluster: dk-platform/shared
-      name: bl
-      owner: bl_migrator

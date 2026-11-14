@@ -72,9 +72,7 @@ def test_two_valid_rows_load_with_their_placement(tmp_path):
     assert not findings
     assert [row.id for row in loaded] == ["ops", "bl"]
     assert loaded[0].namespace == "dk-ops"
-    assert loaded[0].database == {
-        "cluster": "dk-platform/shared", "name": "ops", "owner": "ops_migrator",
-    }
+    assert loaded[0].cluster == "dk-platform/shared"
 
 
 def test_an_invalid_row_names_the_row_and_the_field(tmp_path):
@@ -375,20 +373,17 @@ def test_a_need_renders_the_database_its_owner_and_its_extensions(tmp_path):
     assert other["spec"]["owner"] == "bl_migrator" and other["metadata"]["name"] == "bl-bl"
 
 
-def test_a_need_without_a_row_cluster_is_refused_at_the_declaration(tmp_path):
+def test_placement_is_the_platforms_config_not_the_row(tmp_path):
     root = project(tmp_path)
-    (root / "registry" / "tenants.yaml").write_text(
-        "tenants:\n"
-        "  - id: ops\n"
-        "    repo: data-kinetic/ops\n"
-        "    doppler_project: dk-ops\n"
-        "    namespace: dk-ops\n"
-        "    target: hub\n"
-        "    verdict_policy: production\n"
-        "    declaration: {repo: data-kinetic/ops, path: .dk/app.toml, ref: main}\n",
-        encoding="utf-8")  # the ops row with no database block: placement is the registry's
+    (root / ".dk").mkdir(exist_ok=True)
+    (root / ".dk" / "config.toml").write_text('[registry]\ncluster = "dk-platform/other"\n',
+                                              encoding="utf-8")
     built = tenants.plan(root, settings(root))
-    assert ("database.cluster", "/database") in {(f.rule, f.pointer) for f in built.findings}
+    assert not built.findings, built.findings
+    doc = yaml.safe_load(built.files["infra/generated/tenants/ops/database.yaml"])
+    assert doc["metadata"]["namespace"] == "dk-platform"
+    assert doc["spec"]["cluster"] == {"name": "other"}
+
 
 
 def test_the_clusters_managed_roles_list_every_tenant_sorted(tmp_path):

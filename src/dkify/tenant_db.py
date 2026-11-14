@@ -40,10 +40,10 @@ def allowlist(project: Path, cfg: dict) -> dict:
 
 
 def placement(row: Row) -> tuple[str, str] | None:
-    """`(namespace, cluster)` the row places its database in, or None when the row names none."""
-    if not row.database:
+    """`(namespace, cluster)` where every tenant database lives, or None when unconfigured."""
+    if not row.cluster:
         return None
-    namespace, name = row.database["cluster"].split("/", 1)
+    namespace, name = row.cluster.split("/", 1)
     return namespace, name
 
 
@@ -63,10 +63,10 @@ def objects(row: Row, decl: dict) -> dict[str, dict]:
         "database.yaml": {
             "apiVersion": "postgresql.cnpg.io/v1",
             "kind": "Database",
-            "metadata": {"name": f"{row.id}-{row.database['name']}", "namespace": namespace},
+            "metadata": {"name": f"{row.id}-{need['name']}", "namespace": namespace},
             "spec": {
                 "cluster": {"name": cluster},
-                "name": row.database["name"],
+                "name": need["name"],
                 "owner": need["role_identifiers"]["owner"],
                 "ensure": "present",
                 "databaseReclaimPolicy": "retain",
@@ -126,11 +126,11 @@ def refusals(tenant_rows: list[Row], decls: dict[str, dict], provided: set[str])
     out: list[Finding] = []
     for row in tenant_rows:
         needs = decls[row.id].get("database", {}).get("needs", [])
-        if needs and row.database is None:
+        if needs and placement(row) is None:
             out.append(Finding(
                 row.id, "database.cluster", "/database",
-                f"row {row.id!r} asks for a database but names no cluster: placement is the "
-                f"registry's, never the declaration's",
+                f"row {row.id!r} asks for a database and no cluster is configured: set "
+                f"[registry] cluster, never the declaration",
             ))
         if len(needs) > 1:
             out.append(Finding(
