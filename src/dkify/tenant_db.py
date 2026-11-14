@@ -13,7 +13,7 @@ identifier, and its extensions are present because the allowlist said the image 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # the engine's types, never imported at run time (no import cycle)
     from dkify.tenants import Finding, Row
@@ -77,15 +77,17 @@ def objects(row: Row, decl: dict) -> dict[str, dict]:
     }
 
 
-# Every role the platform creates is a login that can do only what its capability needs; CNPG
-# writes the password from the Secret the ExternalSecret below keeps current.
+# Every role the platform creates is a login that can do only what its capability needs; CNPG writes the password
+# from the Secret the ExternalSecret below keeps current. `spec.managed.roles` spells privilege as CNPG's own
+# booleans — `superuser: false`, never Postgres's `NOSUPERUSER` — and the CRD rejects a field it does not declare:
+# the DDL names kept the roles off the Cluster, so the operator had no role to create.
 ROLE_FIELDS = {
     "login": True,
-    "nosuperuser": True,
-    "nobypassrls": True,
-    "nocreatedb": True,
-    "nocreaterole": True,
-    "noreplication": True,
+    "superuser": False,
+    "bypassrls": False,
+    "createdb": False,
+    "createrole": False,
+    "replication": False,
 }
 
 
@@ -163,8 +165,12 @@ def refusals(tenant_rows: list[Row], decls: dict[str, dict], provided: set[str])
     return out
 
 
-def aggregate(tenant_rows: list[Row], decls: dict[str, dict], cfg: dict) -> dict[str, dict]:
-    """One Cluster fragment per cluster: every role in one sorted list (no CRD merge key)."""
+def aggregate(tenant_rows: list[Row], decls: dict[str, dict], cfg: dict) -> dict[str, Any]:
+    """One patch per cluster: every role in one sorted list, added to the Cluster its Application already owns.
+
+    A JSON6902 patch and not a second `Cluster` document: two Applications owning one object is what left
+    `spec.managed` empty, and a CRD has no strategic-merge keys for kustomize to merge a list by.
+    """
     from dkify import config
 
     clusters: dict[tuple[str, str], list[dict]] = {}
@@ -176,18 +182,13 @@ def aggregate(tenant_rows: list[Row], decls: dict[str, dict], cfg: dict) -> dict
         for capability, identifier in sorted((needs[0].get("role_identifiers") or {}).items()):
             clusters.setdefault(where, []).append(role(row.id, identifier, capability))
     root = config.get(cfg, "registry.clusters")
-    out: dict[str, dict] = {}
+    out: dict[str, Any] = {}
     for (namespace, name), roles in sorted(clusters.items()):
-        out[f"{root}/{namespace}/{name}/managed-roles.yaml"] = {
-            "apiVersion": "postgresql.cnpg.io/v1",
-            "kind": "Cluster",
-            "metadata": {"name": name, "namespace": namespace},
-            "spec": {"managed": {"roles": sorted(roles, key=lambda entry: entry["name"])}},
-        }
-    if out:
-        out[f"{root}/kustomization.yaml"] = {
-            "apiVersion": "kustomize.config.k8s.io/v1beta1",
-            "kind": "Kustomization",
-            "resources": [path[len(root) + 1:] for path in sorted(out)],
-        }
+        # One document that is a JSON6902 sequence; the outer list is `bytes_for`'s "documents to dump",
+        # so a single inner list keeps the patch whole instead of splitting it per operation.
+        out[f"{root}/{namespace}/{name}/managed-roles.yaml"] = [[{
+            "op": "add",
+            "path": "/spec/managed",
+            "value": {"roles": sorted(roles, key=lambda entry: entry["name"])},
+        }]]
     return out

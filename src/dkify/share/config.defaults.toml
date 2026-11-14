@@ -134,7 +134,8 @@ cluster = "dk-platform/shared"
 store = "doppler-platform"
 # Where each tenant's rendered objects go: namespace, AppProject, routes, certificate, store and database secrets.
 out = "infra/generated/tenants"
-# One generated managed-roles fragment per CNPG cluster, under this root (`<namespace>/<cluster>/managed-roles.yaml`).
+# One generated JSON6902 patch per CNPG cluster — the roles the cluster's own Application applies — under this root
+# (`<namespace>/<cluster>/managed-roles.yaml`).
 clusters = "infra/platform/cnpg/roles"
 # Every tenant's bucket→key grant, in one generated file the store reads.
 grants = "infra/garage/grants.yaml"

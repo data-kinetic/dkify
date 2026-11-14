@@ -390,15 +390,15 @@ def test_the_clusters_managed_roles_list_every_tenant_sorted(tmp_path):
     root = project(tmp_path)
     built = tenants.plan(root, settings(root))
     assert not built.findings
-    doc = yaml.safe_load(built.files["infra/platform/cnpg/roles/dk-platform/shared/managed-roles.yaml"])
-    assert doc["metadata"] == {"name": "shared", "namespace": "dk-platform"}
-    roles = doc["spec"]["managed"]["roles"]
+    patch = yaml.safe_load(built.files["infra/platform/cnpg/roles/dk-platform/shared/managed-roles.yaml"])
+    assert [(op["op"], op["path"]) for op in patch] == [("add", "/spec/managed")]
+    roles = patch[0]["value"]["roles"]
     assert [entry["name"] for entry in roles] == [
         "bl_migrator", "bl_runtime", "ops_migrator", "ops_runtime",
     ]
     assert roles[3] == {
-        "name": "ops_runtime", "ensure": "present", "login": True, "nosuperuser": True,
-        "nobypassrls": True, "nocreatedb": True, "nocreaterole": True, "noreplication": True,
+        "name": "ops_runtime", "ensure": "present", "login": True, "superuser": False,
+        "bypassrls": False, "createdb": False, "createrole": False, "replication": False,
         "passwordSecret": {"name": "ops-runtime"},
     }
 
