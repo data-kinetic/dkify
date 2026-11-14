@@ -16,7 +16,7 @@ SURFACE = (
     "feature", "feedback", "gates", "graph", "ground", "harness", "heal", "hook", "init", "intent", "land", "model",
     "nudge", "onboard", "ops",
     "path",
-    "plugin", "report", "setup", "stage", "swarm", "sync", "tag", "task", "tasks", "upgrade", "usage", "watch",
+    "plugin", "registry", "report", "setup", "stage", "swarm", "sync", "tag", "task", "tasks", "upgrade", "usage", "watch",
     "workflow",
 )
 TESTS = Path(__file__).resolve().parents[1]
