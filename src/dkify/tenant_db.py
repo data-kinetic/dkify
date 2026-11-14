@@ -102,7 +102,7 @@ def capability_secret(row: Row, capability: str, identifier: str, namespace: str
         "kind": "ExternalSecret",
         "metadata": {"name": name, "namespace": namespace},
         "spec": {
-            "secretStoreRef": {"name": row.store},
+            "secretStoreRef": {"name": row.store, "kind": "ClusterSecretStore"},
             "target": {
                 "name": name,
                 "creationPolicy": "Owner",

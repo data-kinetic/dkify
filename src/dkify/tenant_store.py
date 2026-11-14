@@ -27,7 +27,7 @@ def external_secret(row: Row, bucket: str) -> dict:
         "kind": "ExternalSecret",
         "metadata": {"name": f"{bucket}-s3", "namespace": row.namespace},
         "spec": {
-            "secretStoreRef": {"name": row.store},
+            "secretStoreRef": {"name": row.store, "kind": "ClusterSecretStore"},
             "target": {"name": f"{bucket}-s3", "creationPolicy": "Owner",
                        "template": {"type": "Opaque"}},
             "data": [
