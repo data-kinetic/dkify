@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parents[1] / "unit" / "fixtures" / "telemetry"
-MISSING = "dk.run_id"
+MISSING = "dk.org"
 UNKNOWN = "dk.runid"
 
 
@@ -63,7 +63,7 @@ def test_an_unknown_attribute_names_the_file_and_line(dk, make_repo):
     assert len(printed) == 1, res.stdout
     assert f"collector-unknown.yaml:{line_of(text, UNKNOWN)}:" in printed[0]
     assert f"{UNKNOWN} is not in dk.telemetry.v1" in printed[0]
-    assert f"did you mean {MISSING}?" in printed[0]  # the typo is a name away from the real attribute
+    assert "did you mean dk.run_id?" in printed[0]  # the typo is a name away from the real attribute
 
 
 def test_the_valid_fixture_exits_zero(dk, make_repo):
@@ -161,3 +161,45 @@ def test_the_check_makes_no_network_call(dk, make_repo):
     res = dk("telemetry", "check", "collector-valid.yaml", cwd=repo)
     assert res.returncode == 0
     assert not dk.socket_log.exists(), f"the socket guard logged a connect:\n{res.stdout}"
+
+
+def test_a_deleted_required_attribute_is_reported_as_dropped(dk, make_repo):
+    repo = make_repo("empty")
+    text = copied(repo, "collector-dropped.yaml")
+    res = dk("telemetry", "check", "collector-dropped.yaml", "--json", cwd=repo)
+    assert res.returncode == 2
+    assert res.result()["findings"] == [
+        {"rule": "dropped", "attribute": "dk.run_id", "path": "collector-dropped.yaml",
+         "line": line_of(text, 'delete_key(attributes, "dk.run_id")')}
+    ]
+
+
+def test_a_block_scalar_statement_names_the_lines_own_row(dk, make_repo):
+    repo = make_repo("empty")
+    text = copied(repo, "collector-block-scalar.yaml")
+    res = dk("telemetry", "check", "collector-block-scalar.yaml", "--json", cwd=repo)
+    assert res.returncode == 2
+    finding = res.result()["findings"][0]
+    assert finding["rule"] == "unknown" and finding["attribute"] == "dk.nope"
+    assert finding["line"] == line_of(text, 'dk.nope'), "a block scalar's content is reported where it sits"
+
+
+def test_an_inline_configmap_reports_the_values_own_line(dk, make_repo):
+    repo = make_repo("empty")
+    text = (FIXTURES / "collector-inline-configmap.yaml").read_text(encoding="utf-8")
+    (repo / "inline.yaml").write_text(text, encoding="utf-8")
+    res = dk("telemetry", "check", "inline.yaml", "--json", cwd=repo)
+    assert res.returncode == 2
+    unknown = [f for f in res.result()["findings"] if f["rule"] == "unknown"]
+    assert [f["attribute"] for f in unknown] == ["dk.nope"]
+    assert unknown[0]["line"] == line_of(text, "collector.yaml:"), "a quoted value is reported on its own key's line"
+
+
+def test_the_generated_tenant_config_satisfies_the_contract(dk, make_repo):
+    repo = make_repo("empty")
+    hub = Path(__file__).resolve().parents[5]
+    generated = hub / "infra" / "platform" / "observability" / "tenant" / "collector" / "configmap.yaml"
+    (repo / "generated.yaml").write_text(generated.read_text(encoding="utf-8"), encoding="utf-8")
+    res = dk("telemetry", "check", "generated.yaml", cwd=repo)
+    assert res.returncode == 0, res.stdout
+    assert "satisfy dk.telemetry.v1" in res.stdout

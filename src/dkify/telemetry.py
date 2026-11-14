@@ -5,10 +5,11 @@ the contract with no hub checkout and no network. A copy is pinned by its sha256
 is parsed: two copies of one contract that disagree are two contracts, and a drifted copy is refused, never read.
 The copy is pinned, not resolved: `share/data/` is dkify's own, and nobody's override may rewrite the contract.
 
-`dkify telemetry check` reports where a collector configuration disagrees with that copy: a required resource
-attribute it never sets (`missing`), or a `dk.` attribute the contract does not name (`unknown`). It composes the
-document as nodes, so a finding names a line and never a configured value, and a ConfigMap is unwrapped to the
-configurations it carries.
+`dkify telemetry check` reports where a collector configuration disagrees with that copy: an attribute the collector
+must set from its environment and this config never sets (`missing`), an attribute the contract requires at ingest
+that a log or trace transform deletes (`dropped`), or a `dk.` attribute the contract does not name (`unknown`). It
+composes the document as nodes, so a finding names a line and never a configured value, and a ConfigMap is unwrapped
+to the configurations it carries.
 """
 
 from __future__ import annotations
@@ -92,6 +93,7 @@ def contract(contract_id: str = "dk.telemetry.v1") -> dict:
 
 CONTRACT_ID = "dk.telemetry.v1"
 SETS = re.compile(r"""set\(\s*resource\.attributes\[\s*["']([^"']+)["']""")  # an OTTL statement that sets a resource attr
+DELETES = re.compile(r"""delete_key\(\s*(?:resource\.)?attributes\s*,\s*["']([^"']+)["']\s*\)""")  # … that deletes one
 YAML_SUFFIXES = (".yaml", ".yml")  # a ConfigMap data key naming one of these holds a collector config
 SETTING = ("insert", "upsert")  # the actions that set a value; `update`, `delete`, `hash` and `extract` do not add one
 
@@ -157,28 +159,33 @@ def _why(exc: Exception) -> str:
     return str(exc).splitlines()[0] if str(exc) else type(exc).__name__
 
 
-def _sets(text: str, line: int) -> list[tuple[str, int]]:
-    """(attribute, 1-based line) for each `set(resource.attributes["<name>"], …)` in `text`, whose first line is
-    `line`. Any name counts, not only a `dk.` one: the contract also requires standard attributes."""
-    return [(name, line + offset) for offset, row in enumerate(text.splitlines()) for name in SETS.findall(row)]
+def _matches(node: Any, pattern: re.Pattern[str]) -> list[tuple[str, int]]:
+    """(attribute, 1-based line) for each `pattern` match in a statement's text, or in the `statements` of each
+    `{context, statements}` block, at any depth. A block scalar's text starts on the line after its `|`/`>` indicator,
+    so its first row is one line lower than the node's own mark; a quoted or plain scalar's text sits on the mark."""
+    text = _scalar(node)
+    if text is not None:
+        base = _line(node) + (1 if node.style in ("|", ">") else 0)
+        return [(name, base + offset) for offset, row in enumerate(text.splitlines()) for name in pattern.findall(row)]
+    found: list[tuple[str, int]] = []
+    for item in _items(node):
+        found += _matches(item, pattern)
+    if not _items(node):
+        block = _fields(node).get("statements")
+        if block is not None:
+            found += _matches(block, pattern)
+    return found
 
 
 def _statements(node: Any) -> list[tuple[str, int]]:
-    """What a `*_statements` value sets: its statements as text, or the `statements` of each
-    `{context, statements}` block, at any depth."""
-    text = _scalar(node)
-    if text is not None:
-        return _sets(text, _line(node))
-    found: list[tuple[str, int]] = []
-    for item in _items(node):
-        inner = _scalar(item)
-        if inner is not None:
-            found += _sets(inner, _line(item))
-            continue
-        block = _fields(item).get("statements")
-        if block is not None:
-            found += _statements(block)
-    return found
+    """What a `*_statements` value sets: each `set(resource.attributes["<name>"], …)` in its text. Any name counts, not
+    only a `dk.` one: the contract also requires standard attributes."""
+    return _matches(node, SETS)
+
+
+def _deletes(node: Any) -> list[tuple[str, int]]:
+    """What a `*_statements` value deletes: each `delete_key(attributes, "<name>")` in its text."""
+    return _matches(node, DELETES)
 
 
 def _actions(node: Any) -> list[tuple[str, int]]:
@@ -197,15 +204,17 @@ def _actions(node: Any) -> list[tuple[str, int]]:
     return found
 
 
-def _resource_attributes(node: Any) -> tuple[list[tuple[str, int]], int]:
-    """(attribute, 1-based line) for every resource attribute a collector config sets, and the 1-based line of its
-    `processors` key (1 when it has none: a finding still needs a line). A processor's type is the name before its
-    `/`, so `resource/dk_contract` is the `resource` processor."""
+def _resource_attributes(node: Any) -> tuple[list[tuple[str, int]], list[tuple[str, int]], int]:
+    """(attribute, 1-based line) for every resource attribute a collector config sets, the same for each attribute a
+    log or trace transform deletes, and the 1-based line of its `processors` key (1 when it has none: a finding still
+    needs a line). A processor's type is the name before its `/`, so `resource/dk_contract` is the `resource`
+    processor; a metric transform's deletes are expected, so they are not collected."""
     pair = next(((key, body) for key, body in _pairs(node) if _scalar(key) == "processors"), None)
     if pair is None:
-        return [], 1
+        return [], [], 1
     at, processors = pair
     found: list[tuple[str, int]] = []
+    deleted: list[tuple[str, int]] = []
     for key, body in _pairs(processors):
         kind = (_scalar(key) or "").split("/", 1)[0]
         fields = _fields(body)
@@ -215,9 +224,12 @@ def _resource_attributes(node: Any) -> tuple[list[tuple[str, int]], int]:
             found += _actions(fields.get("actions"))
         elif kind == "transform":
             for name, value in _pairs(body):
-                if (_scalar(name) or "").endswith("_statements"):
+                field = (_scalar(name) or "").split("/", 1)[0]
+                if field.endswith("_statements"):
                     found += _statements(value)
-    return found, _line(at)
+                if field in ("log_statements", "trace_statements"):
+                    deleted += _deletes(value)
+    return found, deleted, _line(at)
 
 
 def _unknown_message(name: str, known: set[str]) -> str:
@@ -228,25 +240,40 @@ def _unknown_message(name: str, known: set[str]) -> str:
     return f"{name} is not in {CONTRACT_ID}" + (f" (did you mean {near[0]}?)" if near else "")
 
 
-def _findings(node: Any, offset: int, required: set[str], known: set[str], path: str) -> list[Finding]:
+def _findings(node: Any, offset: int, required: list[str], dropped_required: set[str], known: set[str], path: str,
+              fixed_line: int | None = None) -> list[Finding]:
     """The findings for one collector config, its lines shifted by `offset`: a ConfigMap's `data` content starts lower
-    in the file than the line its own document counts."""
-    attributes, processors = _resource_attributes(node)
+    in the file than the line its own document counts. `fixed_line` overrides the shift for a value that is not a
+    literal block: its text sits on the document value's own line, so no inner line is added."""
+    attributes, deleted, processors = _resource_attributes(node)
     present = {name for name, _ in attributes}
+
+    def at(line: int) -> int:
+        return fixed_line if fixed_line is not None else line + offset
+
     found = [
-        Finding("missing", name, path, processors + offset,
+        Finding("missing", name, path, at(processors),
                 f"{name} is required by {CONTRACT_ID} and this config never sets it")
-        for name in required - present
+        for name in required if name not in present
+    ]
+    dropped: dict[str, int] = {}
+    for name, line in deleted:
+        if name in dropped_required:
+            dropped.setdefault(name, at(line))  # the first place it is deleted is the one to point at
+    found += [
+        Finding("dropped", name, path, line,
+                f"{name} is required at ingest by {CONTRACT_ID} and this config deletes it")
+        for name, line in dropped.items()
     ]
     unknown: dict[str, int] = {}
     for name, line in attributes:
         if name.startswith("dk.") and name not in known:
-            unknown.setdefault(name, line + offset)  # the first place it is set is the one to point at
+            unknown.setdefault(name, at(line))  # the first place it is set is the one to point at
     found += [Finding("unknown", name, path, line, _unknown_message(name, known)) for name, line in unknown.items()]
     return found
 
 
-def check(raw: bytes, path: str, required: set[str], known: set[str]) -> Checked:
+def check(raw: bytes, path: str, required: list[str], dropped_required: set[str], known: set[str]) -> Checked:
     """One file's answer, for `path` as a finding names it. A document with `kind: ConfigMap` is unwrapped: each `data`
     entry whose key names a YAML file holds a collector config, and a key that does not (`config.alloy`) is reported as
     skipped, never parsed as one. Raises `TelemetryError` when the bytes are not a YAML mapping: a config the platform
@@ -272,12 +299,16 @@ def check(raw: bytes, path: str, required: set[str], known: set[str]) -> Checked
                 inner = yaml.compose(text)
             except yaml.YAMLError as exc:
                 raise TelemetryError(f"{path}: data.{name} is not YAML: {_why(exc)}") from None
-            # a block scalar's content starts on the line after its `|` indicator, which is the node's own mark
-            findings += _findings(inner, _line(value), required, known, path)
+            # a block scalar's content starts on the line after its `|`/`>` indicator, which is the node's own mark;
+            # any other scalar's text sits on the document value's own line, so its inner lines never shift past the file
+            if value.style in ("|", ">"):
+                findings += _findings(inner, _line(value), required, dropped_required, known, path)
+            else:
+                findings += _findings(inner, 0, required, dropped_required, known, path, fixed_line=_line(value))
         return Checked(tuple(findings), tuple(skipped))
     if not isinstance(root, yaml.MappingNode):
         raise TelemetryError(f"{path} is not a YAML mapping: a collector config is one")
-    return Checked(tuple(_findings(root, 0, required, known, path)), ())
+    return Checked(tuple(_findings(root, 0, required, dropped_required, known, path)), ())
 
 
 def targets(given: list[str], doc: dict, project: Path | None) -> list[Path]:
@@ -314,14 +345,18 @@ def label(path: Path, project: Path | None) -> str:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    """A collector configuration against the shipped contract: one `missing` finding per required resource attribute it
-    never sets, one `unknown` per `dk.` attribute the contract does not name. Exit 2 on any finding, or on a path that
-    cannot be read or parsed: a config the platform cannot satisfy is a precondition failure."""
+    """A collector configuration against the shipped contract: one `missing` finding per attribute the collector must
+    set from its environment and this config never sets, one `dropped` per attribute the contract requires at ingest
+    that a log or trace transform deletes, one `unknown` per `dk.` attribute the contract does not name. Exit 2 on any
+    finding, or on a path that cannot be read or parsed: a config the platform cannot satisfy is a precondition
+    failure."""
     project = paths.find_project()
     try:
         doc = contract()
         attributes = doc["resource_attributes"]
-        required = {str(entry["name"]) for entry in attributes if entry.get("required")}
+        collector = doc.get("collector") or {}
+        required = [str(entry["attribute"]) for entry in collector.get("resource_attributes_from_env") or []]
+        dropped_required = {str(name) for name in collector.get("required_at_ingest") or []}
         known = {str(entry["name"]) for entry in attributes}
         files = targets(args.paths, doc, project)
     except (TelemetryError, KeyError, TypeError, AttributeError) as exc:  # a contract or a flag we cannot read
@@ -331,7 +366,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     for path in files:
         name = label(path, project)
         try:
-            checked = check(path.read_bytes(), name, required, known)
+            checked = check(path.read_bytes(), name, required, dropped_required, known)
         except OSError as exc:
             emit.event("error", f"cannot read {name}: {exc.strerror or exc}", log=False)
             return 2

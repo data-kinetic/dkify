@@ -1,4 +1,4 @@
-# One attribute required by dk.telemetry.v1 is never set here, and nothing else disagrees with it.
+# One attribute the collector must set from its environment is never set here, and nothing else disagrees with it.
 receivers:
   otlp:
     protocols:
@@ -10,9 +10,6 @@ processors:
       - key: dk.tenant
         value: "${env:OTEL_TENANT}"
         action: upsert
-      - key: dk.org
-        value: "${env:OTEL_ORG}"
-        action: upsert
       - key: deployment.environment.name
         value: "${env:OTEL_ENV}"
         action: upsert
@@ -21,11 +18,6 @@ processors:
       - key: service.name
         value: "${env:OTEL_SERVICE_NAME}"
         action: insert
-  transform/dk_contract:
-    log_statements:
-      - context: resource
-        statements:
-          - delete_key(resource.attributes, "dk.run_id")
 exporters:
   otlp/tempo:
     endpoint: tempo:4317

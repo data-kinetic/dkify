@@ -1,0 +1,39 @@
+# The unknown attribute sits inside a block scalar's content: its finding must point at the content's own line, not at
+# the `|` that opens it.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+processors:
+  resource/dk_contract:
+    attributes:
+      - key: dk.tenant
+        value: "${env:OTEL_TENANT}"
+        action: upsert
+      - key: dk.org
+        value: "${env:OTEL_ORG}"
+        action: upsert
+      - key: deployment.environment.name
+        value: "${env:OTEL_ENV}"
+        action: upsert
+  attributes/dk_ingest:
+    actions:
+      - key: service.name
+        value: "${env:OTEL_SERVICE_NAME}"
+        action: insert
+  transform/dk_contract:
+    log_statements:
+      - context: resource
+        statements:
+          - |
+            set(resource.attributes["dk.nope"], "x")
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [resource/dk_contract, attributes/dk_ingest, transform/dk_contract]
+      exporters: [otlp/tempo]
