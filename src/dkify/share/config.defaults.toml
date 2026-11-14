@@ -129,6 +129,9 @@ extensions = "registry/extensions.yaml"
 # The CNPG cluster (`namespace/name`) every tenant database is an object in. Placement is the platform
 # fact: a row never names a cluster, and a tenant declaration cannot either.
 cluster = "dk-platform/shared"
+# The ClusterSecretStore a tenant's ExternalSecrets read from. One platform store serves the namespace; a
+# tenant never names one (FR-017).
+store = "doppler-platform"
 # Where each tenant's rendered objects go: namespace, AppProject, routes, certificate, store and database secrets.
 out = "infra/generated/tenants"
 # One generated managed-roles fragment per CNPG cluster, under this root (`<namespace>/<cluster>/managed-roles.yaml`).

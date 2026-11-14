@@ -274,7 +274,7 @@ def test_a_bucket_renders_a_grant_and_secret_names_and_no_value(tmp_path):
     docs = list(yaml.safe_load_all(built.files["infra/generated/tenants/ops/object-store.yaml"]))
     assert [doc["metadata"]["name"] for doc in docs] == ["evidence-s3"]
     spec = docs[0]["spec"]
-    assert spec["secretStoreRef"] == {"name": "ops"}
+    assert spec["secretStoreRef"] == {"name": "doppler-platform"}
     assert spec["target"]["template"]["type"] == "Opaque"
     assert {entry["secretKey"]: entry["remoteRef"]["key"] for entry in spec["data"]} == {
         "access_key_id": "S3_OPS_EVIDENCE_ACCESS_KEY_ID",
@@ -410,7 +410,7 @@ def test_each_capability_gets_a_value_free_secret(tmp_path):
     docs = list(yaml.safe_load_all(secrets))
     assert [doc["metadata"]["name"] for doc in docs] == ["ops-owner", "ops-runtime"]
     runtime = docs[1]["spec"]
-    assert runtime["secretStoreRef"] == {"name": "ops"}
+    assert runtime["secretStoreRef"] == {"name": "doppler-platform"}
     assert runtime["target"]["template"]["type"] == "kubernetes.io/basic-auth"
     assert runtime["target"]["template"]["metadata"]["labels"] == {"cnpg.io/reload": "true"}
     assert runtime["target"]["template"]["data"]["username"] == "ops_runtime"

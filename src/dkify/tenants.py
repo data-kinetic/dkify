@@ -51,6 +51,7 @@ class Row:
     verdict_policy: str
     domain: str
     cluster: str
+    store: str
     declaration: dict[str, str] | None = None
 
 
@@ -110,6 +111,7 @@ def rows(project: Path, cfg: dict) -> tuple[list[Row], list[Finding]]:
             domain=raw.get("domain") or f"{raw['id']}.{DEFAULT_DOMAIN_SUFFIX}",
             declaration=raw.get("declaration"),
             cluster=config.get(cfg, "registry.cluster") or "",
+            store=config.get(cfg, "registry.store") or "",
         ))
     return out, findings
 
