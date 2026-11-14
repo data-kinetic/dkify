@@ -1,7 +1,12 @@
 {
   "contract": "dk.metrics.v1",
-  "description": "The dk_* metric names a tenant may emit, and the labels each carries. Prometheus naming: a counter ends _total, a histogram says its unit in the name. Labels stay low-cardinality: `run_id` is the join key into dk.log.v1 and travels in a metric exemplar (or the trace id), never as a label, because one series per run would melt the store. A run id therefore resolves to its logs, its trace and its numbers without a per-run series.",
+  "description": "The dk_* metric names a tenant may emit, and the labels each carries. Prometheus naming: a counter ends _total, a histogram says its unit in the name. Labels stay low-cardinality: `run_id` is the join key into dk.log.v1 and is never a label, because one series per run would melt the store. A series carries the run through its `service.name` and `dk.*` resource attributes; joining a run id to a sample is exemplar-based only where the backend and the collector both support it, and the pinned pipeline does not transport exemplars, so no sample carries one today.",
   "join_key": "run_id",
+  "exemplar": {
+    "support": "optional",
+    "statement": "A metric series is required to carry the run through its service.name and dk.* resource attributes. Joining a run id to a sample is defined as exemplar-based only where the backend and the collector both support it; where they do not, the series is still valid and the run resolves through its logs (Loki) and its trace (Tempo).",
+    "upgrade_path": "Prometheus Remote Write 2.0 (protobuf_message = io.prometheus.write.v2.Request) with native histograms and created timestamps (NHCB) is where exemplars become transportable; re-open the requirement when that path is adopted."
+  },
   "name_pattern": "^dk_[a-z][a-z0-9_]*$",
   "metrics": [
     {

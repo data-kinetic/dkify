@@ -28,7 +28,7 @@ from dkify import emit, paths
 CONTRACTS: dict[str, tuple[str, str]] = {
     "dk.telemetry.v1": (
         "dk.telemetry.v1.yaml",
-        "14f87767a9b7686bd096eaa0b7b563548ddceba44c5e8f87e8541fee438a0efc",
+        "6f1a2f6929cb9e4abf1c6d69eb0416c8017d26c6aae3b464b185957371e580eb",
     ),
     "dk.log.v1": (
         "dk.log.v1.json",
@@ -36,7 +36,7 @@ CONTRACTS: dict[str, tuple[str, str]] = {
     ),
     "dk.metrics.v1": (
         "dk.metrics.v1.json",
-        "b439330065ff6316b5f6636c052a7019b6c0217c1fd1368facb85e19b78a3883",
+        "913b4fec9f342ca78f4f010c8dabe668bad55b3e72af32fbd8cfad0703f8436d",
     ),
 }
 
