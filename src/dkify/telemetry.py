@@ -4,15 +4,24 @@ The hub's `schemas/` is the one source; dkify carries a copy of each file under 
 the contract with no hub checkout and no network. A copy is pinned by its sha256 in `CONTRACTS` and verified before it
 is parsed: two copies of one contract that disagree are two contracts, and a drifted copy is refused, never read.
 The copy is pinned, not resolved: `share/data/` is dkify's own, and nobody's override may rewrite the contract.
+
+`dkify telemetry check` reports where a collector configuration disagrees with that copy: a required resource
+attribute it never sets (`missing`), or a `dk.` attribute the contract does not name (`unknown`). It composes the
+document as nodes, so a finding names a line and never a configured value, and a ConfigMap is unwrapped to the
+configurations it carries.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import re
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from dkify import paths
+from dkify import emit, paths
 
 # contract id -> (file name under share/data/, sha256 of the hub's canonical file). Re-vendoring means re-pinning.
 CONTRACTS: dict[str, tuple[str, str]] = {
@@ -77,3 +86,289 @@ def contract(contract_id: str = "dk.telemetry.v1") -> dict:
             f"{CONTRACTS[contract_id][0]} parses as a {type(doc).__name__}, not a mapping: a contract is a document"
         )
     return doc
+
+
+# ---------------------------------------------------------------------------------------- telemetry check
+
+CONTRACT_ID = "dk.telemetry.v1"
+SETS = re.compile(r"""set\(\s*resource\.attributes\[\s*["']([^"']+)["']""")  # an OTTL statement that sets a resource attr
+YAML_SUFFIXES = (".yaml", ".yml")  # a ConfigMap data key naming one of these holds a collector config
+SETTING = ("insert", "upsert")  # the actions that set a value; `update`, `delete`, `hash` and `extract` do not add one
+
+_YAML: Any = None  # PyYAML, imported on the first compose: nothing else here needs it
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    """One place a collector configuration disagrees with the contract. `path` is how the command names the file, and
+    `line` is 1-based in that file; `message` never holds a configured value."""
+
+    rule: str
+    attribute: str
+    path: str
+    line: int
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class Checked:
+    """One file's answer: its findings, and the `data` entries it could not check (a ConfigMap's non-YAML payload)."""
+
+    findings: tuple[Finding, ...]
+    skipped: tuple[str, ...]
+
+
+def _yaml() -> Any:
+    """The PyYAML module, imported the first time a document is composed."""
+    global _YAML
+    if _YAML is None:
+        import yaml  # lazy: only a check parses YAML
+        _YAML = yaml
+    return _YAML
+
+
+def _pairs(node: Any) -> list[tuple[Any, Any]]:
+    """A mapping node's (key, value) pairs; [] for any other node."""
+    return list(node.value) if isinstance(node, _yaml().MappingNode) else []
+
+
+def _items(node: Any) -> list[Any]:
+    """A sequence node's children; [] for any other node."""
+    return list(node.value) if isinstance(node, _yaml().SequenceNode) else []
+
+
+def _scalar(node: Any) -> str | None:
+    """A scalar node's text; None for a collection, or for a node that is not there."""
+    return node.value if isinstance(node, _yaml().ScalarNode) else None
+
+
+def _line(node: Any) -> int:
+    """The 1-based line a node starts on."""
+    return int(node.start_mark.line) + 1
+
+
+def _fields(node: Any) -> dict[str, Any]:
+    """A mapping node's children by key text: a key that is not a scalar names nothing we read."""
+    return {name: value for key, value in _pairs(node) if (name := _scalar(key)) is not None}
+
+
+def _why(exc: Exception) -> str:
+    """A YAML error's first line: the rest is the position, and a finding's line already names that."""
+    return str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+
+
+def _sets(text: str, line: int) -> list[tuple[str, int]]:
+    """(attribute, 1-based line) for each `set(resource.attributes["<name>"], …)` in `text`, whose first line is
+    `line`. Any name counts, not only a `dk.` one: the contract also requires standard attributes."""
+    return [(name, line + offset) for offset, row in enumerate(text.splitlines()) for name in SETS.findall(row)]
+
+
+def _statements(node: Any) -> list[tuple[str, int]]:
+    """What a `*_statements` value sets: its statements as text, or the `statements` of each
+    `{context, statements}` block, at any depth."""
+    text = _scalar(node)
+    if text is not None:
+        return _sets(text, _line(node))
+    found: list[tuple[str, int]] = []
+    for item in _items(node):
+        inner = _scalar(item)
+        if inner is not None:
+            found += _sets(inner, _line(item))
+            continue
+        block = _fields(item).get("statements")
+        if block is not None:
+            found += _statements(block)
+    return found
+
+
+def _actions(node: Any) -> list[tuple[str, int]]:
+    """(attribute, 1-based line) for each `attributes[]`/`actions[]` entry that sets a value. A missing `action` is the
+    collector's own default, `upsert`."""
+    found: list[tuple[str, int]] = []
+    for entry in _items(node):
+        fields = _fields(entry)
+        key = fields.get("key")
+        name = _scalar(key)
+        if name is None:
+            continue
+        action = _scalar(fields.get("action"))
+        if (action or "upsert").strip().lower() in SETTING:
+            found.append((name, _line(key)))
+    return found
+
+
+def _resource_attributes(node: Any) -> tuple[list[tuple[str, int]], int]:
+    """(attribute, 1-based line) for every resource attribute a collector config sets, and the 1-based line of its
+    `processors` key (1 when it has none: a finding still needs a line). A processor's type is the name before its
+    `/`, so `resource/dk_contract` is the `resource` processor."""
+    pair = next(((key, body) for key, body in _pairs(node) if _scalar(key) == "processors"), None)
+    if pair is None:
+        return [], 1
+    at, processors = pair
+    found: list[tuple[str, int]] = []
+    for key, body in _pairs(processors):
+        kind = (_scalar(key) or "").split("/", 1)[0]
+        fields = _fields(body)
+        if kind == "resource":
+            found += _actions(fields.get("attributes"))
+        elif kind == "attributes":
+            found += _actions(fields.get("actions"))
+        elif kind == "transform":
+            for name, value in _pairs(body):
+                if (_scalar(name) or "").endswith("_statements"):
+                    found += _statements(value)
+    return found, _line(at)
+
+
+def _unknown_message(name: str, known: set[str]) -> str:
+    """The finding's sentence: the attribute the contract does not name, and the nearest name it does."""
+    import difflib  # lazy: only an unknown attribute searches for one
+
+    near = difflib.get_close_matches(name, sorted(known), n=1, cutoff=0.6)
+    return f"{name} is not in {CONTRACT_ID}" + (f" (did you mean {near[0]}?)" if near else "")
+
+
+def _findings(node: Any, offset: int, required: set[str], known: set[str], path: str) -> list[Finding]:
+    """The findings for one collector config, its lines shifted by `offset`: a ConfigMap's `data` content starts lower
+    in the file than the line its own document counts."""
+    attributes, processors = _resource_attributes(node)
+    present = {name for name, _ in attributes}
+    found = [
+        Finding("missing", name, path, processors + offset,
+                f"{name} is required by {CONTRACT_ID} and this config never sets it")
+        for name in required - present
+    ]
+    unknown: dict[str, int] = {}
+    for name, line in attributes:
+        if name.startswith("dk.") and name not in known:
+            unknown.setdefault(name, line + offset)  # the first place it is set is the one to point at
+    found += [Finding("unknown", name, path, line, _unknown_message(name, known)) for name, line in unknown.items()]
+    return found
+
+
+def check(raw: bytes, path: str, required: set[str], known: set[str]) -> Checked:
+    """One file's answer, for `path` as a finding names it. A document with `kind: ConfigMap` is unwrapped: each `data`
+    entry whose key names a YAML file holds a collector config, and a key that does not (`config.alloy`) is reported as
+    skipped, never parsed as one. Raises `TelemetryError` when the bytes are not a YAML mapping: a config the platform
+    cannot read is a precondition failure, not a clean result."""
+    yaml = _yaml()
+    try:
+        root = yaml.compose(raw)
+    except yaml.YAMLError as exc:
+        raise TelemetryError(f"{path} is not YAML: {_why(exc)}") from None
+    fields = _fields(root)
+    if (_scalar(fields.get("kind")) or "") == "ConfigMap":
+        findings: list[Finding] = []
+        skipped: list[str] = []
+        for key, value in _pairs(fields.get("data")):
+            name = _scalar(key) or ""
+            if not name.lower().endswith(YAML_SUFFIXES):
+                skipped.append(f"{path}: data.{name} is not YAML, nothing to check")
+                continue
+            text = _scalar(value)
+            if text is None:
+                raise TelemetryError(f"{path}: data.{name} is not text: a ConfigMap holds its config as a string")
+            try:
+                inner = yaml.compose(text)
+            except yaml.YAMLError as exc:
+                raise TelemetryError(f"{path}: data.{name} is not YAML: {_why(exc)}") from None
+            # a block scalar's content starts on the line after its `|` indicator, which is the node's own mark
+            findings += _findings(inner, _line(value), required, known, path)
+        return Checked(tuple(findings), tuple(skipped))
+    if not isinstance(root, yaml.MappingNode):
+        raise TelemetryError(f"{path} is not a YAML mapping: a collector config is one")
+    return Checked(tuple(_findings(root, 0, required, known, path)), ())
+
+
+def targets(given: list[str], doc: dict, project: Path | None) -> list[Path]:
+    """Every file to check: each PATH (a directory searched recursively for `*.yaml`/`*.yml`), or the artifacts the
+    contract's `generated` section names in `project` when none is given. Raises `TelemetryError` for an argument that
+    names nothing readable: a path this command cannot open is a precondition failure."""
+    if given:
+        files: list[Path] = []
+        for argument in given:
+            path = Path(argument)
+            if path.is_dir():
+                files += sorted(p for p in path.rglob("*") if p.is_file() and p.suffix.lower() in YAML_SUFFIXES)
+            elif path.is_file():
+                files.append(path)
+            else:
+                raise TelemetryError(f"no such collector config: {argument}")
+        return files
+    if project is None:
+        raise TelemetryError(f"no dkify project here: name a collector config, or run this where {CONTRACT_ID}'s "
+                             "generated ConfigMaps live")
+    paths_ = [project / str(entry["path"]) for entry in doc.get("generated") or []]
+    missing = [str(path) for path in paths_ if not path.is_file()]
+    if missing:
+        raise TelemetryError(f"no generated ConfigMap: {', '.join(missing)}")
+    return paths_
+
+
+def label(path: Path, project: Path | None) -> str:
+    """`path` as a finding names it: repository-relative inside the project, else as it was given."""
+    try:
+        return str(path.resolve().relative_to(project.resolve())) if project else str(path)
+    except (ValueError, OSError):
+        return str(path)
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    """A collector configuration against the shipped contract: one `missing` finding per required resource attribute it
+    never sets, one `unknown` per `dk.` attribute the contract does not name. Exit 2 on any finding, or on a path that
+    cannot be read or parsed: a config the platform cannot satisfy is a precondition failure."""
+    project = paths.find_project()
+    try:
+        doc = contract()
+        attributes = doc["resource_attributes"]
+        required = {str(entry["name"]) for entry in attributes if entry.get("required")}
+        known = {str(entry["name"]) for entry in attributes}
+        files = targets(args.paths, doc, project)
+    except (TelemetryError, KeyError, TypeError, AttributeError) as exc:  # a contract or a flag we cannot read
+        emit.event("error", str(exc), log=False)
+        return 2
+    findings: list[Finding] = []
+    for path in files:
+        name = label(path, project)
+        try:
+            checked = check(path.read_bytes(), name, required, known)
+        except OSError as exc:
+            emit.event("error", f"cannot read {name}: {exc.strerror or exc}", log=False)
+            return 2
+        except TelemetryError as exc:
+            emit.event("error", str(exc), log=False)
+            return 2
+        for note in checked.skipped:
+            emit.event("telemetry.skip", note, log=False)
+        findings += checked.findings
+    findings.sort(key=lambda finding: (finding.path, finding.line, finding.attribute))
+    for finding in findings:
+        emit.event("telemetry.finding", f"{finding.rule:<7} {finding.path}:{finding.line}: {finding.message}",
+                   rule=finding.rule, attribute=finding.attribute, path=finding.path, line=finding.line, log=False)
+    payload = {
+        "command": "telemetry",
+        "check": {
+            "files": len(files),
+            "findings": len(findings),
+            "contract": {"id": str(doc.get("contract") or doc.get("id") or CONTRACT_ID),
+                         "version": doc.get("version", 1)},
+        },
+        "findings": [{"rule": finding.rule, "attribute": finding.attribute, "path": finding.path, "line": finding.line}
+                     for finding in findings],
+    }
+    summary = (f"telemetry check: {len(findings)} finding(s) in {len(files)} file(s)" if findings
+               else f"telemetry check: {len(files)} file(s) satisfy {CONTRACT_ID}")
+    emit.result(payload, summary)
+    return 2 if findings else 0
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("telemetry", help=f"the telemetry contract: the {CONTRACT_ID} copies this build ships and a "
+                                        "collector config checked against it")
+    tsub = p.add_subparsers(dest="telemetry_action", metavar="<action>", required=True)
+    c = tsub.add_parser("check", help=f"a collector config against {CONTRACT_ID}: each missing or unknown resource "
+                                      "attribute")
+    c.add_argument("paths", nargs="*", metavar="PATH",
+                   help="a collector YAML file, or a directory searched for *.yaml/*.yml (default: this project's "
+                        "generated ConfigMaps)")
+    c.set_defaults(fn=cmd_check)
