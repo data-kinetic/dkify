@@ -222,6 +222,16 @@ def planned(project: Path, workflow: Workflow) -> tuple[list[Planned], list[str]
     return out, problems
 
 
+def _runner_problems(steps: list[Planned]) -> list[str]:
+    """Every prompt step whose lane's agent binary is not on PATH: refused before any dispatch."""
+    problems = []
+    for item in steps:
+        if item.kind is None and not lane.available(item.lane):
+            problems.append(f'step {_q(item.step.id)}: lane {_q(item.lane.name)} runs '
+                            f"{item.lane.agent}, which is not on PATH")
+    return problems
+
+
 def plan_lines(steps: list[Planned]) -> list[str]:
     """One line per step, in declared order, naming what each resolved to."""
     lines = []
@@ -412,6 +422,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return _fail(exc)
     project = paths.find_project(directory) or directory  # gates and .dk/runs belong to the project
     steps, problems = planned(project, workflow)
+    problems += _runner_problems(steps)  # fail closed before the first dispatch, dry run included
     if problems:
         return _fail(WorkflowError(problems))
     if args.dry_run:

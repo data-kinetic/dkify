@@ -37,20 +37,23 @@ def agent_bin(tmp_path: Path, *names: str) -> Path:
 
 
 def root_with(tmp_path: Path, gates: tuple[str, ...] = ("true", "true"),
-              on_failure: str = "stop", config: str = CONFIG, minutes: float = 5) -> Path:
+              on_failure: str = "stop", config: str = CONFIG, minutes: float = 5,
+              kinds: tuple[str | None, ...] | None = None) -> Path:
     root = tmp_path / "app"
     (root / ".dk").mkdir(parents=True)
     (root / ".dk" / "config.toml").write_text(config)
+    kinds = kinds or (None,) * len(gates)
     steps = "".join(
         f"  - id: step-{index}\n"
         "    agent: fast\n"
-        f"    task: do step {index}\n"
+        + (f"    kind: {name}\n" if name else "")
+        + f"    task: do step {index}\n"
         "    inputs: []\n"
         f"    gate: {json.dumps(gate)}\n"
         f"    on_failure: {on_failure}\n"
         "    budget:\n"
         f"      minutes: {minutes}\n"
-        for index, gate in enumerate(gates, 1))
+        for index, (gate, name) in enumerate(zip(gates, kinds, strict=True), 1))
     (root / "workflow.yaml").write_text(f"name: demo\nversion: 0.1.0\nsteps:\n{steps}")
     return root
 
@@ -171,3 +174,41 @@ def test_a_retry_that_passes_is_recorded_as_two_attempts(tmp_path, monkeypatch):
     assert cli.main(["workflow", "run", str(root)]) == 0
     [row] = record(root)["steps"]
     assert (row["state"], row["attempts"], row["reason"]) == ("ran", 2, None)
+
+
+def test_a_missing_agent_binary_fails_before_the_first_step(tmp_path, monkeypatch, capsys):
+    root = root_with(tmp_path)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    assert cli.main(["workflow", "run", str(root)]) == 1
+    assert 'step "step-1": lane "fast" runs omp, which is not on PATH' in capsys.readouterr().out
+    assert not (root / ".dk" / "runs").exists()
+
+
+def test_the_dry_run_refuses_a_missing_runner_too(tmp_path, monkeypatch):
+    root = root_with(tmp_path)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    assert cli.main(["workflow", "run", str(root), "--dry-run"]) == 1
+    assert not (root / ".dk" / "runs").exists()
+
+
+def test_an_uninstalled_kind_fails_before_the_first_dispatch(tmp_path, capsys):
+    root = root_with(tmp_path, ("true",), kinds=("qbo.reconcile",))
+    assert cli.main(["workflow", "run", str(root)]) == 1
+    out = capsys.readouterr().out
+    assert 'step "step-1": no installed plugin declares kind "qbo.reconcile"' in out
+    assert not (root / ".dk" / "runs").exists()
+
+
+def test_an_unreadable_plugin_fails_before_the_first_dispatch(tmp_path, capsys):
+    from dkify import lock
+
+    root = root_with(tmp_path, ("true",), kinds=("demo.echo",))
+    lock.write(root, {"demo": lock.row("plugin", "local", "demo", "0.1.0", "e" * 40,
+                                       "sha256:" + "0" * 64)})
+    assert cli.main(["workflow", "run", str(root)]) == 1
+    assert "plugin demo is not in this machine's cache" in capsys.readouterr().out
+    assert not (root / ".dk" / "runs").exists()
