@@ -28,9 +28,11 @@ REQUIRED = ("id", "title", "kind", "status", "owner", "created", "updated", "ver
 APPENDICES = {
     "bugfix": "Behaviour (kind: bugfix)",
     "refactor": "Unchanged behaviour (kind: refactor)",
-    "ops": "Environments and access (kind: ops)",
+    "ops": "Log (kind: ops)",
     "spike": "Question and exit (kind: spike)",
 }
+#: headings a kind used before this template version; accepted so an existing brief does not fail on an upgrade
+LEGACY_APPENDICES = {"ops": "Environments and access (kind: ops)"}
 FIELDS = ("Problem", "Do", "Don't", "Done when", "Risk")
 NUMBER = re.compile(r"^(\d{3,})-[a-z0-9]")
 FIELD = re.compile(r"^\s*-\s+\*\*(?P<name>[^*]+):\*\*\s*(?P<rest>.*)$")
@@ -110,14 +112,18 @@ class Document:
 
     def appendix_present(self) -> bool:
         """Does the body carry the appendix its kind owns? (A kind that owns none answers True.)"""
-        name = APPENDICES.get(str(self.meta.get("kind") or ""))
-        return True if name is None else name in self.sections
+        kind = str(self.meta.get("kind") or "")
+        name = APPENDICES.get(kind)
+        if name is None:
+            return True
+        return name in self.sections or LEGACY_APPENDICES.get(kind) in self.sections
 
     def stray_appendix(self) -> str | None:
         """The first appendix section a kind that owns none is carrying, if any."""
         if APPENDICES.get(str(self.meta.get("kind") or "")) is not None:
             return None
-        return next((name for name in APPENDICES.values() if name in self.sections), None)
+        known = (*APPENDICES.values(), *LEGACY_APPENDICES.values())
+        return next((name for name in known if name in self.sections), None)
 
     def line_of(self, needle: str) -> int:
         for number, line in enumerate(self.lines, 1):

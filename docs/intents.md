@@ -6,7 +6,7 @@ An intent is the brief a piece of work starts from: the outcome, why it matters,
 
 The numeric prefix is a positive decimal padded to at least three digits; the slug is meaningful lowercase kebab-case, with dates and versions inside the document. Before creating a brief, inspect IDs in the working tree and known local/remote branch trees (`git for-each-ref`, then `git ls-tree -r --name-only <ref> -- .dk/intents`). Fetch current refs when available and report unavailable refs. Choose highest known ID +1, starting at 001; never overwrite a file. Recheck against the target before merge. If parallel work chose the same ID, renumber the unmerged intent and its references; merged IDs stay stable.
 
-Number allocation and metadata are authoring conventions; there is no numbering command, distributed lock or runtime metadata validator. The branch guard recognizes numbered names for current-branch work; unrelated intents already on main, README, malformed names and deleted documents do not count. Existing `.dk/plans/*.md` remains supported for older consumers. New authoring uses intents. Declared intents commit with task work; undeclared scratch intents remain outside the task.
+Number allocation and metadata are authoring conventions; there is no numbering command, distributed lock or runtime metadata validator. The branch guard recognizes numbered names for current-branch work; unrelated intents already on main, README, malformed names and deleted documents do not count. An `ops` intent with `status: ready` or `in_progress` counts for the whole day, however many commits ago it was written — the day's plan, closed when the work is. `guards.record_paths` exempts record globs (`state/**`, `team/**`, `reports/**`) from the gate entirely. Existing `.dk/plans/*.md` remains supported for older consumers. New authoring uses intents. Declared intents commit with task work; undeclared scratch intents remain outside the task.
 
 ## Frontmatter
 
@@ -49,7 +49,7 @@ Keep `created` fixed; update `updated` and `version` when revising scope. `impor
 | feature | none | |
 | bugfix | Behaviour: Current, Expected, Unchanged, Candidate causes | a failing-first test per Current/Expected pair; a regression requirement per Unchanged line |
 | refactor | Unchanged behaviour | the behaviour that must not move, as requirements |
-| ops | Environments and access | per-system allowed and forbidden actions, as plan constraints and stop points |
+| ops | Log | dated bullets: what changed, with the command and output that prove it; an optional Access section |
 | spike | Question and exit | `research.md` answering the question; no tasks unless asked |
 
 ## Writing one

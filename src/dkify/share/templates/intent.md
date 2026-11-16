@@ -84,11 +84,13 @@ already holds fresh instead of restating it. Unverified beliefs go under Open qu
 
 - <the observable behaviour that must not move, and the tests or commands that prove it>
 
-## Environments and access (kind: ops)
+## Log (kind: ops)
 
-| What | How the agent reaches it | Allowed | Not allowed |
-|---|---|---|---|
-| <cluster, database, secrets store, CI> | <kubeconfig, tunnel, CLI + project> | <get/list, read-only queries> | <exec, printing secret values> |
+- <HH:MM — what changed — the command and its output that prove it>
+
+## Access (kind: ops, optional)
+
+<the systems the agent may reach and what it must not touch; omit when no system is involved>
 
 ## Question and exit (kind: spike)
 

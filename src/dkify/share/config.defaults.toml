@@ -41,6 +41,9 @@ require_tags = true
 # uncommitted or committed since the default branch, or its upstream on the default branch),
 # feature (only feature branches are gated: the 3.5.0 behaviour), or off.
 plan_gate = "branch"
+# Writes that are records, not code, and are not gated: globs on the path relative to the project, e.g.
+# ["state/**", "team/**", "reports/**"]. Empty by default; an open ops intent is the usual way through.
+record_paths = []
 
 [gates]
 # Gate preset: auto (from the stack), python, uv-workspace, node, go, rust, or none.

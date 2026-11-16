@@ -18,7 +18,7 @@ import functools
 import json
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from dkify import paths
 
@@ -515,13 +515,47 @@ class Unjudged(str):
     and `not_judged` says so where the person sees it."""
 
 
+OPS_OPEN = ("ready", "in_progress")
+
+
+def open_ops_intent(root: Path) -> bool:
+    """An ops intent still open: one brief standing for a day's small changes, whatever the commit distance.
+
+    The branch rule counts a plan uncommitted or committed since the default branch (on the default branch:
+    its upstream, else the last commit). A second ordinary commit of the day therefore loses the plan, which
+    is the wrong shape for daily operations. An ops intent with status ready or in_progress is the day's plan
+    until it is closed; only its kind and status are read, so a brief still being written is accepted.
+    """
+    for path in sorted((root / ".dk" / "intents").glob("*.md")):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if not text.startswith("---"):
+            continue
+        end = text.find("\n---", 3)
+        if end < 0:
+            continue
+        meta: dict[str, str] = {}
+        for line in text[3:end].splitlines():
+            key, sep, value = line.partition(":")
+            if sep:
+                meta[key.strip()] = value.strip().strip("\"'")
+        if meta.get("kind") == "ops" and meta.get("status") in OPS_OPEN:
+            return True
+    return False
+
+
 def branch_plan_reason(root: Path, rel: str) -> str | None:
     """Off a feature branch, edits need THIS work's .dk/intents/NNN-slug.md, legacy .dk/plans/*.md (not
     README) or .dk/bugs/*/report.md uncommitted, or committed since the default branch (on the default
-    branch itself: since its upstream, else in the last commit). Two git calls (hook budget): the branch
-    and default branch are read from .git. With no branch, or no default branch to compare it with: Unjudged."""
+    branch itself: since its upstream, else in the last commit). An open ops intent unblocks the day
+    regardless of commit distance. Two git calls (hook budget): the branch and default branch are read
+    from .git. With no branch, or no default branch to compare it with: Unjudged."""
     from dkify import tags
 
+    if open_ops_intent(root):
+        return None
     spec = ("--", ".dk/intents", ".dk/plans", ".dk/bugs")
     head, *entries = (paths.git(root, "status", "-b", "--porcelain", "-z", "--untracked-files=all", *spec) or "").split("\0")
     branch, _, upstream = head[3:].partition("...")
@@ -570,9 +604,11 @@ def plan_gate(root: Path, payload: dict) -> int:
         return 0  # nothing written (most shell calls): no config, no git, within the hook budget
     from dkify import config  # tomllib only
 
-    mode = config.choice(config.load(root)[0], "guards.plan_gate", "branch")  # a misspelt one: config_stop blocks
+    cfg = config.load(root)[0]
+    mode = config.choice(cfg, "guards.plan_gate", "branch")  # a misspelt one: config_stop blocks
     if mode == "off":
         return 0
+    records = [str(pattern) for pattern in (config.get(cfg, "guards.record_paths", []) or [])]
     cwd, why, unjudged = Path(payload.get("cwd") or "."), "", []
     tool_input = payload.get("tool_input") or {}
     if isinstance(workdir := tool_input.get("workdir") or tool_input.get("cwd"), str):
@@ -586,6 +622,8 @@ def plan_gate(root: Path, payload: dict) -> int:
             rel = str(path.relative_to(owner))
         except ValueError:
             continue  # outside the project: not this gate's business
+        if records and any(PurePosixPath(rel).match(pattern) for pattern in records):
+            continue  # a record, not code: its own dated protocol governs it
         reason = plan_gate_reason(owner, rel, mode)
         if isinstance(reason, Unjudged):
             why, unjudged = why or str(reason), [*unjudged, rel]

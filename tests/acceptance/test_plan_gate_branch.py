@@ -198,3 +198,74 @@ def test_what_the_gate_can_judge_it_still_judges_there(dk, unjudgeable):
     res = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py"))
     assert (res.returncode, res.stdout, res.stderr) == (0, "", "")
     assert "hook.unjudged" not in [e["event"] for e in _events(repo)]
+
+
+OPS_INTENT = """---
+id: "005"
+title: "Daily operations"
+kind: "ops"
+status: "ready"
+owner: "Nick"
+created: "2026-11-16"
+updated: "2026-11-16"
+version: "1.0.0"
+appetite: "one PR"
+features: []
+---
+# Intent: daily operations
+
+## Outcome
+
+Records stay true.
+
+## Log (kind: ops)
+
+- 09:00 state/responses.md — one row answered
+
+## Verification
+
+- the day page reads one fewer owed
+"""
+
+
+def _ops(repo, status="ready"):
+    intents = repo / ".dk" / "intents"
+    intents.mkdir(parents=True, exist_ok=True)
+    text = OPS_INTENT.replace('status: "ready"', f'status: "{status}"')
+    (intents / "005-daily-ops.md").write_text(text)
+
+
+def test_an_open_ops_intent_plans_the_whole_day(dk, make_repo):
+    """One ops brief, committed once, keeps gating after the day's later commits: no HEAD~1 cliff."""
+    repo = make_repo("python")
+    dk.init(repo)
+    _ops(repo)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "ops intent")
+    git(repo, "commit", "--allow-empty", "-qm", "an ordinary second commit of the day")
+    for rel in ("src/x.py", "state/responses.md"):
+        res = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, rel))
+        assert res.returncode == 0, res.stderr
+
+
+def test_a_closed_ops_intent_plans_nothing(dk, make_repo):
+    repo = make_repo("python")
+    dk.init(repo)
+    _ops(repo, status="done")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "a finished ops brief")
+    git(repo, "switch", "-qc", "fix/foo")
+    res = dk("hook", "plan-gate", cwd=repo, stdin=edit("claude", repo, "src/x.py"))
+    assert res.returncode == 2 and "no plan for this branch" in res.stderr
+
+
+def test_record_paths_are_not_gated(dk, branch):
+    target = branch / "state" / "responses.md"
+    target.parent.mkdir()
+    target.write_text("# responses\n")
+    res = dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, "state/responses.md"))
+    assert res.returncode == 2
+    (branch / ".dk" / "config.toml").write_text('[guards]\nrecord_paths = ["state/**"]\n')
+    res = dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, "state/responses.md"))
+    assert res.returncode == 0
+    assert dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, "src/x.py")).returncode == 2

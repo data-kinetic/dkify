@@ -2,6 +2,16 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## Unreleased
+
+- **Daily operations get their own plan.** An `ops` intent with `status: ready` or `in_progress` satisfies the
+  branch plan-gate for the whole day, however many commits ago it was written; before, on `main` with no upstream,
+  the gate compared against `HEAD~1` and the second ordinary commit of the day lost its plan.
+- **`guards.record_paths`** (default empty) exempts record globs such as `state/**`, `team/**` and `reports/**`
+  from the gate; source and config paths stay gated.
+- **The ops appendix is a `Log`**: dated bullets with the command and output that prove each change, and an
+  optional `Access` section. The old `Environments and access (kind: ops)` heading is still accepted.
+
 ## 3.22.0 (2026-11-16)
 
 - **`dkify workflow run` executes real steps.** A declared `workflow.yaml` now dispatches each step: a prompt step

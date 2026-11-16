@@ -20,3 +20,6 @@ run = "uv run pytest -n auto -m \"not timing\" -x --verbosity=-1"
 timeout_s = 600
 min_tests = 1
 forbid_output = ["no tests ran", "collected 0 items"]
+
+[guards]
+plan_gate = "feature"
