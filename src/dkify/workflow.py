@@ -1,10 +1,12 @@
 """`dkify workflow plan|run`.
 
-`<dir>/workflow.yaml` declares ordered `steps:` against `dk.app-workflow.v1`. `plan` validates the
-file and prints the order; `run --stub` walks each `gate` as a shell command, records one row per
-step in `.dk/runs/<run_id>/workflow.json`, and records every later step `skipped` after a failed
-`stop` step. A stub run calls no model; the real executor arrives with the factory, so `run`
-without `--stub` refuses.
+`<dir>/workflow.yaml` declares ordered `steps:` against `dk.app-workflow.v1`. A step names a lane
+(`fast`, `mid`, `premium`, `judge`) and optionally a plugin step kind (`kind: "<plugin>.<kind>"`).
+`plan` validates the file, resolves every step's lane to one configured agent and its pinned model,
+resolves every kind an installed plugin declares, and prints the order. `run --stub` walks each
+`gate` as a shell command and records one row per step in `.dk/runs/<run_id>/workflow.json`,
+recording later steps `skipped` after a failed `stop` step. The real executor arrives with the next
+task, so `run` without `--stub` refuses today.
 
 Gates run in the project directory the workflow belongs to (the directory itself when it is not
 inside a project), which is also where `.dk/runs/` is written: a gate like `test -d .dk` asks about
@@ -21,7 +23,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from dkify import emit, paths, runlog
+from dkify import config, emit, lane, paths, runlog, stepkind
 
 FILE = "workflow.yaml"
 RECORD = "workflow.json"
@@ -60,6 +62,16 @@ class Workflow:
     name: str
     version: str
     steps: tuple[Step, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Planned:
+    """One step with what it resolved to: its lane, its kind, and the inputs the kind accepted."""
+
+    step: Step
+    lane: lane.Lane
+    kind: stepkind.Kind | None = None
+    inputs: dict[str, str] | None = None
 
 
 def _q(value: object) -> str:
@@ -145,7 +157,7 @@ def validate(doc: object) -> tuple[Workflow | None, list[str]]:
                 problems.append(f"{label} budget.minutes must be a positive number")
         if len(problems) == before:
             steps.append(Step(id=step_id, agent=agent, task=task, inputs=tuple(inputs), gate=gate,
-                             on_failure=on_failure, kind=kind, budget=budget))
+                              on_failure=on_failure, kind=kind, budget=budget))
     if problems:
         return None, problems
     return Workflow(name=name, version=version, steps=tuple(steps)), []
@@ -167,20 +179,60 @@ def load(directory: Path) -> Workflow:
     return workflow
 
 
-def plan_lines(workflow: Workflow) -> list[str]:
-    return [f"{index}. {step.id} — {step.agent} — task {step.task} — gate {step.gate}"
-            for index, step in enumerate(workflow.steps, 1)]
+def planned(project: Path, workflow: Workflow) -> tuple[list[Planned], list[str]]:
+    """Each step's lane, model, kind and accepted inputs, or every reason it cannot run.
+
+    An unpinned lane, an uninstalled or unreadable plugin and an unknown kind all land here, before
+    anything runs, and each message names the step and the lane or plugin that is missing.
+    """
+    cfg, _origin = config.load(project)
+    kinds = stepkind.index(project)
+    problems = list(kinds.problems)
+    out: list[Planned] = []
+    for step in workflow.steps:
+        label = f'step {_q(step.id)}'
+        resolved = lane.resolve(cfg, step.agent)
+        if resolved is None:
+            problems.append(f'{label}: lane {_q(step.agent)} has no model pinned for any '
+                            f"configured agent ({', '.join(lane.agents(cfg))})")
+            continue
+        if step.kind is None:
+            out.append(Planned(step=step, lane=resolved))
+            continue
+        found, why = stepkind.resolve(kinds, step.kind)
+        if found is None:
+            problems.append(f"{label}: {why}")
+            continue
+        mapping, refused = stepkind.inputs_for(found, list(step.inputs))
+        problems += [f"{label}: {problem}" for problem in refused]
+        if mapping is not None:
+            out.append(Planned(step=step, lane=resolved, kind=found, inputs=mapping))
+    return out, problems
 
 
-def as_data(workflow: Workflow) -> dict:
+def plan_lines(steps: list[Planned]) -> list[str]:
+    """One line per step, in declared order, naming what each resolved to."""
+    lines = []
+    for index, item in enumerate(steps, 1):
+        line = f"{index}. {item.step.id} — {item.lane.name}/{item.lane.agent} ({item.lane.model})"
+        if item.kind is not None:
+            line += f" — kind {item.kind.name}"
+        lines.append(f"{line} — task {item.step.task} — gate {item.step.gate}")
+    return lines
+
+
+def as_data(workflow: Workflow, steps: list[Planned]) -> dict:
     return {
         "name": workflow.name,
         "version": workflow.version,
-        "steps": [{"index": index, "id": step.id, "agent": step.agent, "kind": step.kind,
-                   "task": step.task,
-                   "inputs": list(step.inputs), "gate": step.gate, "on_failure": step.on_failure,
-                   "budget": step.budget}
-                  for index, step in enumerate(workflow.steps, 1)],
+        "steps": [{"index": index, "id": item.step.id, "agent": item.lane.name,
+                   "provider": item.lane.agent, "model": item.lane.model,
+                   "kind": item.kind.name if item.kind else None,
+                   "plugin": item.kind.plugin if item.kind else None,
+                   "task": item.step.task, "inputs": list(item.step.inputs),
+                   "gate": item.step.gate, "on_failure": item.step.on_failure,
+                   "budget": item.step.budget}
+                  for index, item in enumerate(steps, 1)],
     }
 
 
@@ -191,11 +243,16 @@ def _fail(exc: WorkflowError) -> int:
 
 
 def cmd_plan(args: argparse.Namespace) -> int:
+    directory = Path(args.directory)
     try:
-        workflow = load(Path(args.directory))
+        workflow = load(directory)
     except WorkflowError as exc:
         return _fail(exc)
-    emit.result(as_data(workflow), "\n".join(plan_lines(workflow)))
+    project = paths.find_project(directory) or directory
+    steps, problems = planned(project, workflow)
+    if problems:
+        return _fail(WorkflowError(problems))
+    emit.result(as_data(workflow, steps), "\n".join(plan_lines(steps)))
     return 0
 
 
