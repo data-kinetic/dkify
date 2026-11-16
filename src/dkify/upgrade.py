@@ -120,6 +120,9 @@ def target(source_path: str | None, ref: str | None) -> dict:
     if installed is None:
         raise UpgradeError("no install stamp: this installation was not made by install.sh, so pass --path "
                            "(or reinstall with install.sh, which stamps what it installs)")
+    if not ref and installed.get("ref") == "local" and installed.get("commit"):
+        return {"kind": "path", "source": installed.get("source") or installed["repository"],
+                "version": installed.get("version"), "commit": installed["commit"], "ref": None}
     wanted_ref = ref or installed.get("ref")
     if not wanted_ref:
         raise UpgradeError(f"the stamp records no ref; pass --ref against {installed['repository']}")
@@ -145,8 +148,12 @@ def checkout(wanted: dict, work: Path) -> Path:
     tree = work / "checkout"
     if wanted["kind"] == "path":
         shutil.copytree(wanted["source"], tree, symlinks=True)
-        repository = Path(wanted["source"]).as_uri()
         commit = wanted.get("commit")  # the copy has no .git; the source's own commit is what was asked for
+        try:  # a package inside a repository: the stamp names the repository, so `--check` can read it back
+            top = _run(["git", "-C", str(wanted["source"]), "rev-parse", "--show-toplevel"]).strip()
+        except UpgradeError:
+            top = ""
+        repository = (Path(top) if top else Path(wanted["source"])).resolve().as_uri()
     else:
         _run(["git", "clone", "--quiet", wanted["source"], str(tree)])
         _run(["git", "-C", str(tree), "checkout", "--quiet", wanted["commit"]])
@@ -159,7 +166,8 @@ def checkout(wanted: dict, work: Path) -> Path:
     package = tree / "src/dkify"
     if not package.is_dir():
         raise UpgradeError(f"{wanted['source']} is not a dkify source tree: no src/dkify")
-    (package / "_build.json").write_text(json.dumps({"sha": commit, "ref": wanted.get("ref") or "local", "repository": repository})
+    (package / "_build.json").write_text(json.dumps({"sha": commit, "ref": wanted.get("ref") or "local", "repository": repository,
+                        "source": str(wanted["source"])})
                                         + "\n")
     return tree
 

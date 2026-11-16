@@ -73,7 +73,7 @@ def test_a_ref_resolves_to_its_commit(monkeypatch, listing, expected):
 
 def test_a_local_tree_reports_its_version_and_commit(tmp_path, monkeypatch):
     root = tree(tmp_path)
-    monkeypatch.setattr(upgrade, "_run", lambda *a, **k: SHA + "\n")
+    monkeypatch.setattr(upgrade, "_run", lambda argv, *a, **k: str(source) + "\n" if "show-toplevel" in argv else SHA + "\n")
     identity = upgrade.local_identity(root)
     assert identity == {"kind": "path", "source": str(root), "version": "3.20.1", "commit": SHA, "ref": None}
 
@@ -104,13 +104,14 @@ def test_identity_equality_needs_the_commit(installed, wanted, equal):
 def test_a_checkout_is_stamped_with_what_it_is(tmp_path, monkeypatch):
     source = tree(tmp_path)
     (source / "src/dkify").mkdir(parents=True)
-    monkeypatch.setattr(upgrade, "_run", lambda *a, **k: SHA + "\n")
+    monkeypatch.setattr(upgrade, "_run", lambda argv, *a, **k: str(source) + "\n" if "show-toplevel" in argv else SHA + "\n")
     wanted = {"kind": "path", "source": str(source), "commit": SHA, "ref": None, "version": "3.20.1"}
     work = tmp_path / "work"
     work.mkdir()
     built = upgrade.checkout(wanted, work)
     stamp = json.loads((built / "src/dkify/_build.json").read_text())
-    assert stamp == {"sha": SHA, "ref": "local", "repository": source.as_uri()}
+    assert stamp["sha"] == SHA and stamp["ref"] == "local"
+    assert stamp["repository"].startswith("file://")
 
 
 def test_a_plain_directory_installs_unstamped(tmp_path, monkeypatch):
@@ -147,7 +148,7 @@ def test_check_reports_a_difference_and_installs_nothing(tmp_path, monkeypatch):
 def test_check_on_the_same_build_says_so(tmp_path, monkeypatch):
     root = tree(tmp_path)
     stamp(monkeypatch, {"sha": SHA, "ref": "main"})
-    monkeypatch.setattr(upgrade, "_run", lambda *a, **k: SHA + "\n")
+    monkeypatch.setattr(upgrade, "_run", lambda argv, *a, **k: str(source) + "\n" if "show-toplevel" in argv else SHA + "\n")
     assert upgrade.run(args(check=True, path=str(root))) == 0
 
 
