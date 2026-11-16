@@ -30,8 +30,9 @@ ON_FAILURE = ("stop", "continue", "retry")
 _NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 _VERSION = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
                       r"(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$")
+_KIND = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*\.[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 _TOP_KEYS = frozenset({"$schema", "name", "version", "steps"})
-_STEP_KEYS = frozenset({"id", "agent", "task", "inputs", "gate", "on_failure", "budget"})
+_STEP_KEYS = frozenset({"id", "agent", "kind", "task", "inputs", "gate", "on_failure", "budget"})
 
 
 class WorkflowError(ValueError):
@@ -50,6 +51,7 @@ class Step:
     inputs: tuple[str, ...]
     gate: str
     on_failure: str
+    kind: str | None = None  # "<plugin>.<kind>"; absent means a prompt step on the lane
     budget: dict[str, float] | None = None
 
 
@@ -116,6 +118,10 @@ def validate(doc: object) -> tuple[Workflow | None, list[str]]:
             problems.append(f"{label} has no agent")
         elif agent not in AGENTS:
             problems.append(f"{label} has unknown agent {_q(agent)}")
+        kind = raw.get("kind")
+        if kind is not None and (not isinstance(kind, str) or not _KIND.match(kind)):
+            problems.append(f"{label} has an invalid kind {_q(kind)} "
+                            "(must be <plugin>.<kind>, both lowercase slugs)")
         task = raw.get("task")
         if not isinstance(task, str) or not task.strip():
             problems.append(f"{label} has no task")
@@ -139,7 +145,7 @@ def validate(doc: object) -> tuple[Workflow | None, list[str]]:
                 problems.append(f"{label} budget.minutes must be a positive number")
         if len(problems) == before:
             steps.append(Step(id=step_id, agent=agent, task=task, inputs=tuple(inputs), gate=gate,
-                             on_failure=on_failure, budget=budget))
+                             on_failure=on_failure, kind=kind, budget=budget))
     if problems:
         return None, problems
     return Workflow(name=name, version=version, steps=tuple(steps)), []
@@ -170,7 +176,8 @@ def as_data(workflow: Workflow) -> dict:
     return {
         "name": workflow.name,
         "version": workflow.version,
-        "steps": [{"index": index, "id": step.id, "agent": step.agent, "task": step.task,
+        "steps": [{"index": index, "id": step.id, "agent": step.agent, "kind": step.kind,
+                   "task": step.task,
                    "inputs": list(step.inputs), "gate": step.gate, "on_failure": step.on_failure,
                    "budget": step.budget}
                   for index, step in enumerate(workflow.steps, 1)],

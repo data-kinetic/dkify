@@ -24,7 +24,7 @@ def text(gates: tuple[str, str, str] = ("true", "true", "test -d .dk")) -> str:
         "    on_failure: stop\n"
         "    budget:\n"
         "      minutes: 5\n"
-        for (step_id, agent, task), gate in zip(STEPS, gates))
+        for (step_id, agent, task), gate in zip(STEPS, gates, strict=True))
     return f"name: attention\nversion: 0.1.0\nsteps:\n{body}"
 
 
@@ -84,3 +84,20 @@ def test_run_without_stub_refuses(tmp_path, capsys):
     root = workflow(tmp_path)
     assert cli.main(["workflow", "run", str(root)]) == 1
     assert "the real executor arrives with the factory" in capsys.readouterr().out
+
+
+def test_kind_step_is_valid_and_plans_with_its_plugin(tmp_path, capsys):
+    body = text().replace("    agent: mid\n    task: Rank them",
+                          "    agent: mid\n    kind: qbo.reconcile\n    task: Rank them")
+    root = workflow(tmp_path, body)
+    assert cli.main(["workflow", "plan", str(root), "--json"]) == 0
+    [record] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [step["kind"] for step in record["steps"]] == [None, "qbo.reconcile", None]
+
+
+def test_invalid_kind_fails_naming_the_step(tmp_path, capsys):
+    body = text().replace("    agent: mid\n    task: Rank them",
+                          "    agent: mid\n    kind: reconcile\n    task: Rank them")
+    root = workflow(tmp_path, body)
+    assert cli.main(["workflow", "plan", str(root)]) == 1
+    assert 'step "rank" has an invalid kind "reconcile"' in capsys.readouterr().out
