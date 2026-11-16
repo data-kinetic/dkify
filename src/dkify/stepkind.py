@@ -244,24 +244,28 @@ def _schema_file(root: Path, rel: object, where: str) -> tuple[dict | None, list
 
 
 def load_kinds(root: Path, name: str) -> tuple[dict[str, Kind], list[str]]:
-    """The kinds `root/plugin.yaml` declares, keyed `<name>.<kind>`, or every problem found."""
+    """The kinds `root/plugin.yaml` declares, keyed `<name>.<kind>`, or every problem found.
+
+    A problem names its place (`steps[1].outputs`) but not the file: the caller knows which file it
+    read, and `validate.load_plugin` reports it as a `Problem` of that manifest.
+    """
     file = f"plugins/{name}/{PLUGIN_FILE}"
     doc, problems = validate.read_yaml(root / PLUGIN_FILE, file)
     if problems:
         return {}, [str(problem) for problem in problems]
     if not isinstance(doc, dict):
-        return {}, [f"{file} must be a mapping"]
+        return {}, ["must be a mapping"]
     declared = doc.get("steps")
     if declared is None:
         return {}, []
     if not isinstance(declared, list):
-        return {}, [f"{file}: steps must be a list"]
+        return {}, ["steps must be a list"]
     runtime = doc.get("runtime") if isinstance(doc.get("runtime"), dict) else {}
     default_entry = runtime.get("entry") if isinstance(runtime.get("entry"), str) else None
     found: dict[str, Kind] = {}
     out: list[str] = []
     for index, raw in enumerate(declared, 1):
-        where = f"{file}: steps[{index}]"
+        where = f"steps[{index}]"
         if not isinstance(raw, dict):
             out.append(f"{where} must be a mapping")
             continue
@@ -315,7 +319,7 @@ def index(project: Path) -> Index:
                             f"run `dkify plugin add {name}`")
             continue
         found, found_problems = load_kinds(cache, name)
-        problems += found_problems
+        problems += [f"plugin {name}: {problem}" for problem in found_problems]
         kinds.update(found)
         if not found_problems:
             plugins.add(name)

@@ -400,6 +400,7 @@ class Entry:
     gates: tuple[str, ...] = ()
     config: tuple[str, ...] = ()
     runtime: dict | None = None
+    steps: tuple = ()  # plugin step kinds (stepkind.Kind), in declaration order
     extra: dict = field(default_factory=dict)
 
     @property
@@ -653,7 +654,7 @@ def load_harness(root: Path, *, core: frozenset[str] = frozenset(), name: str | 
 
 
 PLUGIN_KEYS = frozenset({"schema", "name", "version", "description", "requires", "commands", "config", "runtime",
-                         "extensions", "role"})
+                         "extensions", "role", "steps"})
 #: `role: connector`: the plugin wraps one outside system (transport, credentials). No role = skills only (#545).
 PLUGIN_ROLES = ("connector",)
 
@@ -765,6 +766,13 @@ def load_plugin(root: Path, *, core: frozenset[str] = frozenset(), name: str | N
                     out += [Problem(file, w, m) for w, m in runtime_dependency_problems(root / runtime["path"])]
             if "entry" in runtime and not (isinstance(runtime["entry"], str) and RUNTIME_ENTRY.match(runtime["entry"])):
                 out.append(Problem(file, "runtime.entry", "must be a console script name"))
+    steps: tuple = ()
+    if "steps" in doc:
+        from dkify import stepkind  # lazy: stepkind reads its schemas through this module
+
+        loaded, step_problems = stepkind.load_kinds(root, name)
+        out += [Problem(file, "", problem) for problem in step_problems]
+        steps = tuple(loaded.values())
     out += secret_findings(doc, file)
     skills, found = discover_skills(root, name, file, core)
     out += found
@@ -774,7 +782,7 @@ def load_plugin(root: Path, *, core: frozenset[str] = frozenset(), name: str | N
         kind="plugin", name=name, version=doc["version"], root=root, skills=tuple(skills), role=doc.get("role"),
         requires_dkify=requires["dkify"], requires_env=tuple(requires.get("env") or ()), **_plugin_needs(requires),
         requires_mcp_servers=tuple(requires.get("mcp_servers") or ()), description=doc["description"].strip(),
-        config=tuple(config), runtime=runtime if isinstance(runtime, dict) else None,
+        config=tuple(config), runtime=runtime if isinstance(runtime, dict) else None, steps=steps,
     ), []
 
 
