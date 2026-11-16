@@ -100,7 +100,7 @@ def test_case_reproduces_expected(project, case):
             for c in rec["compactions"]] == [{k: c[k] for k in ("trigger", "tokens_before", "tokens_after",
                                                                  "rereads_after")} for c in exp["compactions"]]
     assert [_utc(c["at"]) for c in rec["compactions"]] == [_utc(c["at"]) for c in exp["compactions"]]
-    assert (rec["extensions"] != []) == (exp["cohort"] == "loaded")
+    assert rec["extensions"] == []
     assert rec["window"] == {"started_at": _utc(exp["window"]["started_at"]).isoformat(),
                              "ended_at": _utc(exp["window"]["ended_at"]).isoformat()}
     assert rec["usage_source"] == "transcript" and rec["schema"] == "dk.task-usage.v1"
@@ -167,22 +167,6 @@ def test_unmeasured_reasons_are_null_never_zero(project, tmp_path):
         for key in ("compactions", "model_id", "messages", "models", "context", "claude_version"):
             assert rec[key] is None, (run_id, key)
     assert _one(project, "r-nosid")["extensions"] == []
-    assert _one(project, "r-nosid")["context_mode"] is None
-
-
-def test_requested_but_not_loaded(project, capsys):
-    case = "2.1.290-plain"
-    sid = EXPECTED[case]["session_id"]
-    req = project / ".dk/runs/context-mode" / sid
-    req.mkdir(parents=True)
-    (req / "request.json").write_text(json.dumps(
-        {"schema": "dk.context-mode-request.v1", "arm": "on", "version": "1.0.169", "patch_sha": None}))
-    _attempt(project, case)
-    assert capture.capture(project, env=_env(case)) == 1
-    rec = _one(project, f"run-{case}")
-    assert rec["context_mode"] == {"requested": True, "loaded": False}
-    assert rec["extensions"] == []
-    assert sid in capsys.readouterr().err
 
 
 def test_session_matching_nothing_exits_1(project):

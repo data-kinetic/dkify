@@ -314,7 +314,6 @@ def test_readers_ignore_task_usage_events() -> None:
             usage_basis=usage_fixture["usage_basis"],
             compactions=usage_fixture["compactions"],
             extensions=usage_fixture["extensions"],
-            context_mode=usage_fixture["context_mode"],
             unmeasured=usage_fixture["unmeasured"]
         )
 
@@ -389,7 +388,6 @@ def test_dashboard_works_with_task_usage_subprocess() -> None:
             usage_basis=usage_fixture["usage_basis"],
             compactions=usage_fixture["compactions"],
             extensions=usage_fixture["extensions"],
-            context_mode=usage_fixture["context_mode"],
             unmeasured=usage_fixture["unmeasured"]
         )
 

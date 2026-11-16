@@ -32,7 +32,7 @@ dkify doctor
 - **Use local source:** `DKIFY_SOURCE="$PWD" bash install.sh` from a local Git checkout. This deliberately records local provenance; it is not trusted upstream provenance.
 - **Choose a branch or tag:** run `DKIFY_REF='<approved-tag>' bash install.sh` from the downloaded checkout. The installer does not accept arbitrary commit SHAs; CI pins have their own contract.
 - **Runtime:** uv supplies Python 3.14; dkify requires Python 3.12 or newer.
-- **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install. Ordinary setup/init/sync needs no DK-OS, Context Mode or private integration.
+- **Check it:** `dkify --version` prints the version and commit, and `dkify doctor` checks the install. Ordinary setup/init/sync needs no DK-OS or private integration.
 - **Container option:** image visibility is separate from repository visibility. Use the digest and proof from a successful release-image workflow, when available; retain its `release-image-record` artifact with your pin. Availability and owner steps: [containers/dkify/README.md](containers/dkify/README.md).
 
 The installer writes machine-wide shared files and syncs registered projects. Existing users should review [its effects](UPGRADING.md#install-or-update) before re-running it.

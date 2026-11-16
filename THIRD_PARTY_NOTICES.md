@@ -6,16 +6,6 @@ The licenses for dkify-owned files do not replace the licenses of dependencies o
 
 **PyYAML** is the only declared third-party Python runtime dependency. The current lock selects 6.0.3. Its [upstream MIT license](https://github.com/yaml/pyyaml/blob/6.0.3/LICENSE) names Copyright (c) 2017–2021 Ingy döt Net and Copyright (c) 2006–2016 Kirill Simonov. The dependency is installed separately; its source is not vendored in dkify. When redistributing PyYAML, retain its copyright and permission notice, including the copy provided by its distribution. The bounded 2026-10-23 review also checked the LICENSE from the lock-hash-verified 6.0.3 source archive; it did not verify a final installed image. These records do not change the dependency's terms.
 
-## Optional Context Mode tooling
-
-The repository-owned `scripts/context_mode/` wrapper and pin metadata are Apache-2.0. The pinned **context-mode 1.0.169** dependency is **Elastic-2.0**, as recorded in `scripts/context_mode/package-lock.json`. The dependency is not vendored into the repository or dkify's Python package. Opt-in bootstrap installs it into a separate runtime outside the checkout; the runtime and its transitive dependencies retain their upstream terms.
-
-[Elastic License 2.0](https://www.elastic.co/licensing/elastic-license) has separate conditions, including a restriction on providing substantial software functionality as a hosted or managed service. Do not treat it as Apache-2.0 or MIT-0. Preserve protected notices and license functionality, supply recipients with the terms, and identify modified copies as required by that license. Retain the installed dependency's actual license and notices; review its exact usage before redistribution or service integration. The historical internal-pilot decision did not resolve the broader licensing questions; see the licensing review.
-
-A bounded 2026-10-23 passive read verified the locked archive integrity and retained selected LICENSE/package metadata. It did not install or execute the package, retain the entire archive, or review all 140 locked packages. No NOTICE was found at three checked canonical filenames; differently named, embedded and transitive notices remain unreviewed. These limits and exact source/license digests are recorded in the licensing review. Publishing the wrapper/lock alone does not redistribute the optional package.
-
-`tests/fixtures/context-mode/hooks-structure.json` identifies itself as synthetic structure written from a research table, not copied package source. The existing package-exclusion regression remains in force.
-
 ## dkav3 contract and corpus
 
 `src/dkify/share/contracts/dkav3.app.v1.schema.json` and `tests/fixtures/dkav3-conformance/` originate in `data-kinetic/dk-alchemy-v3`, platform-v1.0.0 at commit `f3f78f16`. The schema digest is `192b87b16b77d1f4f880840b67d4df6ea23f62e8066815b44a50e23ed50a6a18`; its bytes and corpus provenance remain unchanged.

@@ -27,8 +27,6 @@ from dkify.stack import STACKS
 
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")  # anything else names no file: `transcript-missing`
 UNMEASURED = ("no-session-id", "transcript-missing", "verify-call-not-found", "window-empty")
-CONTEXT_MODE_PREFIX = "mcp__plugin_context-mode_context-mode__"
-CONTEXT_MODE_SERVER = "plugin_context-mode_context-mode"
 USAGE_BASIS = "api-messages; compaction calls not included"
 BUCKETS = ("prompt", "completion", "thinking", "cache_read", "cache_write")
 _PLAIN = (("prompt", "input_tokens"), ("cache_read", "cache_read_input_tokens"), ("cache_write", "cache_creation_input_tokens"))
@@ -112,17 +110,11 @@ def _tool_uses(line: dict) -> Iterable[dict]:
 
 
 def _shell_commands(line: dict) -> Iterable[str]:
-    """Shell text of a line's calls: `Bash` `command`, Context Mode's `ctx_execute` shell `code`, each
-    `ctx_batch_execute` command (a dict's `command` or a string). `ctx_execute_file` is not a shell call."""
+    """Shell text of a line's `Bash` calls: each call's own `command`."""
     for block in _tool_uses(line):
-        name, args = block.get("name"), block.get("input")
-        if not isinstance(args, dict):
-            continue
-        batch = args.get("commands") if name == CONTEXT_MODE_PREFIX + "ctx_batch_execute" else None
-        found = ([args.get("command")] if name == "Bash" else
-                 [args.get("code")] if name == CONTEXT_MODE_PREFIX + "ctx_execute" and args.get("language") == "shell" else
-                 [e.get("command") if isinstance(e, dict) else e for e in batch] if isinstance(batch, list) else [])
-        yield from (c for c in found if isinstance(c, str))
+        args = block.get("input")
+        if block.get("name") == "Bash" and isinstance(args, dict) and isinstance(args.get("command"), str):
+            yield args["command"]
 
 
 def find_verify_file(files: list[Path], task: str, window: Window, opener: Callable = open) -> tuple[Path, str] | None:
@@ -235,61 +227,6 @@ def measure_compactions(lines: list[dict], window: Window, *, main: bool) -> lis
     entries = compactions(lines, window, main=main)
     counts = rereads(tool_calls(lines, window, main=main), [parse_ts(e["at"]) for e in entries])
     return [{**entry, "rereads_after": count} for entry, count in zip(entries, counts)]
-
-
-def load_state(main_lines: list[dict]) -> str:
-    """`loaded`, `failed` or `absent` for Context Mode, from a session's main lines: the last
-    `deferred_tools_delta` that mentions the server decides; listing it as failed wins over adding a tool."""
-    state = "absent"
-    for line in main_lines:
-        att = line.get("attachment") if line.get("type") == "attachment" else None
-        if not isinstance(att, dict) or att.get("type") != "deferred_tools_delta":
-            continue
-        added, failed = att.get("addedNames"), att.get("failedMcpServers")
-        if isinstance(failed, list) and any(isinstance(n := (e.get("name") if isinstance(e, dict) else e), str)
-                                            and n.replace(":", "_") == CONTEXT_MODE_SERVER for e in failed):
-            state = "failed"
-        elif isinstance(added, list) and any(isinstance(n, str) and n.startswith(CONTEXT_MODE_PREFIX) for n in added):
-            state = "loaded"
-    return state
-
-
-def read_request(project: Path, session_id: str) -> dict | None:
-    """`.dk/runs/context-mode/<sid>/request.json` when it is a v1 request object, else None."""
-    if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
-        return None
-    try:
-        data = json.loads((Path(project) / ".dk/runs/context-mode" / session_id / "request.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return None
-    return data if isinstance(data, dict) and data.get("schema") == "dk.context-mode-request.v1" else None
-
-
-def cohort(session_id: str | None, root: Path, request: dict | None, *,
-           opener: Callable = open) -> tuple[list[dict] | None, dict | None, str | None]:
-    """`(extensions, context_mode, warning)`: `extensions` names Context Mode only on proof of load, is `[]`
-    when the session did not load it, and None (cohort unknown) when its main transcript cannot be read."""
-    if not isinstance(session_id, str) or not session_id:
-        return [], None, None
-    asked_on = request is not None and request.get("arm") == "on"
-    lines: list[dict] | None = None
-    if main := session_files(root, session_id)[0]:
-        try:
-            lines = [line for path in main for line in read_lines(path, opener)]
-        except OSError:
-            lines = None
-    if lines is None:
-        return None, None if request is None else {"requested": asked_on, "loaded": False}, \
-            "cohort unknown: the session's main transcript cannot be read"
-    if load_state(lines) == "loaded":
-        if request is None:
-            return [{"name": "context-mode", "version": "unknown", "patch_sha": None}], None, None
-        return [{"name": "context-mode", "version": request.get("version"), "patch_sha": request.get("patch_sha")}], \
-            {"requested": asked_on, "loaded": True}, None
-    if request is None:
-        return [], None, None
-    warning = f"Context Mode was requested for session {session_id} but did not load" if asked_on else None
-    return [], {"requested": asked_on, "loaded": False}, warning
 
 
 # ----------------------------------------------------------------------------- shell reads (#537 at 2a80cc75)
@@ -589,18 +526,17 @@ def _iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).isoformat()
 
 
-def measure(project: Path, attempt: dict, *, root: Path, opener: Callable = open) -> dict:
+def measure(attempt: dict, *, root: Path, opener: Callable = open) -> dict:
     """The `task.usage` body of one attempt line (all but `ts`/`event`/`message`), `_warning` included."""
     sid = attempt.get("agent_session_id") if isinstance(attempt.get("agent_session_id"), str) and attempt["agent_session_id"] else None
     window = attempt_window(attempt)
-    extensions, context_mode, warning = cohort(sid, root, read_request(project, sid) if sid else None, opener=opener)
     record = {"schema": "dk.task-usage.v1", "revision": 1, **{k: attempt.get(k) for k in ("run_id", "feature", "task", "attempt", "agent")},
               "agent_session_id": sid, "context": None, "claude_version": None,
               "window": {"started_at": _iso(window[0]), "ended_at": _iso(window[1])} if window else None,
               "model_id": None, "models": None, "messages": None, "tokens": dict.fromkeys(BUCKETS), "usage_source": "transcript",
-              "usage_basis": USAGE_BASIS, "compactions": None, "extensions": extensions, "context_mode": context_mode, "unmeasured": None}
+              "usage_basis": USAGE_BASIS, "compactions": None, "extensions": [], "unmeasured": None}
     record["unmeasured"] = _locate(record, sid, window, root, opener, attempt.get("task"))
-    record["_warning"] = warning  # the caller pops it; it never reaches the log
+    record["_warning"] = None  # the caller pops it; it never reaches the log
     return record
 
 
@@ -673,7 +609,7 @@ def _scope(project: Path, since: datetime | None, feature: str | None) -> Iterab
 
 
 def _append(project: Path, attempt: dict, root: Path, revision: int) -> tuple[dict, str | None]:
-    record = measure(project, attempt, root=root)
+    record = measure(attempt, root=root)
     warning, record["revision"] = record.pop("_warning"), revision
     emit.event("task.usage", _message(record), **record)
     if warning:
@@ -696,7 +632,7 @@ def after_attempt(project: Path, attempt: dict, env: Mapping[str, str] | None = 
 def capture(project: Path, *, since: str | None = None, feature: str | None = None,
             session: str | None = None, recompute: bool = False, env: Mapping[str, str] | None = None) -> int:
     """Append a `task.usage` per attempt in scope that has none (all of them with `recompute`, as a new
-    revision); 1 when a requested Context Mode did not load or `session` matched nothing, 2 on bad input."""
+    revision); 1 when `session` matched nothing, 2 on bad input."""
     environ = os.environ if env is None else env
     if environ.get("DKIFY_NO_EVENTS"):
         emit.warn("DKIFY_NO_EVENTS is set: emit would drop the usage records silently; unset it and run again")
@@ -731,8 +667,6 @@ def capture(project: Path, *, since: str | None = None, feature: str | None = No
         else:
             measured += 1
         warnings += bool(warning)
-        if (cm := record["context_mode"]) and cm.get("requested") and not cm.get("loaded"):
-            code = 1
     after = {r.get("run_id") for r in _events(project)}
     without = sum(1 for a in scope if a["run_id"] not in after)
     detail = ", ".join(f"{reason}: {n}" for reason, n in sorted(unmeasured.items()))
@@ -976,8 +910,8 @@ def export(project: Path, *, since: str | None = None, feature: str | None = Non
         what = f"{attempt['run_id']} revision {row.get('revision')} ({attempt.get('task')})"
         if row.get("extensions") is None:
             cohort_unknown += 1
-            say(f"withheld {what}: cohort-unknown; the session's main transcript cannot be read, so whether "
-                "Context Mode was loaded cannot be proved")
+            say(f"withheld {what}: cohort-unknown; the record carries no extension cohort "
+                "(extensions is null), so it cannot project a valid dk.run.v3")
         elif (problem := first_problem(document := project_run(attempt, row), schema)) is not None:
             invalid += 1
             say(f"withheld {what}: invalid at {problem[0] or '(document root)'}: {problem[1]}")

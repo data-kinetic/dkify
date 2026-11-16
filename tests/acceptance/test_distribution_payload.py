@@ -203,7 +203,7 @@ SOURCE_FILES = ("pyproject.toml", "hatch_build.py", "uv.lock", "README.md", *LIC
 PAYLOAD_POISON = (".gitignore", ".dk/memory/private.md", ".dk/runs/private.json", ".dk/dkify.sqlite",
           ".github/runners/private.txt", ".github/workflows/private.yml",
           ".agents/skills/private/SKILL.md", ".claude/private.json", ".codex/private.toml",
-          ".archify/private.html", "scripts/context_mode/node_modules/private.js",
+          ".archify/private.html", "scripts/private/node_modules/private.js",
           "strategic-proposition.md", "LICENSES/unlisted.bin", "unlisted.txt")
 MARKER = b"SYNTHETIC-EXCLUDED-PAYLOAD-823\n"
 HOST_METADATA = ("dkify/.DS_Store", "dkify/share/.DS_Store")

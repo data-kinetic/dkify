@@ -28,7 +28,6 @@
   },
   "per_line_cache_read": 603810,
   "compactions": [],
-  "cohort": "not-loaded",
   "model_id": "claude-sonnet-5-5",
   "decoy": {
    "session_id": "00000000-0000-4000-8000-0000000000a2",
@@ -74,7 +73,6 @@
     "rereads_after": 2
    }
   ],
-  "cohort": "loaded",
   "model_id": "claude-haiku-4-5-20251001"
  },
  "2.1.290-plain": {
@@ -112,7 +110,6 @@
     "rereads_after": 2
    }
   ],
-  "cohort": "not-loaded",
   "model_id": "claude-haiku-4-5-20251001"
  },
  "2.1.290-subagent-compaction": {
@@ -152,7 +149,6 @@
     "rereads_after": 2
    }
   ],
-  "cohort": "not-loaded",
   "model_id": "claude-opus-5-5"
  },
  "2.1.289-context-mode-failed": {
@@ -190,7 +186,6 @@
     "rereads_after": 2
    }
   ],
-  "cohort": "failed",
   "model_id": "claude-haiku-4-5-20251001"
  }
 }

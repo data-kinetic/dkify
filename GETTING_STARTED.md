@@ -29,7 +29,7 @@ gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents
 
 This installs `main` from the selected Git source into a uv tool environment, writes shared templates and a hook shim under `~/.dk`, preserves existing machine configuration and constitution, removes named legacy machine files, and syncs registered projects. Existing users should read [the installer effects and upgrade routes](UPGRADING.md) first. Re-running performs the same noninteractive sync; it does not provide reviewed upgrade or recovery. The default installer clones the canonical remote, recording HTTPS provenance. To install from your local Git checkout instead, use `DKIFY_SOURCE="$PWD" bash install.sh`; its stamp records `file://` provenance and does not qualify as trusted upstream evidence for automatic activation.
 
-Ordinary setup/init/sync requires no DK-OS connection, Context Mode, private integration or installed agent executable. Using an agent's skills does require that client and its own authentication.
+Ordinary setup/init/sync requires no DK-OS connection, private integration or installed agent executable. Using an agent's skills does require that client and its own authentication.
 
 If your shell cannot find `dkify`, add uv's tool bin directory to its PATH and persist that setting in your shell profile:
 

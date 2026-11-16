@@ -39,14 +39,14 @@ export or record may ever contain it.
 
 ## Cases
 
-| Case | Source version | Shape | Cohort |
-|---|---|---|---|
-| `2.1.288-worker` | 2.1.288 | session `a1`: a main-file slice plus the worker subagent file (46 lines, 8 messages) holding one `task verify T002` call; `meta.json` says `dk-worker-mid T002` | not-loaded |
-| `2.1.288-worker/projects/-decoy` | 2.1.288 | session `a2`: the same worker structure with its own verify call for `T002`, same timestamps, token numbers shifted (input +7, cache read +1000 per line), and a main file that announces Context Mode. **Capture must never open any file of it** (listed in `expected.json` under `decoy`). | n/a |
-| `2.1.289-context-mode` | 2.1.289 | main file, Context Mode announced (31 tools in the source, 10 kept), one manual compaction | loaded |
-| `2.1.289-context-mode-failed` | 2.1.289 | planted: the structure of the case above with the Context Mode server listed in `failedMcpServers` | failed |
-| `2.1.290-plain` | 2.1.290 | main file, no Context Mode, one manual compaction | not-loaded |
-| `2.1.290-subagent-compaction` | 2.1.290 | session `a5`: a minimal main file plus a subagent file (412 lines, every line `isSidechain: true`) holding one auto compaction (968347 -> 13887); some messages carry no `thinking_tokens`, so the thinking bucket is `null` | not-loaded |
+| Case | Source version | Shape |
+|---|---|---|
+| `2.1.288-worker` | 2.1.288 | session `a1`: a main-file slice plus the worker subagent file (46 lines, 8 messages) holding one `task verify T002` call; `meta.json` says `dk-worker-mid T002` |
+| `2.1.288-worker/projects/-decoy` | 2.1.288 | session `a2`: the same worker structure with its own verify call for `T002`, same timestamps, token numbers shifted (input +7, cache read +1000 per line), and a main file that announces a plugin cohort. **Capture must never open any file of it** (listed in `expected.json` under `decoy`). |
+| `2.1.289-context-mode` | 2.1.289 | main file, a plugin cohort announced (31 tools in the source, 10 kept), one manual compaction |
+| `2.1.289-context-mode-failed` | 2.1.289 | planted: the structure of the case above with the server listed in `failedMcpServers` |
+| `2.1.290-plain` | 2.1.290 | main file, no plugin cohort, one manual compaction |
+| `2.1.290-subagent-compaction` | 2.1.290 | session `a5`: a minimal main file plus a subagent file (412 lines, every line `isSidechain: true`) holding one auto compaction (968347 -> 13887); some messages carry no `thinking_tokens`, so the thinking bucket is `null` |
 
 ## Planted parts (not in the sources)
 
@@ -71,6 +71,6 @@ Per case: `session_id`, `files` (relative to the case), `window`, `verify_file`,
 `context`, `messages` (distinct message ids with usage in the window, sidechain rule applied by
 file kind), `tokens` (once per message id, from its last line), `per_line_cache_read`,
 `compactions` (`at`, `trigger`, `tokens_before`, `tokens_after`, `rereads_after` = distinct files read
-before AND after the boundary, in the window), `cohort`, `model_id`, `claude_version`.
+before AND after the boundary, in the window), `model_id`, `claude_version`.
 Known re-reads: every compaction case reads a, b, c before and a, b, d after, so `rereads_after` is 2
 (a is read twice after: a count is per distinct file).
