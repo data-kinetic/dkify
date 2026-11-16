@@ -7,6 +7,7 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 - **Daily operations get their own plan.** An `ops` intent with `status: ready` or `in_progress` satisfies the
   branch plan-gate for the whole day, however many commits ago it was written; before, on `main` with no upstream,
   the gate compared against `HEAD~1` and the second ordinary commit of the day lost its plan.
+- **`dkify upgrade --path` installs a local tree.** The copied checkout has no `.git`, so the commit is taken from the source identity and the stamp's `ref` is `local` instead of null (which the stamp validator rejected).
 - **`guards.record_paths`** (default empty) exempts record globs such as `state/**`, `team/**` and `reports/**`
   from the gate; source and config paths stay gated.
 - **An ops brief needs no workstreams**: its `Log` is the plan (`dkify intent check` passes with zero workstreams).

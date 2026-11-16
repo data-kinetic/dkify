@@ -146,11 +146,12 @@ def checkout(wanted: dict, work: Path) -> Path:
     if wanted["kind"] == "path":
         shutil.copytree(wanted["source"], tree, symlinks=True)
         repository = Path(wanted["source"]).as_uri()
+        commit = wanted.get("commit")  # the copy has no .git; the source's own commit is what was asked for
     else:
         _run(["git", "clone", "--quiet", wanted["source"], str(tree)])
         _run(["git", "-C", str(tree), "checkout", "--quiet", wanted["commit"]])
         repository = wanted["source"]
-    commit = _commit_of(tree)
+        commit = _commit_of(tree)
     if wanted.get("commit") and commit != wanted["commit"]:
         raise UpgradeError(f"the checkout is at {commit or 'no commit'}, not {wanted['commit']}")
     if commit is None:
@@ -158,7 +159,7 @@ def checkout(wanted: dict, work: Path) -> Path:
     package = tree / "src/dkify"
     if not package.is_dir():
         raise UpgradeError(f"{wanted['source']} is not a dkify source tree: no src/dkify")
-    (package / "_build.json").write_text(json.dumps({"sha": commit, "ref": wanted.get("ref"), "repository": repository})
+    (package / "_build.json").write_text(json.dumps({"sha": commit, "ref": wanted.get("ref") or "local", "repository": repository})
                                         + "\n")
     return tree
 

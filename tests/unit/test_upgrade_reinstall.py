@@ -110,7 +110,7 @@ def test_a_checkout_is_stamped_with_what_it_is(tmp_path, monkeypatch):
     work.mkdir()
     built = upgrade.checkout(wanted, work)
     stamp = json.loads((built / "src/dkify/_build.json").read_text())
-    assert stamp == {"sha": SHA, "ref": None, "repository": source.as_uri()}
+    assert stamp == {"sha": SHA, "ref": "local", "repository": source.as_uri()}
 
 
 def test_a_plain_directory_installs_unstamped(tmp_path, monkeypatch):
@@ -123,13 +123,12 @@ def test_a_plain_directory_installs_unstamped(tmp_path, monkeypatch):
 
 
 def test_a_wrong_checkout_commit_is_refused(tmp_path, monkeypatch):
-    source = tree(tmp_path)
-    (source / "src/dkify").mkdir(parents=True)
     monkeypatch.setattr(upgrade, "_run", lambda *a, **k: OTHER + "\n")
     work = tmp_path / "work"
     work.mkdir()
     with pytest.raises(upgrade.UpgradeError, match="not"):
-        upgrade.checkout({"kind": "path", "source": str(source), "commit": SHA, "ref": None}, work)
+        upgrade.checkout({"kind": "repository", "source": "https://example.invalid/x.git",
+                          "commit": SHA, "ref": None}, work)
 
 
 def test_check_reports_a_difference_and_installs_nothing(tmp_path, monkeypatch):
