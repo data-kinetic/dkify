@@ -442,7 +442,6 @@ def test_end_to_end_from_captured_fixture_transcripts(project):
         assert doc["model_id"] == exp["model_id"]
         assert doc["agent_session_id"] == exp["session_id"] and doc["agent_profile"] is None
         assert len(doc["compactions"]) == len(exp["compactions"])
-        assert bool(doc["extensions"]) == (exp["cohort"] == "loaded")
         assert _utc(doc["ended_at"]) == _utc(exp["window"]["ended_at"])
         assert _utc(doc["started_at"]) == _utc(exp["window"]["started_at"])
     assert _summary(err) == f"exported {len(EXPECTED)}, withheld 0 (cohort-unknown: 0, invalid: 0), without usage 0"

@@ -7,7 +7,6 @@ tests separately build real unpublished artifacts and check their exact bytes.
 from __future__ import annotations
 
 import hashlib
-import json
 import shlex
 import tomllib
 from pathlib import Path
@@ -156,13 +155,7 @@ def test_container_label_and_build_context_match_package() -> None:
     assert "not copied into image notices: NOTICE" in context_problems(dockerfile.replace("/src/NOTICE ", ""), ignore, inputs)
 
 
-def test_context_mode_wrapper_does_not_relicense_its_dependency() -> None:
-    wrapper = json.loads((ROOT / "scripts/context_mode/package.json").read_text())
-    lock = json.loads((ROOT / "scripts/context_mode/package-lock.json").read_text())["packages"]
-    assert wrapper["private"] is True
-    assert wrapper["license"] == lock[""]["license"] == "Apache-2.0"
-    assert wrapper["dependencies"]["context-mode"] == lock["node_modules/context-mode"]["version"] == "1.0.169"
-    assert lock["node_modules/context-mode"]["license"] == "Elastic-2.0"
+def test_the_only_runtime_dependency_is_pyyaml() -> None:
     assert project()["dependencies"] == ["PyYAML>=6.0"]
 
 

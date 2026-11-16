@@ -80,8 +80,7 @@ Hatchling backend. The source payload selects `src/dkify/`, project metadata,
 `hatch_build.py` hook prevents root or ancestor VCS ignore files from entering
 source archives; the hook is retained for source rebuilds and excluded from wheels.
 Intentional nested `.dk` and `.gitignore` runtime self-test fixtures remain shipped.
-Root project memory, runners, editor output and optional Context Mode dependencies
-are outside both payloads. This payload boundary does not clear repository history
+Root project memory, runners and editor output are outside both payloads. This payload boundary does not clear repository history
 or settle outstanding publication rights.
 
 `tests/acceptance/test_distribution_payload.py` builds direct wheels and wheels
