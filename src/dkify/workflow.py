@@ -446,7 +446,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         return _fail(exc)
     project = paths.find_project(directory) or directory  # gates and .dk/runs belong to the project
     steps, problems = planned(project, workflow)
-    problems += _runner_problems(steps)  # fail closed before the first dispatch, dry run included
+    if not args.stub:  # a stub walks gates only, so no agent binary is needed
+        problems += _runner_problems(steps)  # fail closed before the first dispatch, dry run included
     if problems:
         return _fail(WorkflowError(problems))
     if args.dry_run:
