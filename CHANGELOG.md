@@ -4,9 +4,18 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## 3.22.0 (2026-11-16)
 
-- 003: the dkify 3.20 clean break (on the unmerged 002 baseline)
-- Feature 001: governed coding delivery — Stages 1–4 (G0–G3)
-- docs(001-governed-coding-delivery): spec, plan and tasks
+- **`dkify workflow run` executes real steps.** A declared `workflow.yaml` now dispatches each step: a prompt step
+  to its lane's agent (`omp`, `codex`, `claude`) with the lane's pinned model, and a `kind` step to the installed
+  plugin's runtime through `plugin exec`. `--dry-run` validates lanes and kinds and prints the plan, writing no
+  record; `--stub` walks the gates only, so no model is called. A run records its `run_id`, every step's state,
+  exit, seconds and attempts, and the executor that produced it (`executor.dkify`, with `sha` and `ref` when the
+  build is stamped).
+- **A plugin's step kinds are a contract.** A plugin declares `steps:` with a schema per kind; `plan` resolves each
+  kind, maps its declared `inputs` and refuses a missing, uncached or schema-mismatched kind by name before the
+  first dispatch.
+- **Budgets and failure policy are honoured.** `budget.minutes` bounds each attempt; `stop` leaves the remaining
+  steps `skipped`, `continue` carries on and `retry` makes exactly one more attempt. A lane whose agent binary is
+  not on PATH fails the run before any step starts.
 
 ## 3.21.3 (2026-11-11)
 
