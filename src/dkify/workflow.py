@@ -30,6 +30,7 @@ from dkify import (
     build_sha,
     config,
     emit,
+    install,
     lane,
     paths,
     proc,
@@ -342,9 +343,32 @@ def _prompt_step(project: Path, item: Planned) -> tuple[dict, str]:
 
 
 def _kind_step(project: Path, item: Planned) -> tuple[dict, str]:
-    """A kind step runs in the plugin's runtime; that path lands with the plugin step kinds task."""
-    return (_row(item, state="failed", exit_code=None, seconds=0.0, reason="missing"),
-            "kind steps do not run yet")
+    """Run the kind in the plugin's runtime, then its gate, inside the step's budget."""
+    found = item.kind
+    assert found is not None  # only a kind step is dispatched here
+    budget = _budget(item)
+    deadline = None if budget is None else time.monotonic() + budget
+    started = time.monotonic()
+    outcome, _line = install.plugin_kind(project, found.plugin, found.kind,
+                                         list(item.step.inputs), timeout=budget)
+    seconds = round(time.monotonic() - started, 3)
+    if outcome.state != "ran":
+        return (_row(item, state="failed", exit_code=outcome.exit, seconds=seconds,
+                     reason=outcome.reason or "output"),
+                outcome.detail)
+    remaining = _left(deadline)
+    if remaining is not None and remaining <= 0:
+        return (_row(item, state="failed", exit_code=None, seconds=seconds, reason="budget"),
+                "the budget was spent before the gate")
+    exit_code, gate_seconds, late = _gate(project, item.step.gate, timeout=remaining)
+    seconds = round(seconds + gate_seconds, 3)
+    if late:
+        return (_row(item, state="failed", exit_code=exit_code, seconds=seconds, reason="budget"),
+                "the gate ran out of the step's budget")
+    if exit_code != 0:
+        return (_row(item, state="failed", exit_code=exit_code, seconds=seconds, reason="gate"),
+                f"the gate exited {exit_code}")
+    return _row(item, state="ran", exit_code=0, seconds=seconds), ""
 
 
 def _execute_step(project: Path, item: Planned) -> tuple[dict, str]:

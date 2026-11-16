@@ -8,9 +8,10 @@ import shutil
 from pathlib import Path
 
 import pytest
-from dkify import __version__, cli
+from dkify import __version__, cli, gitsrc, install, lock
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "agents" / "agent.py"
+STEPS = Path(__file__).resolve().parents[1] / "fixtures" / "steps"
 CONFIG = """agents = ["omp"]
 
 [lanes.fast]
@@ -38,7 +39,8 @@ def agent_bin(tmp_path: Path, *names: str) -> Path:
 
 def root_with(tmp_path: Path, gates: tuple[str, ...] = ("true", "true"),
               on_failure: str = "stop", config: str = CONFIG, minutes: float = 5,
-              kinds: tuple[str | None, ...] | None = None) -> Path:
+              kinds: tuple[str | None, ...] | None = None,
+              inputs: tuple[str, ...] = ()) -> Path:
     root = tmp_path / "app"
     (root / ".dk").mkdir(parents=True)
     (root / ".dk" / "config.toml").write_text(config)
@@ -48,7 +50,7 @@ def root_with(tmp_path: Path, gates: tuple[str, ...] = ("true", "true"),
         "    agent: fast\n"
         + (f"    kind: {name}\n" if name else "")
         + f"    task: do step {index}\n"
-        "    inputs: []\n"
+        f"    inputs: {json.dumps(list(inputs))}\n"
         f"    gate: {json.dumps(gate)}\n"
         f"    on_failure: {on_failure}\n"
         "    budget:\n"
@@ -212,3 +214,49 @@ def test_an_unreadable_plugin_fails_before_the_first_dispatch(tmp_path, capsys):
     assert cli.main(["workflow", "run", str(root)]) == 1
     assert "plugin demo is not in this machine's cache" in capsys.readouterr().out
     assert not (root / ".dk" / "runs").exists()
+
+
+def install_demo(root: Path) -> None:
+    """`demo`'s kinds in this machine's cache and the project's lock: no network, no installer."""
+    sha = "f" * 40
+    files = [gitsrc.TreeFile(rel, data) for rel, data in gitsrc.dir_files(STEPS)]
+    _cache, digest = gitsrc.store("demo", sha, files, {"kind": "plugin"})
+    lock.write(root, {"demo": lock.row("plugin", "local", "demo", "0.1.0", sha, digest)})
+
+
+def test_a_kind_step_runs_and_the_record_holds_no_payload(tmp_path, monkeypatch):
+    root = root_with(tmp_path, ("true",), kinds=("demo.echo",), inputs=("text=secret-42",))
+    install_demo(root)
+    seen = {}
+
+    def fake(project_, name, args, *, stdin=None, timeout=None, kind=None):
+        seen.update(name=name, kind=kind, stdin=stdin)
+        return 0, '{"echoed": "secret-42"}'
+
+    monkeypatch.setattr(install, "plugin_exec", fake)
+    assert cli.main(["workflow", "run", str(root)]) == 0
+    [row] = record(root)["steps"]
+    assert (row["kind"], row["state"], row["reason"], row["attempts"]) == (
+        "demo.echo", "ran", None, 1)
+    assert (seen["name"], seen["kind"]) == ("demo", "echo")
+    assert json.loads(seen["stdin"]) == {"text": "secret-42"}
+    [file] = root.glob(".dk/runs/*/workflow.json")
+    assert "secret-42" not in file.read_text()
+
+
+def test_a_kind_result_that_breaks_its_schema_fails_the_step(tmp_path, monkeypatch):
+    root = root_with(tmp_path, ("true",), kinds=("demo.mismatch",))
+    install_demo(root)
+    monkeypatch.setattr(install, "plugin_exec", lambda *a, **k: (0, '{"count": "not a number"}'))
+    assert cli.main(["workflow", "run", str(root)]) == 1
+    [row] = record(root)["steps"]
+    assert (row["state"], row["reason"], row["kind"]) == ("failed", "output", "demo.mismatch")
+
+
+def test_a_kind_step_still_runs_its_gate(tmp_path, monkeypatch):
+    root = root_with(tmp_path, ("exit 1",), kinds=("demo.echo",), inputs=("text=hi",))
+    install_demo(root)
+    monkeypatch.setattr(install, "plugin_exec", lambda *a, **k: (0, '{"echoed": "hi"}'))
+    assert cli.main(["workflow", "run", str(root)]) == 1
+    [row] = record(root)["steps"]
+    assert (row["state"], row["reason"], row["exit"]) == ("failed", "gate", 1)
