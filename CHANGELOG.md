@@ -2,6 +2,12 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.22.0 (2026-11-16)
+
+- 003: the dkify 3.20 clean break (on the unmerged 002 baseline)
+- Feature 001: governed coding delivery — Stages 1–4 (G0–G3)
+- docs(001-governed-coding-delivery): spec, plan and tasks
+
 ## 3.21.3 (2026-11-11)
 
 - **The shipped CI stops importing a module 3.21 removed.** `packages/py/dkify/.github/workflows/ci.yml` still
