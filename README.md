@@ -57,6 +57,49 @@ Shortcuts and helpers:
 - `/dk-harness` authors a harness.
 - `/dk-upgrade` moves this machine's dkify to the build the pin names and proves what is running; `/dk-memory-audit` recommends repairs to memories and principles without rewriting their sources.
 
+## Workflow steps and plugin kinds
+
+A `workflow.yaml` declares ordered steps against `dk.app-workflow.v1`. `dkify workflow plan <dir>` resolves each
+step's lane to one configured agent and its pinned model, and every `kind` to the plugin that declares it.
+`dkify workflow run <dir>` executes the steps and writes `.dk/runs/<run_id>/workflow.json`: one row per step with
+its lane, model, duration, exit and gate result, plus the `executor` build that ran it. `--dry-run` performs the
+same validation, prints the plan and writes nothing; `--stub` runs only the gates.
+
+A step names a lane, never a model. A step whose work is business logic names a **step kind** a plugin declares:
+
+```yaml
+steps:
+  - id: reconcile
+    agent: mid
+    kind: qbo.reconcile          # <plugin>.<kind>
+    task: Reconcile the ledger for the period.
+    inputs: ["account=1234", "period=2026-11"]
+    gate: "test -f out/reconciled.json"
+    on_failure: stop
+    budget: {minutes: 10}
+```
+
+The plugin declares it in its own `plugin.yaml`:
+
+```yaml
+steps:
+  - kind: reconcile
+    description: Reconcile the ledger for one account and period.
+    inputs: schemas/reconcile.input.json     # JSON Schema, inside the plugin root
+    outputs: schemas/reconcile.output.json
+    entry: dk-plugin-qbo-reconcile           # optional; runtime.entry when absent
+```
+
+The entry runs in the plugin's own `uv` environment as `<entry> <kind>`, receives the step's input mapping as one
+JSON object on stdin, and prints its result object as the last stdout line. `dkify plugin exec qbo reconcile
+--input account=1234 --input period=2026-11` runs the same path by hand; `-- <args…>` still passes raw arguments
+to the runtime entry. Exit 0 with a result its `outputs` schema accepts passes; any other exit, a missing result
+or a schema mismatch fails the step. Only the validation result enters the run record, never the payload.
+
+The schema subset is closed — `type`, `required`, `properties`, `additionalProperties`, `items`, `enum`,
+`pattern` — and any other keyword is refused when the plugin loads, so a plugin is never half-validated. dkify core
+ships no step kind of its own: every kind names a plugin.
+
 ## What you get
 
 - **Installed once, overridable per repo.** Commands, templates and agent definitions live in `~/.dk/share`. Put your own version at the same path under `.dk/overrides/` and it wins.
