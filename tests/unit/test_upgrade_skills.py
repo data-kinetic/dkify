@@ -18,15 +18,19 @@ def upgrade_source():
 
 @pytest.mark.parametrize("agent", render.AGENTS)
 def test_upgrade_skill_renders_native_handoffs(upgrade_source, agent):
-    """One canonical source supplies all supported surfaces without extra metadata."""
+    """One canonical source supplies all supported surfaces without extra metadata.
+
+    A by-name agent has no slash command: its skill carries no `argument-hint`, and its body calls a
+    sibling as `$dk-<name>` rather than `/dk-<name>`. `render.BY_NAME` is that set — codex and agy.
+    """
     text = render.skill(upgrade_source, agent)
     meta, body = render.split_frontmatter(text)
     assert meta["name"] == "dk-upgrade"
     assert meta["description"] == upgrade_source.meta["description"]
-    assert set(meta) == ({"name", "description"} if agent == "codex" else
+    assert set(meta) == ({"name", "description"} if agent in render.BY_NAME else
                          {"name", "description", "argument-hint"})
     assert render.invocation("dk-memory-audit", agent) in body
-    assert ("/dk-memory-audit" not in body) if agent == "codex" else ("$dk-memory-audit" not in body)
+    assert ("/dk-memory-audit" not in body) if agent in render.BY_NAME else ("$dk-memory-audit" not in body)
     assert "`dkify --json doctor`" in body
     assert body.rstrip().endswith("$ARGUMENTS")
 
