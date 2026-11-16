@@ -89,6 +89,44 @@ def cmd_new(args: argparse.Namespace) -> int:
     return 0
 
 
+def _kind_request(rest: list[str]) -> tuple[str, list[str], str | None]:
+    """`<kind> --input NAME=VALUE…` as (kind, pairs, problem); nothing else follows the kind."""
+    kind, pairs, index = rest[0], [], 1
+    while index < len(rest):
+        token = rest[index]
+        if token == "--input" and index + 1 < len(rest):
+            pairs.append(rest[index + 1])
+            index += 2
+        elif token.startswith("--input="):
+            pairs.append(token.split("=", 1)[1])
+            index += 1
+        else:
+            return kind, pairs, f"unexpected {token!r} after the kind; pass inputs as --input NAME=VALUE"
+    return kind, pairs, None
+
+
+def cmd_exec(project, name: str, rest: list[str]) -> int:
+    """`plugin exec <name> <kind> --input …`, or the raw form: `-- <args…>` and, as before, any
+    first argument the plugin does not declare as a step kind."""
+    from dkify import install
+
+    if rest[:1] == ["--"] or not rest or rest[0].startswith("-"):
+        return install.plugin_exec(project, name, rest[1:] if rest[:1] == ["--"] else rest)
+    carried = any(token == "--input" or token.startswith("--input=") for token in rest[1:])
+    if rest[0] not in install.declared_kinds(project, name) and not carried:
+        return install.plugin_exec(project, name, rest)
+    kind, pairs, problem = _kind_request(rest)
+    if problem:
+        emit.event("error", problem, log=False)
+        return 2
+    outcome, line = install.plugin_kind(project, name, kind, pairs)
+    if outcome.state != "ran":
+        emit.event("error", f"plugin {name} {kind}: {outcome.detail}", log=False)
+        return 1
+    emit.result({"schema": "dk.plugin.kind.v1", "plugin": name, "kind": kind, "valid": True}, line)
+    return 0
+
+
 def cmd_plugin(args: argparse.Namespace) -> int:
     from dkify import install, lock
 
@@ -105,8 +143,7 @@ def cmd_plugin(args: argparse.Namespace) -> int:
     if action == "remove":
         return install.remove(project, "plugin", args.name, force=args.force)
     if action == "exec":
-        rest = args.args[1:] if args.args[:1] == ["--"] else args.args
-        return install.plugin_exec(project, args.name, rest)
+        return cmd_exec(project, args.name, args.args)
     try:
         rows = install.list_rows(project, "plugin")
     except lock.LockError as exc:
@@ -137,7 +174,7 @@ def register(sub) -> None:
     r.add_argument("name")
     r.add_argument("--force", action="store_true", help="remove even if a render was edited (backed up first)")
     ps.add_parser("list", help="installed plugins: version, source, sha, state (offline)")
-    e = ps.add_parser("exec", help="run a plugin's runtime entry in its own environment (uv)")
+    e = ps.add_parser("exec", help="run a step kind, or the runtime entry, in the plugin's environment")
     e.add_argument("name")
     e.add_argument("args", nargs=argparse.REMAINDER, help="arguments after --, passed to the entry")
     for sp in (a, u, r, e):

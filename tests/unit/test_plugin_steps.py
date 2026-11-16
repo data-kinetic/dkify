@@ -6,8 +6,8 @@ import json
 import shutil
 from pathlib import Path
 
-from _entries import plugin_files, write_tree
-from dkify import validate
+from _entries import Market, env, git, plugin_files, project, use_sources, write_tree  # noqa: F401
+from dkify import cli, gitsrc, install, validate
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "steps"
 
@@ -66,3 +66,80 @@ def test_a_plugin_without_steps_has_no_kinds(tmp_path):
     entry, problems = validate.load_plugin(root, name="plain")
     assert problems == []
     assert entry.steps == ()
+
+
+def installed(root: Path) -> None:
+    """The fixture plugin, published to a local marketplace and installed into `root`."""
+    files = {rel: data.decode("utf-8") for rel, data in gitsrc.dir_files(FIXTURE)}
+    market = Market(root.parent / "market")
+    market.release("demo", "plugin", files, "0.1.0")
+    use_sources(root, str(market.root))
+    assert cli.main(["plugin", "add", "demo"]) == 0
+
+
+def test_exec_runs_a_declared_kind(project, monkeypatch, capsys):  # noqa: F811
+    installed(project)
+    seen = {}
+
+    def fake(project_, name, args, *, stdin=None, timeout=None, kind=None):
+        seen.update(name=name, args=args, kind=kind, stdin=stdin, timeout=timeout)
+        return 0, 'a log line\n{"echoed": "hello"}\n'
+
+    monkeypatch.setattr(install, "plugin_exec", fake)
+    assert cli.main(["plugin", "exec", "demo", "echo", "--input", "text=hello"]) == 0
+    assert (seen["name"], seen["kind"], seen["args"]) == ("demo", "echo", [])
+    assert json.loads(seen["stdin"]) == {"text": "hello"}
+    assert '{"echoed": "hello"}' in capsys.readouterr().out
+
+
+def test_exec_fails_when_the_result_mismatches(project, monkeypatch, capsys):  # noqa: F811
+    installed(project)
+    monkeypatch.setattr(install, "plugin_exec", lambda *a, **k: (0, '{"count": "not an integer"}'))
+    assert cli.main(["plugin", "exec", "demo", "mismatch"]) == 1
+    assert '"count" must be integer' in capsys.readouterr().out
+
+
+def test_exec_refuses_inputs_the_kind_does_not_declare(project, monkeypatch, capsys):  # noqa: F811
+    installed(project)
+    called = []
+
+    def fake(*args, **kwargs):
+        called.append(args)
+        return 0, "{}"
+
+    monkeypatch.setattr(install, "plugin_exec", fake)
+    assert cli.main(["plugin", "exec", "demo", "echo", "--input", "extra=1"]) == 1
+    assert called == []
+    assert '"extra" is not declared by demo.echo' in capsys.readouterr().out
+
+
+def test_exec_names_a_kind_the_plugin_does_not_declare(project, capsys):  # noqa: F811
+    installed(project)
+    assert cli.main(["plugin", "exec", "demo", "nope", "--input", "text=hi"]) == 1
+    assert 'plugin demo declares no step kind "nope"' in capsys.readouterr().out
+
+
+def test_a_first_argument_the_plugin_does_not_declare_stays_raw(project, monkeypatch):  # noqa: F811
+    installed(project)
+    seen = {}
+
+    def fake(project_, name, args, **kwargs):
+        seen.update(args=args, kwargs=kwargs)
+        return 0
+
+    monkeypatch.setattr(install, "plugin_exec", fake)
+    assert cli.main(["plugin", "exec", "demo", "status", "extra"]) == 0
+    assert seen == {"args": ["status", "extra"], "kwargs": {}}
+
+
+def test_the_legacy_form_still_passes_raw_arguments(project, monkeypatch):  # noqa: F811
+    installed(project)
+    seen = {}
+
+    def fake(project_, name, args, **kwargs):
+        seen.update(args=args, kwargs=kwargs)
+        return 0
+
+    monkeypatch.setattr(install, "plugin_exec", fake)
+    assert cli.main(["plugin", "exec", "demo", "--", "--flag"]) == 0
+    assert seen == {"args": ["--flag"], "kwargs": {}}

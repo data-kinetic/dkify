@@ -11,6 +11,7 @@ leaves lock != rendered-from record, which `plugin list` / `sync --check` report
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -19,7 +20,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from dkify import emit, gitsrc, lock, paths, validate
+from dkify import emit, gitsrc, lock, paths, stepkind, validate
 
 RESULT_SCHEMA = "dk.plugin.result.v1"
 
@@ -365,13 +366,16 @@ def child_env(source: Mapping[str, str], *, connected: bool) -> tuple[dict[str, 
 
 
 def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None = None,
-                timeout: float | None = None) -> int | tuple[int, str]:
+                timeout: float | None = None, kind: str | None = None) -> int | tuple[int, str]:
     """Run the plugin's runtime entry with `uv run --project <copy>` in its own environment,
     as a child process; never inside dkify. The runtime is copied out of the (hashed) cache
     once per sha, so uv's venv and lockfile never alter the cached entry. uv and all it starts
     lead their own session (`dkify.proc`): a signal to dkify ends them and exits 128 + it, and what
     the plugin leaves running when uv exits goes a second later. A gate (`stdin`) that outlives
-    `timeout` seconds loses its whole group the same way, and raises TimeoutError."""
+    `timeout` seconds loses its whole group the same way, and raises TimeoutError.
+
+    With `kind`, the entry is the kind's own console script (`entry`, else `runtime.entry`) and the
+    kind is its `argv[1]`; `stdin` carries the step's input mapping as one JSON object."""
     from dkify import config, proc
 
     locked = _locked(project)
@@ -392,6 +396,12 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
         return _fail("; ".join(map(str, problems)))
     if not entry.runtime:
         return _fail(f"plugin {name} declares no runtime", 2)
+    script = entry.runtime["entry"]
+    if kind is not None:
+        found = declared(entry, kind)
+        if found is None:
+            return _fail(f'plugin {name} declares no step kind "{kind}"', 2)
+        script = found.entry
     uv = shutil.which("uv")
     if uv is None:
         return _fail("`dkify plugin exec` needs uv on PATH (https://docs.astral.sh/uv/)", 2)
@@ -418,7 +428,8 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
                 "UV_PROJECT_ENVIRONMENT": str(runtime / ".venv"),  # DKIFY_BIN: this dkify, not PATH's (#516)
                 "DKIFY_BIN": str(shim) if shim.is_file() else (shutil.which("dkify") or sys.argv[0])})
     env.update(gitsrc.credential_env(env))
-    argv = [uv, "run", "--quiet", "--project", str(runtime), entry.runtime["entry"], *args]
+    tail = [kind, *args] if kind is not None else list(args)  # the kind is always argv[1]
+    argv = [uv, "run", "--quiet", "--project", str(runtime), script, *tail]
     emit.event("plugin.exec", "", name=name, entry=entry.runtime["entry"], log=True)
     if stdin is None:
         code = proc.run(argv, cwd=project, env=env, stdin=None, stdout=None, stderr=None, reap=1.0)[0]
@@ -429,3 +440,69 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
     if late:
         raise TimeoutError(f"plugin {name} timed out after {timeout}s")
     return code, out.decode("utf-8", "replace")
+
+
+def declared(entry: validate.Entry, kind: str) -> stepkind.Kind | None:
+    """The step kind `kind` that the plugin's manifest declares, or None."""
+    return next((found for found in entry.steps if found.kind == kind), None)
+
+
+def plugin_kind(project: Path, name: str, kind: str, pairs: list[str], *,
+                timeout: float | None = None) -> tuple[stepkind.Outcome, str]:
+    """Resolve a declared kind, check the step's inputs, run it, and validate its result.
+
+    Returns the outcome and the raw result line, so the caller decides what to print and record.
+    The payload never enters a run record or a log, and a failure is never a pass.
+    """
+    locked = _locked(project)
+    if locked is None:
+        return stepkind.Outcome("failed", 1, "output", "the plugin lock cannot be read"), ""
+    row = locked.get(name)
+    if row is None or row["kind"] != "plugin":
+        return stepkind.Outcome("failed", 1, "output", f"plugin {name} is not installed"), ""
+    problem = None
+    try:
+        cache = gitsrc.hydrate(project, name, row)
+    except gitsrc.SourceError as exc:
+        problem, cache = str(exc), None
+    if cache is None:
+        return (stepkind.Outcome("failed", 1, "output", problem or f"plugin {name} is unreadable"),
+                "")
+    entry, problems = validate.load_plugin(cache, core=validate.core_names(project), name=name)
+    if entry is None:
+        return stepkind.Outcome("failed", 1, "output", "; ".join(map(str, problems))), ""
+    found = declared(entry, kind)
+    if found is None:
+        return (stepkind.Outcome("failed", 1, "output",
+                                 f'plugin {name} declares no step kind "{kind}"'), "")
+    mapping, refused = stepkind.inputs_for(found, pairs)
+    if mapping is None:
+        return stepkind.Outcome("failed", 1, "output", "; ".join(refused)), ""
+    try:
+        code, out = plugin_exec(project, name, [], kind=kind, stdin=json.dumps(mapping),
+                                timeout=timeout)
+    except TimeoutError as exc:
+        return stepkind.Outcome("failed", 1, "budget", str(exc)), ""
+    lines = out.strip().splitlines()
+    return stepkind.outcome(found, int(code), out), lines[-1] if lines else ""
+
+
+def declared_kinds(project: Path, name: str) -> frozenset[str]:
+    """The kind slugs `name`'s manifest declares, from the lock and this machine's cache.
+
+    Empty when the plugin is not installed or its tree is not here: `plugin exec` then passes the
+    arguments through to the runtime entry, as it always has."""
+    try:
+        row = lock.load(project).get(name)
+    except lock.LockError:
+        return frozenset()
+    if row is None or row.get("kind") != "plugin":
+        return frozenset()
+    try:
+        cache = gitsrc.cached(name, row["sha"], row["content_hash"])
+    except (gitsrc.SourceError, gitsrc.IntegrityError):
+        return frozenset()
+    if cache is None:
+        return frozenset()
+    found, _problems = stepkind.load_kinds(cache, name)
+    return frozenset(kind.kind for kind in found.values())
