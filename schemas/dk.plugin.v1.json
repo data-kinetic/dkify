@@ -110,6 +110,53 @@
       "additionalProperties": {
         "type": "object"
       }
+    },
+    "steps": {
+      "type": "array",
+      "description": "The step kinds this plugin declares; a workflow step names one as `<plugin>.<kind>`. Each `inputs` and `outputs` is a JSON Schema file inside the plugin root, and every kind is refused unless all of them load inside dkify's closed schema subset.",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "description",
+          "inputs",
+          "outputs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)",
+            "description": "The kind's own name, a lowercase slug; a workflow names it `<plugin>.<kind>`."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One sentence: what the kind does."
+          },
+          "inputs": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^(\\.?/)*\\.?$)"
+            },
+            "description": "A JSON Schema file inside the plugin root. Relative POSIX path; no leading '/', no '..', not '.' itself."
+          },
+          "outputs": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^(\\.?/)*\\.?$)"
+            },
+            "description": "A JSON Schema file inside the plugin root. Relative POSIX path; no leading '/', no '..', not '.' itself."
+          },
+          "entry": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)",
+            "description": "The console script that runs this kind; `runtime.entry` when absent."
+          }
+        }
+      }
     }
   }
 }

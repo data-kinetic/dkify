@@ -55,6 +55,11 @@
             ],
             "description": "The lane the step runs on."
           },
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*\\.[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)",
+            "description": "The installed step kind this step runs, named `<plugin>.<kind>`: two lowercase slugs. Resolved from the plugin index and never fetched, so an unheld plugin is a refusal. Optional; without it the step runs `task` in its agent lane, as every pre-kinds workflow does."
+          },
           "task": {
             "type": "string",
             "minLength": 1,

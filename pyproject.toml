@@ -14,6 +14,8 @@ dkify = "dkify.cli:main"
 
 [dependency-groups]
 dev = [
+    # #363: the shipped schemas are validated by a real Draft 2020-12 validator, not by dkify's closed subset.
+    "jsonschema>=4.23",
     "pytest>=8",
     "pytest-xdist>=3.6",
 ]
