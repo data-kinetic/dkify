@@ -170,8 +170,3 @@ def test_stub_run_records_ran_failed_skipped(tmp_path, capsys):
     assert all("seconds" in row for row in rows)
     assert "3. brief — skipped" in capsys.readouterr().out
 
-
-def test_run_without_stub_refuses(tmp_path, capsys):
-    root = workflow(tmp_path)
-    assert cli.main(["workflow", "run", str(root)]) == 1
-    assert "the real executor arrives with the factory" in capsys.readouterr().out

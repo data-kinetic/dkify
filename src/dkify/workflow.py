@@ -3,10 +3,12 @@
 `<dir>/workflow.yaml` declares ordered `steps:` against `dk.app-workflow.v1`. A step names a lane
 (`fast`, `mid`, `premium`, `judge`) and optionally a plugin step kind (`kind: "<plugin>.<kind>"`).
 `plan` validates the file, resolves every step's lane to one configured agent and its pinned model,
-resolves every kind an installed plugin declares, and prints the order. `run --stub` walks each
-`gate` as a shell command and records one row per step in `.dk/runs/<run_id>/workflow.json`,
-recording later steps `skipped` after a failed `stop` step. The real executor arrives with the next
-task, so `run` without `--stub` refuses today.
+resolves every kind an installed plugin declares, and prints the order. `run` executes every step
+in declared order — a prompt step dispatches its `task` on the lane's agent, then runs its `gate` in
+the project directory — and records one row per step plus the executor build in
+`.dk/runs/<run_id>/workflow.json`. Later steps are recorded `skipped` after a failed `stop` step.
+`run --dry-run` performs the same validation and writes nothing; `run --stub` walks the gates only,
+calling no model.
 
 Gates run in the project directory the workflow belongs to (the directory itself when it is not
 inside a project), which is also where `.dk/runs/` is written: a gate like `test -d .dk` asks about
@@ -23,7 +25,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from dkify import config, emit, lane, paths, runlog, stepkind
+from dkify import __version__, build_receipt, build_sha, config, emit, lane, paths, runlog, stepkind
 
 FILE = "workflow.yaml"
 RECORD = "workflow.json"
@@ -256,41 +258,119 @@ def cmd_plan(args: argparse.Namespace) -> int:
     return 0
 
 
-def _record(project: Path, workflow: Workflow, rows: list[dict]) -> tuple[str, Path]:
+def _row(item: Planned, *, state: str, exit_code: int | None, seconds: float,
+         attempts: int = 1, reason: str | None = None) -> dict:
+    """One record row: the resolved lane, the kind, what happened, and why it failed."""
+    return {"step": item.step.id, "state": state, "exit": exit_code, "seconds": seconds,
+            "agent": item.lane.agent, "model": item.lane.model,
+            "kind": item.kind.name if item.kind is not None else None,
+            "attempts": attempts, "reason": reason}
+
+
+def _executor() -> dict:
+    """The build that ran it: dkify's version and, when the build is stamped, its sha and ref."""
+    receipt = build_receipt() or {}
+    return {"dkify": __version__, "sha": build_sha(), "ref": receipt.get("ref")}
+
+
+def _gate(project: Path, command: str) -> tuple[int, float]:
+    """Run the step's gate in the project directory; its output goes to the terminal."""
+    started = time.monotonic()
+    outcome = subprocess.run(command, shell=True, cwd=project)
+    return outcome.returncode, round(time.monotonic() - started, 3)
+
+
+def _prompt_step(project: Path, item: Planned) -> tuple[dict, str]:
+    """Dispatch the task on the lane's agent, then run the gate. A failure is never a pass."""
+    result = lane.dispatch(item.lane, item.step.task, cwd=project)
+    if result.timed_out:
+        return (_row(item, state="failed", exit_code=result.exit, seconds=result.seconds,
+                     reason="budget"),
+                "the agent ran out of its budget")
+    if result.exit != 0:
+        return (_row(item, state="failed", exit_code=result.exit, seconds=result.seconds,
+                     reason="runner"),
+                f"the agent exited {result.exit}")
+    exit_code, gate_seconds = _gate(project, item.step.gate)
+    seconds = round(result.seconds + gate_seconds, 3)
+    if exit_code != 0:
+        return (_row(item, state="failed", exit_code=exit_code, seconds=seconds, reason="gate"),
+                f"the gate exited {exit_code}")
+    return _row(item, state="ran", exit_code=0, seconds=seconds), ""
+
+
+def _kind_step(project: Path, item: Planned) -> tuple[dict, str]:
+    """A kind step runs in the plugin's runtime; that path lands with the plugin step kinds task."""
+    return (_row(item, state="failed", exit_code=None, seconds=0.0, reason="missing"),
+            "kind steps do not run yet")
+
+
+def _execute(project: Path, steps: list[Planned]) -> list[dict]:
+    """Every step in declared order; a failed `stop` step leaves the rest recorded `skipped`."""
+    rows: list[dict] = []
+    stopped = False
+    for index, item in enumerate(steps, 1):
+        if stopped:
+            rows.append(_row(item, state="skipped", exit_code=None, seconds=0.0, attempts=0))
+            emit.say(f"{index}. {item.step.id} — skipped")
+            continue
+        if item.kind is None:
+            row, why = _prompt_step(project, item)
+        else:
+            row, why = _kind_step(project, item)
+        rows.append(row)
+        detail = f" — {why}" if why else f" (exit {row['exit']}, {row['seconds']}s)"
+        emit.say(f"{index}. {item.step.id} — {row['state']}{detail}")
+        stopped = row["state"] == "failed" and item.step.on_failure != "continue"
+    return rows
+
+
+def _walk_gates(project: Path, steps: list[Planned]) -> list[dict]:
+    """`--stub`: each gate and nothing else, recorded in the same rows a real run writes."""
+    rows: list[dict] = []
+    stopped = False
+    for index, item in enumerate(steps, 1):
+        if stopped:
+            rows.append(_row(item, state="skipped", exit_code=None, seconds=0.0, attempts=0))
+            emit.say(f"{index}. {item.step.id} — skipped")
+            continue
+        exit_code, seconds = _gate(project, item.step.gate)
+        state, why = ("ran", None) if exit_code == 0 else ("failed", "gate")
+        rows.append(_row(item, state=state, exit_code=exit_code, seconds=seconds, reason=why))
+        emit.say(f"{index}. {item.step.id} — {state} (exit {exit_code}, {seconds}s)")
+        stopped = state == "failed" and item.step.on_failure != "continue"
+    return rows
+
+
+def _record(project: Path, workflow: Workflow, rows: list[dict],
+            executor: dict) -> tuple[str, Path]:
     run_id = runlog.new_run_id()
     path = runlog.run_dir(project, run_id) / RECORD
-    runlog.write_json(path, {"run_id": run_id, "workflow": workflow.name, "steps": rows})
+    runlog.write_json(path, {"run_id": run_id, "workflow": workflow.name, "executor": executor,
+                             "steps": rows})
     return run_id, path
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    if not args.stub:
-        return _fail(WorkflowError(["the real executor arrives with the factory"]))
     directory = Path(args.directory)
     try:
         workflow = load(directory)
     except WorkflowError as exc:
         return _fail(exc)
     project = paths.find_project(directory) or directory  # gates and .dk/runs belong to the project
-    rows: list[dict] = []
-    stopped = False
-    for step in workflow.steps:
-        if stopped:
-            rows.append({"step": step.id, "state": "skipped", "exit": None, "seconds": 0.0})
-            emit.say(f"{len(rows)}. {step.id} — skipped")
-            continue
-        started = time.monotonic()
-        outcome = subprocess.run(step.gate, shell=True, cwd=project)
-        seconds = round(time.monotonic() - started, 3)
-        state = "ran" if outcome.returncode == 0 else "failed"
-        rows.append({"step": step.id, "state": state, "exit": outcome.returncode,
-                     "seconds": seconds})
-        emit.say(f"{len(rows)}. {step.id} — {state} (exit {outcome.returncode}, {seconds}s)")
-        # `retry` needs the real executor; a stub fails closed and stops.
-        stopped = state == "failed" and step.on_failure != "continue"
-    run_id, path = _record(project, workflow, rows)
+    steps, problems = planned(project, workflow)
+    if problems:
+        return _fail(WorkflowError(problems))
+    if args.dry_run:
+        emit.result({"dry_run": True, "workflow": workflow.name,
+                     "steps": as_data(workflow, steps)["steps"]},
+                    "\n".join(plan_lines(steps)))
+        return 0
+    rows = _walk_gates(project, steps) if args.stub else _execute(project, steps)
+    executor = _executor()
+    run_id, path = _record(project, workflow, rows, executor)
     failed = sum(1 for row in rows if row["state"] == "failed")
-    emit.result({"run_id": run_id, "path": str(path), "steps": rows},
+    emit.result({"run_id": run_id, "path": str(path), "executor": executor, "steps": rows},
                 f"workflow {workflow.name}: {len(rows)} step(s), {failed} failed — {path}")
     return 1 if failed else 0
 
@@ -308,6 +388,8 @@ def register(sub) -> None:
     rn.add_argument("directory", metavar="DIR", help="the workflow directory holding workflow.yaml")
     rn.add_argument("--stub", action="store_true",
                     help="run each gate and record the walk; no model is called")
+    rn.add_argument("--dry-run", action="store_true",
+                    help="validate lanes and kinds, print the plan, and write no record")
     for sp in (pl, rn):
         sp.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
                         help="emit NDJSON")
