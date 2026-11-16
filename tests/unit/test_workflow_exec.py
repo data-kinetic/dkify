@@ -37,7 +37,7 @@ def agent_bin(tmp_path: Path, *names: str) -> Path:
 
 
 def root_with(tmp_path: Path, gates: tuple[str, ...] = ("true", "true"),
-              on_failure: str = "stop", config: str = CONFIG) -> Path:
+              on_failure: str = "stop", config: str = CONFIG, minutes: float = 5) -> Path:
     root = tmp_path / "app"
     (root / ".dk").mkdir(parents=True)
     (root / ".dk" / "config.toml").write_text(config)
@@ -49,7 +49,7 @@ def root_with(tmp_path: Path, gates: tuple[str, ...] = ("true", "true"),
         f"    gate: {json.dumps(gate)}\n"
         f"    on_failure: {on_failure}\n"
         "    budget:\n"
-        "      minutes: 5\n"
+        f"      minutes: {minutes}\n"
         for index, gate in enumerate(gates, 1))
     (root / "workflow.yaml").write_text(f"name: demo\nversion: 0.1.0\nsteps:\n{steps}")
     return root
@@ -127,3 +127,47 @@ def test_a_refused_plan_writes_no_record(tmp_path, monkeypatch):
     path_with(monkeypatch, agent_bin(tmp_path, "omp"))
     assert cli.main(["workflow", "run", str(root)]) == 1
     assert not (root / ".dk" / "runs").exists()
+
+
+def test_a_slow_agent_breaches_its_budget(tmp_path, monkeypatch):
+    root = root_with(tmp_path, ("true",), minutes=0.02)
+    path_with(monkeypatch, agent_bin(tmp_path, "omp"))
+    monkeypatch.setenv("AGENT_SLEEP", "5")
+    assert cli.main(["workflow", "run", str(root)]) == 1
+    [row] = record(root)["steps"]
+    assert (row["state"], row["reason"]) == ("failed", "budget")
+    assert row["seconds"] < 5
+
+
+def test_a_slow_gate_breaches_its_budget(tmp_path, monkeypatch):
+    root = root_with(tmp_path, ("sleep 5",), minutes=0.02)
+    path_with(monkeypatch, agent_bin(tmp_path, "omp"))
+    assert cli.main(["workflow", "run", str(root)]) == 1
+    [row] = record(root)["steps"]
+    assert (row["state"], row["reason"]) == ("failed", "budget")
+    assert row["seconds"] < 5
+
+
+def test_continue_runs_every_step_and_the_run_still_fails(tmp_path, monkeypatch):
+    root = root_with(tmp_path, ("exit 1", "true"), on_failure="continue")
+    path_with(monkeypatch, agent_bin(tmp_path, "omp"))
+    assert cli.main(["workflow", "run", str(root)]) == 1
+    assert [row["state"] for row in record(root)["steps"]] == ["failed", "ran"]
+
+
+def test_a_retry_that_keeps_failing_stops_the_run(tmp_path, monkeypatch):
+    root = root_with(tmp_path, ("exit 1", "true"), on_failure="retry")
+    path_with(monkeypatch, agent_bin(tmp_path, "omp"))
+    assert cli.main(["workflow", "run", str(root)]) == 1
+    rows = record(root)["steps"]
+    assert (rows[0]["state"], rows[0]["attempts"], rows[0]["reason"]) == ("failed", 2, "gate")
+    assert rows[1]["state"] == "skipped"
+
+
+def test_a_retry_that_passes_is_recorded_as_two_attempts(tmp_path, monkeypatch):
+    once = "test -e once || { touch once; exit 1; }"
+    root = root_with(tmp_path, (once,), on_failure="retry")
+    path_with(monkeypatch, agent_bin(tmp_path, "omp"))
+    assert cli.main(["workflow", "run", str(root)]) == 0
+    [row] = record(root)["steps"]
+    assert (row["state"], row["attempts"], row["reason"]) == ("ran", 2, None)

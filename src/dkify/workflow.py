@@ -20,12 +20,22 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from dkify import __version__, build_receipt, build_sha, config, emit, lane, paths, runlog, stepkind
+from dkify import (
+    __version__,
+    build_receipt,
+    build_sha,
+    config,
+    emit,
+    lane,
+    paths,
+    proc,
+    runlog,
+    stepkind,
+)
 
 FILE = "workflow.yaml"
 RECORD = "workflow.json"
@@ -273,16 +283,30 @@ def _executor() -> dict:
     return {"dkify": __version__, "sha": build_sha(), "ref": receipt.get("ref")}
 
 
-def _gate(project: Path, command: str) -> tuple[int, float]:
-    """Run the step's gate in the project directory; its output goes to the terminal."""
+def _budget(item: Planned) -> float | None:
+    """The step's wall-clock cap in seconds, or None when it declares no budget."""
+    minutes = (item.step.budget or {}).get("minutes")
+    return float(minutes) * 60 if isinstance(minutes, (int, float)) else None
+
+
+def _left(deadline: float | None) -> float | None:
+    """Seconds left before `deadline`; None when the step has no budget."""
+    return None if deadline is None else deadline - time.monotonic()
+
+
+def _gate(project: Path, command: str, timeout: float | None = None) -> tuple[int, float, bool]:
+    """Run the step's gate in the project directory as its own session; a breach ends its group."""
     started = time.monotonic()
-    outcome = subprocess.run(command, shell=True, cwd=project)
-    return outcome.returncode, round(time.monotonic() - started, 3)
+    code, _out, _err, late = proc.run(command, cwd=project, timeout=timeout, stdout=None,
+                                      stderr=None)
+    return code, round(time.monotonic() - started, 3), late
 
 
 def _prompt_step(project: Path, item: Planned) -> tuple[dict, str]:
-    """Dispatch the task on the lane's agent, then run the gate. A failure is never a pass."""
-    result = lane.dispatch(item.lane, item.step.task, cwd=project)
+    """Dispatch the task on the lane's agent, then run the gate, all inside the step's budget."""
+    budget = _budget(item)
+    deadline = None if budget is None else time.monotonic() + budget
+    result = lane.dispatch(item.lane, item.step.task, cwd=project, timeout=budget)
     if result.timed_out:
         return (_row(item, state="failed", exit_code=result.exit, seconds=result.seconds,
                      reason="budget"),
@@ -291,8 +315,16 @@ def _prompt_step(project: Path, item: Planned) -> tuple[dict, str]:
         return (_row(item, state="failed", exit_code=result.exit, seconds=result.seconds,
                      reason="runner"),
                 f"the agent exited {result.exit}")
-    exit_code, gate_seconds = _gate(project, item.step.gate)
+    remaining = _left(deadline)
+    if remaining is not None and remaining <= 0:
+        return (_row(item, state="failed", exit_code=None, seconds=result.seconds,
+                     reason="budget"),
+                "the budget was spent before the gate")
+    exit_code, gate_seconds, late = _gate(project, item.step.gate, timeout=remaining)
     seconds = round(result.seconds + gate_seconds, 3)
+    if late:
+        return (_row(item, state="failed", exit_code=exit_code, seconds=seconds, reason="budget"),
+                "the gate ran out of the step's budget")
     if exit_code != 0:
         return (_row(item, state="failed", exit_code=exit_code, seconds=seconds, reason="gate"),
                 f"the gate exited {exit_code}")
@@ -305,8 +337,39 @@ def _kind_step(project: Path, item: Planned) -> tuple[dict, str]:
             "kind steps do not run yet")
 
 
-def _execute(project: Path, steps: list[Planned]) -> list[dict]:
-    """Every step in declared order; a failed `stop` step leaves the rest recorded `skipped`."""
+def _execute_step(project: Path, item: Planned) -> tuple[dict, str]:
+    """Whichever kind of step this is: a prompt step's lane, or a plugin's runtime."""
+    return _kind_step(project, item) if item.kind is not None else _prompt_step(project, item)
+
+
+def _stub_step(project: Path, item: Planned) -> tuple[dict, str]:
+    """`--stub`: the gate and nothing else, so no model is called."""
+    exit_code, seconds, late = _gate(project, item.step.gate, timeout=_budget(item))
+    if late:
+        return (_row(item, state="failed", exit_code=exit_code, seconds=seconds, reason="budget"),
+                "the gate ran out of the step's budget")
+    if exit_code != 0:
+        return (_row(item, state="failed", exit_code=exit_code, seconds=seconds, reason="gate"),
+                f"the gate exited {exit_code}")
+    return _row(item, state="ran", exit_code=0, seconds=seconds), ""
+
+
+def _one_step(project: Path, item: Planned, execute) -> tuple[dict, str]:
+    """One step, and for `on_failure: retry` exactly one more attempt. `attempts` counts them."""
+    row, why = execute(project, item)
+    if row["state"] != "failed" or item.step.on_failure != "retry":
+        return row, why
+    spent = row["seconds"]
+    row, why = execute(project, item)
+    row["attempts"] = 2
+    row["seconds"] = round(spent + row["seconds"], 3)
+    if row["state"] == "failed":
+        why = f"still failing after a retry: {why}"
+    return row, why
+
+
+def _walk(project: Path, steps: list[Planned], execute) -> list[dict]:
+    """Every step in declared order; a failed `stop` or `retry` step leaves the rest `skipped`."""
     rows: list[dict] = []
     stopped = False
     for index, item in enumerate(steps, 1):
@@ -314,10 +377,7 @@ def _execute(project: Path, steps: list[Planned]) -> list[dict]:
             rows.append(_row(item, state="skipped", exit_code=None, seconds=0.0, attempts=0))
             emit.say(f"{index}. {item.step.id} — skipped")
             continue
-        if item.kind is None:
-            row, why = _prompt_step(project, item)
-        else:
-            row, why = _kind_step(project, item)
+        row, why = _one_step(project, item, execute)
         rows.append(row)
         detail = f" — {why}" if why else f" (exit {row['exit']}, {row['seconds']}s)"
         emit.say(f"{index}. {item.step.id} — {row['state']}{detail}")
@@ -325,21 +385,14 @@ def _execute(project: Path, steps: list[Planned]) -> list[dict]:
     return rows
 
 
+def _execute(project: Path, steps: list[Planned]) -> list[dict]:
+    """Every step dispatched as declared; a failed `stop` step leaves the rest `skipped`."""
+    return _walk(project, steps, _execute_step)
+
+
 def _walk_gates(project: Path, steps: list[Planned]) -> list[dict]:
     """`--stub`: each gate and nothing else, recorded in the same rows a real run writes."""
-    rows: list[dict] = []
-    stopped = False
-    for index, item in enumerate(steps, 1):
-        if stopped:
-            rows.append(_row(item, state="skipped", exit_code=None, seconds=0.0, attempts=0))
-            emit.say(f"{index}. {item.step.id} — skipped")
-            continue
-        exit_code, seconds = _gate(project, item.step.gate)
-        state, why = ("ran", None) if exit_code == 0 else ("failed", "gate")
-        rows.append(_row(item, state=state, exit_code=exit_code, seconds=seconds, reason=why))
-        emit.say(f"{index}. {item.step.id} — {state} (exit {exit_code}, {seconds}s)")
-        stopped = state == "failed" and item.step.on_failure != "continue"
-    return rows
+    return _walk(project, steps, _stub_step)
 
 
 def _record(project: Path, workflow: Workflow, rows: list[dict],
