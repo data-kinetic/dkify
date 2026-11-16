@@ -46,8 +46,10 @@ def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = Non
     agents = [a for a in cfg.get("agents", []) if a in render.AGENTS]
     commands = render.load_sources("commands", project)
     command_lines = "\n".join(f"- `/{c.name}` — {c.meta.get('description', '').strip()}" for c in commands)
-    if "codex" in agents:
-        command_lines = ("In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name`): "
+    by_name = [name for name, key in (("Codex", "codex"), ("Antigravity", "agy")) if key in agents]
+    if by_name:
+        how = "Codex runs skills as `$name`" if "codex" in agents else "Antigravity runs skills by name"
+        command_lines = (f"In {' and '.join(by_name)}, type `$dk-<name>` instead of `/dk-<name>` ({how}): "
                          "`$dk-plan`, `$dk-auto <brief>`. Read every `/dk-…` below and in dkify's output that way.\n\n"
                          + command_lines)
     tags = cfg.get("tags") or {}
@@ -74,6 +76,8 @@ def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = Non
         "claude": "Claude Code: hooks block (exit 2) edits without a plan and feed tag violations back.",
         "codex": "Codex: the same hooks, after you approve them once in `/hooks` (untrusted projects skip them).",
         "omp": "OMP: the `.omp/extensions/dkify.ts` extension blocks and feeds back the same way.",
+        "agy": "Antigravity: `.agents/hooks.json` blocks and feeds back the same way, once its event names are "
+               "confirmed (they are unverified; `.agents/rules/dkify.md` says so).",
     }
     enforcement = "\n".join(f"- {rows[a]}" for a in agents)
     enforcement += "\n- CI (`dkify check`) runs the same gates on every PR, whoever wrote it; it fails closed."

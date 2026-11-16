@@ -319,7 +319,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("init", help="make this repo a dkify project (<1s, offline, atomic)")
     p.add_argument("path", nargs="?", default=".")
-    p.add_argument("--agents", help="comma list: claude,codex,omp (default from config)")
+    p.add_argument("--agents", help="comma list: claude,codex,agy,omp (default from config)")
     p.add_argument("--force", action="store_true", help="re-run on an existing project")
     p.add_argument("--ci", action="store_true",
                    help="also write .github/workflows/dk.yml (default: only when .github/ exists or ci = true)")
@@ -409,7 +409,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("hook", help="agent hook entry point (reads the hook payload on stdin)")
     p.add_argument("name", choices=["plan-gate", "tag-gate", "brief", "stop", "session-end", "prompt"])
-    p.add_argument("--agent", choices=["claude", "codex", "omp"], help="the calling agent, so messages use its syntax")
+    p.add_argument("--agent", choices=["claude", "codex", "agy", "omp"], help="the calling agent, so messages use its syntax")
     p.set_defaults(fn=cmd_hook)
     return parser
 

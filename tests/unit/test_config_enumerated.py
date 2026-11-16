@@ -37,15 +37,16 @@ def test_the_sets_are_the_ones_the_code_branches_on() -> None:
     ("guards.plan_gate", "Branch", "guards.plan_gate = 'Branch' is none of: branch, feature, off"),
     ("marketplace.dk_names", "true", "marketplace.dk_names = 'true' is none of: auto, true, false"),  # the string
     ("marketplace.dk_names", 1, "marketplace.dk_names = 1 is none of: auto, true, false"),  # 1 == True in Python
-    ("agents", ["claude", "cluade"], "agents = ['claude', 'cluade'] is not a list of: claude, codex, omp"),
-    ("agents", "claude", "agents = 'claude' is not a list of: claude, codex, omp"),
+    ("agents", ["claude", "cluade"], "agents = ['claude', 'cluade'] is not a list of: claude, codex, agy, omp"),
+    ("agents", "claude", "agents = 'claude' is not a list of: claude, codex, agy, omp"),
 ])
 def test_a_value_outside_the_set_is_named_with_the_set(key, value, named) -> None:
     assert config.wrong(key, value) == named
 
 
 @pytest.mark.parametrize("key,value", [("guards.plan_gate", "off"), ("marketplace.dk_names", False), ("agents", []),
-                                       ("agents", ["omp", "claude"]), ("tags.NOLOG.active", "many"), ("lanes.mid.claude", "x")])
+                                       ("agents", ["omp", "claude"]), ("agents", ["agy"]), ("tags.NOLOG.active", "many"),
+                                       ("lanes.mid.claude", "x")])
 def test_a_value_of_the_set_and_any_value_of_a_free_key_pass(key, value) -> None:
     assert config.wrong(key, value) is None
 
@@ -92,7 +93,7 @@ def test_a_refusal_names_the_layer_file_and_the_command_that_mends_it(tmp_path: 
     with pytest.raises(config.ConfigError) as caught:
         config.choice(cfg, "agents", [])
     assert str(caught.value) == (
-        f"agents = ['cluade'] is not a list of: claude, codex, omp (set in the project layer, {tmp_path}/.dk/config.toml); "
+        f"agents = ['cluade'] is not a list of: claude, codex, agy, omp (set in the project layer, {tmp_path}/.dk/config.toml); "
         """fix: `dkify config set agents '["claude", "codex"]'` or `dkify config unset agents`""")
     assert config.parse_value('["claude", "codex"]') == ["claude", "codex"]  # what the shell hands `config set`
     assert config.refusal({"agents": ["cluade"]}, "agents", "why") == "why"  # no layers known: no file to name

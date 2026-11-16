@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PATH=\"${DKIFY_HOME:-$HOME/.dk}/bin:$PATH\" dkify hook plan-gate --agent agy",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PATH=\"${DKIFY_HOME:-$HOME/.dk}/bin:$PATH\" dkify hook tag-gate --agent agy",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PATH=\"${DKIFY_HOME:-$HOME/.dk}/bin:$PATH\" dkify hook stop --agent agy",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

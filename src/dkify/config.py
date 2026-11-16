@@ -24,7 +24,7 @@ FREE_TABLES = ("tags", "gates.extra", "lanes", "harness", "plugins")
 # read as one of them: `config set` and `config get` refuse it, `check` and `doctor` name it, and whatever
 # reads the key stops (`choice`). Each word is in the key's comment in the defaults (a test holds that).
 CHOICES: dict[str, tuple] = {
-    "agents": ("claude", "codex", "omp"),
+    "agents": ("claude", "codex", "agy", "omp"),
     "stack": ("auto", "python", "uv-workspace", "node", "go", "rust", "none"),
     "attribution": ("none", "dkify"),
     "guards.plan_gate": ("branch", "feature", "off"),

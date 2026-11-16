@@ -3,6 +3,8 @@
 One canonical body per command (`share/commands/<name>.md`) becomes:
     claude  .claude/skills/<name>/SKILL.md   + .claude/agents/dk-*.md
     codex   .agents/skills/<name>/SKILL.md   + .codex/agents/dk-*.toml
+    agy     .agents/skills/<name>/SKILL.md (shared with Codex) + .agents/rules/dkify.md,
+            .agents/hooks.json
     omp     reads .claude/skills and .agents/skills itself; gets .omp/agents/dk-*.md
 
 The override is exact because it is resolved HERE (paths.resolve), not by agent
@@ -22,7 +24,10 @@ from pathlib import Path
 
 from dkify import paths
 
-AGENTS = ("claude", "codex", "omp")
+AGENTS = ("claude", "codex", "agy", "omp")
+# Agents whose skills are invoked by name rather than through a slash command. Antigravity has no slash
+# command for a skill and shares `.agents/skills` with Codex, so it reads the same `$dk-<name>` text (#521).
+BY_NAME = ("codex", "agy")
 _ONLY = re.compile(r"<!-- only:([a-z,]+) -->\n?(.*?)<!-- /only -->\n?", re.S)
 
 
@@ -68,12 +73,12 @@ COMMAND_REF = re.compile(r"(?<![\w./$-])/(dk-[a-z][a-z0-9-]*|lessons-learned)(?!
 
 
 def invocation(command: str, agent: str) -> str:
-    return f"${command}" if agent == "codex" else f"/{command}"
+    return f"${command}" if agent in BY_NAME else f"/{command}"
 
 
 def for_agent(body: str, agent: str) -> str:
     body = _ONLY.sub(lambda m: m.group(2) if agent in m.group(1).split(",") else "", body)
-    return COMMAND_REF.sub(lambda m: invocation(m.group(1), agent), body) if agent == "codex" else body
+    return COMMAND_REF.sub(lambda m: invocation(m.group(1), agent), body) if agent in BY_NAME else body
 
 
 def _frontmatter(fields: dict) -> str:
@@ -131,12 +136,15 @@ def worker_files(src: Source, agent: str, cfg: dict) -> dict[str, str]:
 
 
 def skill_dirs_for(agents: list[str]) -> list[tuple[str, str]]:
-    """(skills dir, agent flavour) pairs: OMP reads .claude/skills and .agents/skills itself."""
+    """(skills dir, agent flavour) pairs: OMP reads .claude/skills and .agents/skills itself, and Antigravity
+    reads .agents/skills. One flavour per directory, as before: Claude, else Codex, else Antigravity, else OMP."""
     dirs = []
     if "claude" in agents:
         dirs.append((".claude/skills", "claude"))
-    if "codex" in agents or ("omp" in agents and "claude" not in agents):
-        dirs.append((".agents/skills", "codex" if "codex" in agents else "omp"))
+    if "codex" in agents or "agy" in agents:
+        dirs.append((".agents/skills", "codex" if "codex" in agents else "agy"))
+    elif "omp" in agents and "claude" not in agents:  # OMP reads .claude/skills itself when Claude is configured
+        dirs.append((".agents/skills", "omp"))
     return dirs
 
 
@@ -171,6 +179,12 @@ def render_all(project: Path, cfg: dict, *, lock_entries: dict | None = None,
         ext = paths.resolve("hooks/omp-dkify.ts", project)
         if ext:
             files[".omp/extensions/dkify.ts"] = (ext[1].read_text(), f"{ext[0]}:hooks/omp-dkify.ts")
+    if "agy" in agents:  # Antigravity has no AGENTS.md include: a rules file points at it, and hooks.json calls `dkify hook`
+        for rel, source in ((".agents/rules/dkify.md", "hooks/agy-dkify.rules.md"),
+                            (".agents/hooks.json", "hooks/agy-dkify.hooks.json")):
+            found = paths.resolve(source, project)
+            if found:
+                files[rel] = (found[1].read_text(), f"{found[0]}:{source}")
     if cfg.get("docs"):
         for name, (label, path) in paths.list_shared("docs", project, ".md").items():
             files[f".dk/docs/{name}"] = (path.read_text(), f"{label}:docs/{name}")
@@ -183,10 +197,12 @@ def owned_globs(cfg: dict) -> list[str]:
     globs = [".dk/runs/", ".dk/config.local.toml", ".dk/.sync.json"]
     if "claude" in agents:
         globs += [".claude/skills/dk-*/", ".claude/skills/lessons-learned/", ".claude/agents/dk-*.md"]
-    if "codex" in agents or "omp" in agents:
+    if any(a in agents for a in ("codex", "agy", "omp")):
         globs += [".agents/skills/dk-*/", ".agents/skills/lessons-learned/"]
     if "codex" in agents:
         globs += [".codex/agents/dk-*.toml", ".codex/rules/dkify.rules"]
+    if "agy" in agents:
+        globs += [".agents/rules/dkify.md", ".agents/hooks.json"]
     if "omp" in agents:
         pass  # nothing under .omp/ is ignored: OMP skips gitignored extensions (L0 spike 4)
     return globs

@@ -47,7 +47,8 @@ PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".d
 # were silently left uncommitted when these sat in PIPELINE_PATHS.
 SYNC_MANAGED = ("AGENTS.md", "CLAUDE.md", ".gitignore", ".gitattributes", ".env.example", ".claude/settings.json",
                 ".claude/settings.local.json", ".codex/hooks.json", ".claude/skills/", ".agents/skills/",
-                ".claude/agents/", ".codex/agents/", ".omp/agents/", ".omp/extensions/")
+                ".agents/rules/", ".agents/hooks.json", ".claude/agents/", ".codex/agents/", ".omp/agents/",
+                ".omp/extensions/")
 KIND_LANE = {"setup": "fast", "test": "fast", "docs": "docs", "refactor": "premium", "code": "mid"}
 SUBJECT_MAX = 72
 

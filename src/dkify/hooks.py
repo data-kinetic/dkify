@@ -23,12 +23,12 @@ from pathlib import Path
 from dkify import paths
 
 BLOCK = 2
-AGENT = None  # set by run(): "codex" when Codex's hook entry says --agent codex
+AGENT = None  # set by run(): "codex" or "agy" when the hook entry says --agent <name>
 
 
 def cmd(name: str) -> str:
-    """How the calling agent runs a dkify command: Codex `$dk-plan`, everyone else `/dk-plan` (#521)."""
-    return f"${name}" if AGENT == "codex" else f"/{name}"
+    """How the calling agent runs a dkify command: Codex and Antigravity `$dk-plan`, everyone else `/dk-plan` (#521)."""
+    return f"${name}" if AGENT in ("codex", "agy") else f"/{name}"
 PRE_PLAN = {"spec.md", "plan.md", "research.md", "data-model.md", "quickstart.md", "clarify.md", "README.md"}
 PRE_PLAN_DIRS = {"checklists", "contracts", "memory"}
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.M)

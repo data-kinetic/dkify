@@ -406,6 +406,20 @@ def sync_registered() -> int:
 # --------------------------------------------------------------------------- init
 
 
+NEXT_NAMES = {"codex": "Codex", "agy": "Antigravity"}
+
+
+def next_steps(chosen: list[str]) -> str:
+    """How each configured agent starts: `/dk-<name>` for a slash command, `$dk-<name>` for a skill run by name
+    (render.BY_NAME). At most one slash line: OMP reads Claude's skills and needs none of its own."""
+    guides = (["claude"] if set(chosen) - set(render.BY_NAME) else []) + [a for a in render.BY_NAME if a in chosen]
+    guides = guides or ["claude"]
+
+    def say(a: str) -> str:
+        return f"{render.invocation('dk-constitution', a)}, then {render.invocation('dk-specify', a)} <brief>"
+    return say(guides[0]) + "".join(f"; in {NEXT_NAMES[a]}: {say(a)}" for a in guides[1:])
+
+
 def _permission_hint(exc: BaseException) -> str:
     """#520: an agent's sandbox often protects .agents/, .codex/, .omp/ or .claude/ even when the project
     itself is writable; say which directory, and that the fix is outside dkify."""
@@ -501,9 +515,7 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
     emit.result(
         {"project": str(root), "agents": chosen, "files_created": created, "elapsed_s": round(elapsed, 3)},
         f"dkify {__version__}: {root.name} ready for {', '.join(chosen)} — {created} files, {elapsed:.2f}s.\n"
-        "Next: " + "; in Codex: ".join(f"{render.invocation('dk-constitution', a)}, then {render.invocation('dk-specify', a)} <brief>"
-                                       for a in (["claude"] if set(chosen) - {"codex"} else []) + (["codex"] if "codex" in chosen else []))
-        + "."
+        "Next: " + next_steps(chosen) + "."
         + ("\nCodex: open this repo in codex once, trust the project and approve dkify's hooks in /hooks;"
            " until then only CI guards Codex edits." if "codex" in chosen else ""),
     )

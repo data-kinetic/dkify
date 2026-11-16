@@ -1,6 +1,6 @@
 # dkify
 
-Spec-driven development for **Claude Code, Codex and OMP**. The agent does the work, natively, in its own session. `dkify` **reports and verifies**: what is true about your tasks, which can run in parallel, whether the gates pass, and what happened.
+Spec-driven development for **Claude Code, Codex, OMP and Google Antigravity**. The agent does the work, natively, in its own session. `dkify` **reports and verifies**: what is true about your tasks, which can run in parallel, whether the gates pass, and what happened.
 
 **Current beta: 3.21.3.** Start with [the getting-started guide](GETTING_STARTED.md) for access, installation, agent setup and your first verified feature. Install from `main`; `dkify --version` identifies the version and commit. Versions are git tags (`vX.Y.Z`); see [CHANGELOG.md](CHANGELOG.md). There are no published wheels or GitHub Releases. Container instructions are in [containers/dkify/README.md](containers/dkify/README.md).
 
@@ -24,7 +24,7 @@ bash install.sh
 export PATH="$(uv tool dir --bin):$PATH"
 dkify --version
 cd /path/to/your-repo
-dkify init --agents codex             # choose claude, codex, omp or a comma-separated list
+dkify init --agents codex             # choose claude, codex, agy (Antigravity), omp, or a comma-separated list
 dkify doctor
 ```
 
@@ -43,7 +43,7 @@ On dkify 3.x (`.dk/config.yaml`)? `dkify adopt` is retired in 3.9: migrate with 
 
 For a first feature in Codex, run `$dk-auto <brief>`, review the generated spec, assumptions, plan and tasks, then run `$dk-build`. `dk-auto` plans; `dk-build` implements, verifies and reviews the work, checkpointing progress so it can resume. For larger features, `$dk-stage init` groups tasks into stages sized for PRs; `status`, `next` and `resume` report progress and the next action. Build initializes stages when needed.
 
-Run these in your agent. In **Codex**, replace `/dk-` with `$dk-` (for example `$dk-auto`); Claude uses the slash syntax below. In OMP, invoke the loaded skills through its skill interface.
+Run these in your agent. In **Codex** and **Antigravity**, replace `/dk-` with `$dk-` (for example `$dk-auto`); Claude uses the slash syntax below. In OMP, invoke the loaded skills through its skill interface.
 
 1. `/dk-constitution`, once per project.
 2. `/dk-specify <brief>` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze`.
