@@ -239,6 +239,8 @@ def rule_budget(doc: Document) -> Violation | None:
 def rule_workstreams(doc: Document) -> Violation | None:
     blocks = doc.workstreams()
     if not blocks:
+        if str(doc.meta.get("kind") or "") == "ops":
+            return None  # a day's Log is the plan; a workstream block is optional
         return Violation("intent.workstreams", doc.line_of("## Workstreams"), "no workstreams",
                          "add one `### W1. <title> (P1)` block, with Problem, Do, Don't, Done when and Risk")
     if len(blocks) > 5:

@@ -515,7 +515,7 @@ class Unjudged(str):
     and `not_judged` says so where the person sees it."""
 
 
-OPS_OPEN = ("ready", "in_progress")
+OPS_OPEN = ("ready", "in-progress")
 
 
 def open_ops_intent(root: Path) -> bool:
@@ -604,15 +604,11 @@ def plan_gate(root: Path, payload: dict) -> int:
         return 0  # nothing written (most shell calls): no config, no git, within the hook budget
     from dkify import config  # tomllib only
 
-    cfg = config.load(root)[0]
-    mode = config.choice(cfg, "guards.plan_gate", "branch")  # a misspelt one: config_stop blocks
-    if mode == "off":
-        return 0
-    records = [str(pattern) for pattern in (config.get(cfg, "guards.record_paths", []) or [])]
     cwd, why, unjudged = Path(payload.get("cwd") or "."), "", []
     tool_input = payload.get("tool_input") or {}
     if isinstance(workdir := tool_input.get("workdir") or tool_input.get("cwd"), str):
         cwd = cwd / workdir  # a Codex shell call's own directory (#889), joined onto the session's as Codex does
+    gates: dict[Path, tuple[object, list[str]]] = {}
     for raw in edited_paths(payload):
         path = (cwd / raw).resolve()  # Codex patch paths are relative to the session's cwd
         # Judge the file against the project that owns it: a swarm worktree nested under
@@ -622,6 +618,13 @@ def plan_gate(root: Path, payload: dict) -> int:
             rel = str(path.relative_to(owner))
         except ValueError:
             continue  # outside the project: not this gate's business
+        if owner not in gates:  # the project's own config, not the caller's: a nested project sets its mode
+            cfg = config.load(owner)[0]
+            mode = config.choice(cfg, "guards.plan_gate", "branch")  # a misspelt one: config_stop blocks
+            gates[owner] = (mode, [str(p) for p in (config.get(cfg, "guards.record_paths", []) or [])])
+        mode, records = gates[owner]
+        if mode == "off":
+            continue
         if records and any(PurePosixPath(rel).match(pattern) for pattern in records):
             continue  # a record, not code: its own dated protocol governs it
         reason = plan_gate_reason(owner, rel, mode)

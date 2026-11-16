@@ -9,6 +9,7 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
   the gate compared against `HEAD~1` and the second ordinary commit of the day lost its plan.
 - **`guards.record_paths`** (default empty) exempts record globs such as `state/**`, `team/**` and `reports/**`
   from the gate; source and config paths stay gated.
+- **An ops brief needs no workstreams**: its `Log` is the plan (`dkify intent check` passes with zero workstreams).
 - **The ops appendix is a `Log`**: dated bullets with the command and output that prove each change, and an
   optional `Access` section. The old `Environments and access (kind: ops)` heading is still accepted.
 

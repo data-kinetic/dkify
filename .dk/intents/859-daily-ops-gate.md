@@ -40,10 +40,10 @@ so they can keep the records true without writing a feature intent per row.
 ### W1. An open ops intent is the day's plan (P1)
 
 - **Problem:** the branch rule's commit-distance window blocks the second ordinary commit of a daily-ops day.
-- **Do:** accept an existing `.dk/intents/*.md` with `kind: ops` and `status: ready|in_progress` before the git
+- **Do:** accept an existing `.dk/intents/*.md` with `kind: ops` and `status: ready|in-progress` before the git
   window is consulted; leave every other kind unchanged.
 - **Don't:** expire the brief by date, or accept draft/done ops intents.
-- **Done when:** `test_an_open_ops_intent_plans_the_whole_day` passes and a `done` ops brief still blocks.
+- **Done when:** `test_an_open_ops_intent_plans_the_whole_day` passes and a `done` ops brief still blocks; an ops brief with no workstreams passes `dkify intent check`.
 - **Risk:** low; it widens one gate, no writes.
 
 ### W2. Record paths are not gated (P1)
