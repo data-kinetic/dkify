@@ -43,7 +43,7 @@ so they can keep the records true without writing a feature intent per row.
 - **Do:** accept an existing `.dk/intents/*.md` with `kind: ops` and `status: ready|in-progress` before the git
   window is consulted; leave every other kind unchanged.
 - **Don't:** expire the brief by date, or accept draft/done ops intents.
-- **Done when:** `test_an_open_ops_intent_plans_the_whole_day` passes and a `done` ops brief still blocks; an ops brief with no workstreams passes `dkify intent check`.
+- **Done when:** `test_an_open_ops_intent_plans_the_whole_day` passes; a `done` brief still blocks and an ops brief needs no workstreams.
 - **Risk:** low; it widens one gate, no writes.
 
 ### W2. Record paths are not gated (P1)
