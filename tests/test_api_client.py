@@ -234,3 +234,25 @@ def test_api_clear_removes_the_file_and_says_when_there_was_none(home, capsys) -
     assert "removed" in capsys.readouterr().out and not api.config_path().exists()
     assert cli.main(["api", "clear"]) == 0
     assert "nothing stored" in capsys.readouterr().out
+
+
+def test_an_org_is_sent_on_every_request(monkeypatch) -> None:
+    fake = install(monkeypatch, Answer(200, b"{}"))
+    api.ApiClient(URL, KEY, org="org_123").get("/v1/orgs")
+    headers = fake.requests[0].headers
+    assert headers["X-dk-org"] == "org_123"
+    assert headers["X-dk-org-id"] == "org_123"
+
+
+def test_a_world_readable_credential_file_is_refused(home) -> None:
+    path = api.save_config(URL, KEY, "org_123")
+    path.chmod(0o644)
+    with pytest.raises(api.ApiConfigError, match="readable by others"):
+        api.load_config()
+
+
+def test_connect_stores_the_org(home, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(home))
+    args = cli.build_parser().parse_args(["api", "connect", "--url", URL, "--key", KEY, "--org", "org_123"])
+    assert args.fn(args) == 0
+    assert api.load_config()["org"] == "org_123"

@@ -80,7 +80,7 @@ def findings(project: Path, data: bytes) -> list[dict]:
 def re_read(repository_id: str) -> str:
     """The command that re-reads the declaration. The key is a reference to the environment, never a value."""
     return (f'curl -fsS -X POST "$DK_API_URL/v1/repositories/{repository_id or ":id"}/profile" '
-            '-H "Authorization: Bearer $DK_API_KEY" -H "Idempotency-Key: $(date +%s)"')
+            '-H "Authorization: Bearer $DK_API_KEY" -H "Idempotency-Key: $(git rev-parse HEAD)"')
 
 
 def register(client: api.ApiClient, repository_name: str, installation_id: int, data: bytes) -> dict:

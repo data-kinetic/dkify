@@ -26,6 +26,7 @@ from dkify import __version__
 
 URL_ENV = "DK_API_URL"
 KEY_ENV = "DK_API_KEY"
+ORG_ENV = "DK_API_ORG"
 DEFAULT_TIMEOUT = 30.0
 #: ~/.config is the platform's own convention; the directory and the file are the credential's only home
 CONFIG_DIR = Path(".config") / "dkify"
@@ -83,16 +84,22 @@ def load_config() -> dict:
         return {}
     except OSError as exc:
         raise ApiConfigError(f"cannot read {path}: {exc.strerror or exc}") from None
+    mode = path.stat().st_mode & 0o777
+    if mode & 0o077:
+        raise ApiConfigError(
+            f"{path} is {oct(mode)}: the API key must not be readable by others; "
+            f"chmod 600 {path} or run `dkify api connect --url … --key …` again")
     try:
         stored = json.loads(text)
     except ValueError:
         raise ApiConfigError(f"{path} is not JSON: run `dkify api connect --url … --key …` again") from None
     if not isinstance(stored, dict):
         raise ApiConfigError(f"{path} is not a JSON object: run `dkify api connect --url … --key …` again")
-    return {name: value for name, value in stored.items() if name in ("url", "key") and isinstance(value, str)}
+    return {name: value for name, value in stored.items()
+            if name in ("url", "key", "org") and isinstance(value, str)}
 
 
-def save_config(url: str, key: str) -> Path:
+def save_config(url: str, key: str, org: str | None = None) -> Path:
     """Write the credential file 0600 inside a 0700 directory — the only place a key is ever written. The write is
     temp-then-replace, so a reader never sees half a credential."""
     path = config_path()
@@ -104,7 +111,7 @@ def save_config(url: str, key: str) -> Path:
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
             with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                json.dump({"url": url, "key": key}, handle)
+                json.dump({"url": url, "key": key, **({"org": org} if org else {})}, handle)
                 handle.write("\n")
             os.chmod(temporary, 0o600)  # O_CREAT's mode is masked by the umask; the file is exactly 0600
             os.replace(temporary, path)
@@ -135,6 +142,11 @@ def configured(url: str | None = None) -> tuple[str | None, str | None]:
             os.environ.get(KEY_ENV) or stored.get("key"))
 
 
+def configured_org() -> str | None:
+    """The org whose header every request carries: the environment, then the stored file."""
+    return os.environ.get(ORG_ENV) or load_config().get("org")
+
+
 def client(url: str | None = None) -> ApiClient:
     """The configured client. A missing URL or key is a usage error, not a transport error."""
     base, key = configured(url)
@@ -144,7 +156,7 @@ def client(url: str | None = None) -> ApiClient:
         raise ApiConfigError(f"no API key: set {KEY_ENV}, or run `dkify api connect --url … --key …`")
     if not base.startswith(("http://", "https://")):
         raise ApiConfigError(f"the API URL must be absolute http(s), not {base!r}")
-    return ApiClient(base, key)
+    return ApiClient(base, key, org=configured_org())
 
 
 # ----------------------------------------------------------------------------- the client
@@ -168,9 +180,11 @@ def opener() -> urllib.request.OpenerDirector:
 class ApiClient:
     """One origin, one credential: `get` and `post`, and nothing printed. `post` sends `Idempotency-Key` when given."""
 
-    def __init__(self, base_url: str, key: str, *, timeout: float = DEFAULT_TIMEOUT) -> None:
+    def __init__(self, base_url: str, key: str, *, org: str | None = None,
+                 timeout: float = DEFAULT_TIMEOUT) -> None:
         self.base_url = base_url.rstrip("/")
         self.key = key
+        self.org = org
         self.timeout = timeout
 
     def __repr__(self) -> str:  # a key in a traceback or a debugger view is a leaked key
@@ -188,6 +202,11 @@ class ApiClient:
         data = None if body is None else json.dumps(body).encode("utf-8")
         headers = {"Accept": "application/json", "Authorization": f"Bearer {self.key}",
                    "User-Agent": f"dkify/{__version__}"}
+        if self.org:
+            # The guard reads x-dk-org; the ingest controller reads x-dk-org-id (issue #383). Send both until the
+            # server names one, so an org API key works on every route.
+            headers["x-dk-org"] = self.org
+            headers["x-dk-org-id"] = self.org
         if data is not None:
             headers["Content-Type"] = "application/json"
         if idempotency_key is not None:

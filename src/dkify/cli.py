@@ -170,13 +170,15 @@ def cmd_api(args: argparse.Namespace) -> int:
         if not url.startswith(("http://", "https://")) or not host:
             emit.event("error", f"--url must be an absolute http(s) URL, not {url!r}", log=False)
             return 2
+        org = args.org or os.environ.get(api.ORG_ENV)
         try:
-            path = api.save_config(url, key)
+            path = api.save_config(url, key, org)
         except api.ApiConfigError as exc:
             emit.event("error", str(exc), log=False)
             return 2
-        emit.result({"url": url, "path": str(path), "mode": "0600"},
-                    f"stored the URL and the API key for {url} in {path} (0600)")
+        emit.result({"url": url, "org": org, "path": str(path), "mode": "0600"},
+                    f"stored the URL and the API key for {url} in {path} (0600)" +
+                    (f", org {org}" if org else " (no org: pass --org for org API calls)"))
         return 0
     if args.api_action == "clear":
         try:
@@ -200,11 +202,14 @@ def cmd_api(args: argparse.Namespace) -> int:
     key = os.environ.get(api.KEY_ENV) or stored.get("key")
     url_source = "environment" if os.environ.get(api.URL_ENV) else ("file" if stored.get("url") else None)
     key_source = "environment" if os.environ.get(api.KEY_ENV) else ("file" if stored.get("key") else None)
+    org = os.environ.get(api.ORG_ENV) or stored.get("org")
+    org_source = "environment" if os.environ.get(api.ORG_ENV) else ("file" if stored.get("org") else None)
     mode = oct(path.stat().st_mode & 0o777) if path.exists() else None
     payload = {"url": url, "url_source": url_source, "key": "set" if key else "unset", "key_source": key_source,
-               "config": str(path), "config_mode": mode}
+               "org": org, "org_source": org_source, "config": str(path), "config_mode": mode}
     lines = [f"url: {url or '(none)'}" + (f"  [{url_source}]" if url_source else ""),
              f"key: {'set' if key else '(none)'}" + (f"  [{key_source}]" if key_source else ""),
+             f"org: {org or '(none)'}" + (f"  [{org_source}]" if org_source else ""),
              f"config: {path}" + ("" if mode is None else f"  ({mode})")]
     if mode not in (None, "0o600"):
         emit.warn(f"{path} is {mode}, not 0600: `dkify api connect` rewrites it privately")
@@ -393,6 +398,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--url", required=True, metavar="URL", help="the API base URL, e.g. https://api.stage.datakinetic.com")
     c.add_argument("--key", metavar="KEY",
                    help="the org API key (default: DK_API_KEY, so the key stays out of the shell history)")
+    c.add_argument("--org", metavar="ORG",
+                   help="the org id every request names (default: DK_API_ORG); sent as x-dk-org")
     c.set_defaults(fn=cmd_api)
     api_actions.add_parser("status", help="which URL and key dkify would use, and where each came from").set_defaults(fn=cmd_api)
     api_actions.add_parser("clear", help="remove the stored credential (the environment is not touched)").set_defaults(fn=cmd_api)

@@ -189,3 +189,9 @@ def test_the_remote_reduction_reads_the_shapes_git_writes() -> None:
     assert onboard.full_name("ssh://git@github.com/data-kinetic/dk") == "data-kinetic/dk"
     assert onboard.full_name("git@github.com:data-kinetic/dk\n") == "data-kinetic/dk"
     assert onboard.full_name("/srv/git/dk.git") is None
+
+
+def test_the_re_read_command_uses_a_stable_idempotency_key() -> None:
+    command = onboard.re_read("repo_123")
+    assert "$(date +%s)" not in command
+    assert "git rev-parse HEAD" in command
