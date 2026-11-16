@@ -31,7 +31,12 @@ Update the digest-pinned Python base, uv image and Dockerfile frontend in `Docke
 
 The release workflow validates tag/version/main ancestry, verifies reproducibility and smoke behavior before publishing, refuses to move existing tags, and records the digest, provenance and SBOM links in the run summary and 90-day `release-image-record` artifact. Retry a failed authorized release on the same tag only after checking its retained evidence; an already matching digest is a no-op. Never replace a conflicting tag.
 
-GitHub Releases and standalone wheel publication remain frozen until the owner clears the backlog. Container builds and this relocation do not authorize publication, registry visibility changes or any other release action. See [the project guide](../../README.md), [upgrade guidance](../../UPGRADING.md) and [licensing](../../LICENSING.md).
+GitHub Releases are cut from the tag (owner lifted the 2026-10-21 freeze on 2026-11-16; `v3.22.0` was the first), with
+the package's changelog section as the notes and the image digest named in them. Standalone wheel publication is still
+not enabled — the `package-release` workflow is disabled — so a release carries no wheel assets. Publishing the image
+and its release does not authorize a registry visibility change or any other release action beyond the tag it names.
+See [the project guide](../../README.md), [upgrade guidance](../../UPGRADING.md) and
+[licensing](../../LICENSING.md).
 
 ## Consume a published image
 

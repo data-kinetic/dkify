@@ -376,3 +376,15 @@ lines under `src/dkify` — ten lines of headroom — so a 41-line correctness f
 rebase made unreachable must read superseded, not awaiting merge) could not land without cramming. The budget's purpose
 is to make growth deliberate, not to force a weaker fix; the next raise wants the same evidence: the count, the change
 that needs it, and the owner's word.
+
+## D-20261116-github-releases-lifted — a GitHub Release is cut from the tag (2026-11-16)
+
+**Decision**: the owner lifted the 2026-10-05 / 2026-10-21 freeze on GitHub Releases. A release is created from the
+tag `tag-version` produces, with the package's `CHANGELOG.md` section as its notes and the image digest named in them;
+`v3.22.0` (`2be069fc…`, image `sha256:cada272c…`) was the first. `package-release` stays disabled, so a release
+carries no wheel assets and installs still come from `main` or `DKIFY_REF=vX.Y.Z` through `install.sh`.
+**Why**: the first release of the line was authorised and created on 2026-11-16, while `AGENTS.md` stated the ban
+twice and both `tag-version.yml` and `containers/dkify/README.md` still called releases frozen — a record that would
+stop the next agent from doing what the owner had asked for.
+**Consequences**: supersedes the release-freeze sentence in D-20261021-era notes and in intent 016; wheels remain a
+separate deliberate change. Publishing a release authorises nothing beyond the tag it names.
