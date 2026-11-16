@@ -22,8 +22,11 @@ This repo is **the dkify tool**. Start with [the development guide](docs/develop
 ## Versions and releases
 
 - The version is `pyproject.toml`'s, mirrored in `src/dkify/__init__.py` for the `--version` fast path (a test holds them equal); `dkify --version` adds the commit. **Bump it only when asked:** `uv run scripts/bump_version.py patch|minor|major|X.Y.Z --dry-run`, then the same with `--pr`. When that PR merges, `.github/workflows/tag-version.yml` tags `main` `vX.Y.Z`.
-- **No wheels** until the PR and issue backlog is clear (owner, 2026-10-05). The `package-release` workflow is disabled. Installs come from `main` (or `DKIFY_REF=vX.Y.Z`) through `install.sh`.
-- **No wheels and no GitHub releases** until the PR and issue backlog is clear (owner, 2026-10-05). The `package-release` workflow is disabled. Installs come from `main` (or `DKIFY_REF=vX.Y.Z`) through `install.sh`.
+- **Releases.** GitHub Releases are cut from the tag: `v3.22.0` (2026-11-16) was the first, and it carries the
+  package's changelog section as its notes plus the image digest. The 2026-10-05/2026-10-21 freeze on GitHub Releases
+  is **lifted** (owner, 2026-11-16). The `package-release` workflow stays disabled until it is re-enabled
+  deliberately, so no wheel assets are attached: installs come from `main` (or `DKIFY_REF=vX.Y.Z`) through
+  `install.sh`.
 - **Release images.** From the first release after feature 675, tag-version dispatches release-image to publish a digest-pinned GHCR image with provenance and SBOMs. The digest and notes go to the run summary and the 90-day release-image-record artifact. Every PR builds and smoke-tests both platforms. See `containers/dkify/README.md` for the owner’s release steps and consumer pins.
 - **3.x is frozen:** `release/3.0` takes security fixes only. Work goes to `main`, under epic #553.
 
