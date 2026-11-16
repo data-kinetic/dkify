@@ -2,8 +2,12 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
-## Unreleased
+## 3.23.0 (2026-11-16)
 
+- **An org API key now reaches every route.** `ApiClient` sends both `x-dk-org` and `x-dk-org-id` when an org is
+  configured, so the guard and the ingest controller agree (#444). `dkify api connect` accepts `DK_API_ORG`; a
+  credential file readable by others is refused rather than warned about (#391); onboard reruns key on the commit,
+  not the clock (#393).
 - **Daily operations get their own plan.** An `ops` intent with `status: ready` or `in_progress` satisfies the
   branch plan-gate for the whole day, however many commits ago it was written; before, on `main` with no upstream,
   the gate compared against `HEAD~1` and the second ordinary commit of the day lost its plan.
