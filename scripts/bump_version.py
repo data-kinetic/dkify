@@ -9,9 +9,10 @@ on it like any other PR. When it merges, .github/workflows/tag-version.yml tags 
 
 A release produces the container image ghcr.io/data-kinetic/dkify (pinned by digest, with provenance and an
 SBOM), plus image.json and notes in the workflow summary and 90-day record artifact: tag-version.yml starts
-release-image on the new tag (containers/dkify/README.md has the owner's steps). GitHub Releases and wheel release
-assets stay frozen until the backlog is clear (owner, 2026-10-05 and 2026-10-21). Install a tagged version with
-DKIFY_REF=vX.Y.Z.
+release-image on the new tag (containers/dkify/README.md has the owner's steps). A GitHub Release is cut from the same
+tag, with the package's changelog section as its notes and the image digest named in them (the owner lifted the
+2026-10-05 and 2026-10-21 freeze on 2026-11-16; v3.22.0 was the first), and wheel release assets stay unpublished
+while package-release is disabled. Install a tagged version with DKIFY_REF=vX.Y.Z.
 
     scripts/bump_version.py patch|minor|major|X.Y.Z [--dry-run] [--pr]
 """
@@ -180,7 +181,8 @@ def main(argv: list[str] | None = None) -> int:
     git("push", "-q", "-u", "origin", branch)
     subprocess.run(["gh", "pr", "create", "--base", "main", "--head", branch, "--title", f"chore(release): v{new}",
                     "--body", f"Version bump requested: {current} → **{new}**. When this merges, "
-                    f"`tag-version.yml` tags `main` as `v{new}` (tag only; releases are frozen).\n\n{section}"],
+                    f"`tag-version.yml` tags `main` as `v{new}`; the GitHub Release is cut from that tag afterwards "
+                    f"(tag only, no wheel assets).\n\n{section}"],
                    cwd=ROOT, check=True)
     return 0
 

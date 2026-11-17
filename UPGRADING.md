@@ -1,6 +1,6 @@
 # Installing and upgrading dkify
 
-There are no published wheels or GitHub Releases while the owner’s release freeze remains. **Versions are git tags** (`vX.Y.Z`, listed in [CHANGELOG.md](CHANGELOG.md)), and `main` is the default source for authorized installations. The repository is currently internal and restricted. The installer accepts branch/tag names (`DKIFY_REF=vX.Y.Z`), not arbitrary commit SHAs. A project's CI has its own pin: it builds the dkify commit written in `.github/workflows/dk.yml` and `.github/dkify.pin` (see [CI](#ci)).
+GitHub Releases are cut from the tag that `tag-version` creates — the owner lifted the 2026-10-05/2026-10-21 freeze on 2026-11-16, and `v3.22.0` was the first — with the package's changelog section as their notes and the image digest named in them. **Versions are git tags** (`vX.Y.Z`, listed in [CHANGELOG.md](CHANGELOG.md)), `main` is the default source for authorized installations, and no wheel assets are attached while the `package-release` workflow stays disabled. The repository is currently internal and restricted. The installer accepts branch/tag names (`DKIFY_REF=vX.Y.Z`), not arbitrary commit SHAs. A project's CI has its own pin: it builds the dkify commit written in `.github/workflows/dk.yml` and `.github/dkify.pin` (see [CI](#ci)).
 
 ## Install, or update
 
