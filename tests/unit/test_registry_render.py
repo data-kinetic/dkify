@@ -241,6 +241,9 @@ def test_each_host_request_renders_one_route_and_the_certificate_follows_the_set
     assert certificate["metadata"]["name"] == "ops-wildcard"
     assert certificate["spec"]["dnsNames"] == ["*.ops.datakinetic.com", "ops.datakinetic.com"]
     assert certificate["spec"]["secretName"] == "ops-wildcard-tls"
+    # FR-009: the issuer name is the one the hub's tree declares, never the edge's `letsencrypt-prod`; a render that
+    # names an issuer no cluster has produces a Certificate that silently never issues.
+    assert certificate["spec"]["issuerRef"] == {"name": "letsencrypt-dns01", "kind": "ClusterIssuer"}
 
 
 def test_a_tenant_without_a_host_request_has_no_certificate(tmp_path):

@@ -50,7 +50,9 @@ def objects(row: Row, decl: dict) -> dict[str, dict]:
         "spec": {
             "secretName": tls_secret(row.id),
             "dnsNames": [f"*.{row.domain}", row.domain],
-            "issuerRef": {"name": "letsencrypt-prod", "kind": "ClusterIssuer"},
+            # The hub's one issuer (`infra/platform/cert-manager/issuer/clusterissuer-letsencrypt-dns01.yaml`). One
+            # name in the estate: the edge's `letsencrypt-prod` was a second name for the same purpose.
+            "issuerRef": {"name": "letsencrypt-dns01", "kind": "ClusterIssuer"},
         },
     }
     return {"certificate.yaml": certificate, "route.yaml": routes}
