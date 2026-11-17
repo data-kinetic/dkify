@@ -61,11 +61,23 @@ def leg_sync(project: Path, state: dict) -> dict:
     tx = scaffold.Transaction(project, dry_run=True)
     code = 1 if live_3x else scaffold.sync(project, check=True, quiet=True, tx=tx, listed=False)
     changed = [rel for _, rel in tx.changes if rel != scaffold.SYNC_RECORD]
+    drift = [] if live_3x else scaffold.source_drift(project)
     if not state["cfg"].get("commit_renders") and not live_3x:  # renders a CI checkout lacks are no drift
         changed = (paths.git(project, "ls-files", "--", *changed) or "").split() if changed else []
         code = int(bool(changed))
-    return _leg("sync", "PASS" if code == 0 else "FAIL", "" if code == 0
-                else live_3x or "renders drifted: run `dkify sync`: " + ", ".join(changed))
+    if drift:
+        code = 1
+    detail = ""
+    if code:
+        parts = []
+        if live_3x:
+            parts.append(live_3x)
+        if drift:
+            parts.append("sources drifted: " + "; ".join(drift))
+        if changed:
+            parts.append("renders drifted: run `dkify sync`: " + ", ".join(changed))
+        detail = "; ".join(parts) or "sync failed"
+    return _leg("sync", "PASS" if code == 0 else "FAIL", detail)
 
 
 def leg_tags(project: Path, state: dict) -> dict:

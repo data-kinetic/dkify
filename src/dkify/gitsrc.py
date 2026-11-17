@@ -800,6 +800,36 @@ def _dir_release(src: Source, name: str, entry: dict, index: dict, kind: str) ->
                    index["visibility"], index.get("scope"), tuple(files))
 
 
+def dir_source_drift(name: str, row: dict) -> str | None:
+    """Why a `dir:` source no longer matches its lock pin: "changed", "is missing", "has no …", or None.
+    `sync` renders the pinned content by design; this is what `sync --check` and `dkify check` report (#961)."""
+    source = str(row.get("source") or "")
+    if not source.startswith("dir:"):
+        return None
+    from dkify.validate import INDEX_FILE, Invalid, index_entry, parse_index
+
+    root = Path(source[4:])
+    if not root.is_dir():
+        return "is missing"
+    try:
+        index = parse_index((root / INDEX_FILE).read_text(), f"{source}:{INDEX_FILE}")
+    except OSError:
+        return f"has no {INDEX_FILE}"
+    except (UnicodeDecodeError, Invalid) as exc:
+        return f"has an invalid {INDEX_FILE}: {exc}"
+    entry = index_entry(index, name)
+    if entry is None:
+        return f"no longer lists {name}"
+    try:
+        files = tracked_files(root, entry["path"], what=name)
+    except (SourceError, IntegrityError) as exc:
+        return str(exc)
+    if files is None:
+        return "is not a git working tree"
+    live = content_hash((f.relpath, f.data) for f in files)
+    return None if live == row.get("content_hash") else "changed"
+
+
 def _wrong_kind(name: str, actual: str) -> str:
     return f"{name} is a {actual}; install it with `dkify {actual} add {name}`"
 

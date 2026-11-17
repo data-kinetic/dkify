@@ -574,6 +574,24 @@ def _load_record(root: Path) -> dict:
     return record
 
 
+def source_drift(root: Path) -> list[str]:
+    """`dir:` marketplace entries whose live content no longer matches the lock. The lock stays authoritative:
+    `sync` renders the pinned content, and this names the command that re-pins (#961)."""
+    from dkify import gitsrc, lock
+
+    try:
+        rows = lock.load(root)
+    except lock.LockError:
+        return []
+    out = []
+    for name, row in sorted(rows.items()):
+        why = gitsrc.dir_source_drift(name, row)
+        if why:
+            out.append(f"{row['kind']} {name}: dir: source {why} since it was pinned; "
+                       f"run `dkify {row['kind']} update {name}`")
+    return out
+
+
 def sync(root: Path, *, check: bool = False, force: bool = False, tx: Transaction | None = None,
          quiet: bool = False, lock_entries: dict | None = None, listed: bool = True, hydrate: bool = True, preview: dict | None = None) -> int:
     """Re-render. With check=True nothing is written; the exit code says whether anything would change.

@@ -39,12 +39,18 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
-    from dkify import scaffold
+    from dkify import emit, scaffold
 
     if args.all:
         return scaffold.sync_registered()
     project = paths.require_project()
     code = scaffold.sync(project, check=args.check, force=args.force)
+    drift = scaffold.source_drift(project)  # a dir: source changed; sync renders the pinned content by design
+    if drift:
+        for line in drift:
+            emit.event("sync.source_drift", line)
+        if args.check:
+            return 1
     if code == 0 and not args.check:  # a project the registry dropped, or never had, comes back
         scaffold.register(project, quiet=True)
     return code

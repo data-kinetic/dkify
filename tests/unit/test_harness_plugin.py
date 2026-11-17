@@ -779,6 +779,29 @@ def test_a_dir_source_installs_from_the_marketplace_working_tree(project, market
     assert install.add(project, "plugin", "plane@9.9.9") != 0  # a dir: source has the one version it lists
 
 
+def test_sync_names_a_dir_source_edit_until_plugin_update(project, market):
+    """#961: sync renders the pinned content, so a tracked edit in a dir: source is not silently `up to date`:
+    sync warns, sync --check and the check sync leg fail naming `plugin update`, and the update re-pins."""
+    from dkify import check as check_mod, cli, config
+
+    market.release("plane", "plugin", plugin_files("plane"), "0.1.0", tag=False)
+    use_sources(project, f"dir:{market.root}")
+    assert install.add(project, "plugin", "plane") == 0
+    assert scaffold.source_drift(project) == []
+    rendered = project / ".claude/skills/plane-setup/SKILL.md"
+    skill = market.root / "plugins/plane/skills/setup/SKILL.md"
+    skill.write_text(skill.read_text().replace("Do the thing.", "Do the new thing."))  # tracked, edited
+    [drift] = scaffold.source_drift(project)
+    assert "plugin plane" in drift and "`dkify plugin update plane`" in drift
+    assert cli.main(["sync", "--check"]) == 1
+    assert cli.main(["sync"]) == 0 and "Do the new thing." not in rendered.read_text()
+    leg = check_mod.leg_sync(project, {"cfg": config.load(project)[0]})
+    assert leg["status"] == "FAIL" and "sources drifted: plugin plane" in leg["detail"]
+    assert install.update(project, "plugin", ["plane"]) == 0
+    assert scaffold.source_drift(project) == []
+    assert "Do the new thing." in rendered.read_text()
+
+
 @pytest.mark.parametrize("needs, ok", [("[]", True), ("[slack]", True), ('{slack: ">=0.1,<1"}', True), ("[Bad Name]", False)])
 def test_a_plugin_may_require_other_plugins(tmp_path, needs, ok):
     """Found by #545's acceptance run: every dk-harnesses connector declares `requires.plugins`, which
