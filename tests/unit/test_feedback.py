@@ -200,6 +200,51 @@ def test_concurrent_agents_keep_counts_and_occurrence_identity(env):
     assert "agent_counts" not in feedback.incident(rec)
 
 
+def test_send_named_fp_files_only_that_incident(env, project, monkeypatch):
+    """#981: `feedback send <fp> --yes` filed every pending incident, not the one named."""
+    import subprocess
+
+    calls = []
+
+    def gh(argv, **kw):
+        calls.append(argv)
+        found = "https://github.com/x/y/issues/9\n" if argv[:3] == ["gh", "issue", "create"] else ""
+        return subprocess.CompletedProcess(argv, 0, found, "")
+
+    monkeypatch.setattr(subprocess, "run", gh)
+    first = feedback.record("friction", "task verify", message="the first report", project=project)
+    feedback.record("friction", "task verify", message="the second report", project=project)
+    assert feedback.send(project, yes=True, fp=first) == 0
+    assert [c[:3] for c in calls] == [["gh", "issue", "list"], ["gh", "issue", "create"]]
+    body = calls[1][calls[1].index("--body") + 1]
+    assert "the first report" in body and "the second report" not in body
+    assert json.loads((feedback.store() / f"{first}.json").read_text())["filed_count"] == 1
+
+
+def test_send_never_files_a_hook_slow_record(env, project, monkeypatch, capsys):
+    """#983/#990/#1000: a hook over its 80 ms budget opened an upstream issue on every cold start."""
+    import subprocess
+
+    calls = []
+
+    def gh(argv, **kw):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", gh)
+    slow = feedback.record("hook_slow", "hook stop", message="hook stop took over 80 ms", project=project)
+    friction = feedback.record("friction", "", message="a real report", project=project)
+    assert feedback.send(project, yes=True) == 0
+    bodies = [c[c.index("--body") + 1] for c in calls if c[:3] == ["gh", "issue", "create"]]
+    assert len(bodies) == 1 and "a real report" in bodies[0] and "hook stop took over" not in bodies[0]
+    assert json.loads((feedback.store() / f"{friction}.json").read_text())["filed_count"] == 1
+
+    calls.clear()
+    assert feedback.send(project, yes=True, fp=slow) == 0
+    assert calls == []  # a named hook_slow is still local-only
+    assert "stays on this machine" in capsys.readouterr().out
+
+
 def test_send_without_yes_only_drafts(env, project, monkeypatch, capsys):
     import subprocess
 

@@ -344,3 +344,11 @@ def test_a_merge_of_the_default_branch_is_not_verified_until_a_green_full_run_co
     _git(tmp_path, "merge", "-q", "--no-ff", "--no-edit", "feat")  # main merging a feature is not the case
     (tmp_path / ".dk/runs" / gates.FULL_RECORD).unlink()
     assert gates.merge_unverified(tmp_path) is None
+
+
+def test_node_preset_uses_bun_x_for_tsc(tmp_path: Path) -> None:
+    """#945: `bun exec` does not put node_modules/.bin on PATH; `bun x` resolves the local tsc."""
+    (tmp_path / "package.json").write_text("{}")
+    (tmp_path / "bun.lockb").write_text("")
+    (tmp_path / "tsconfig.json").write_text("{}")
+    assert "bun x tsc --noEmit" in [g.run for g in gates.preset(tmp_path, "node")]

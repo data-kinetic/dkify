@@ -399,7 +399,7 @@ print(json.dumps({"origin": str(pathlib.Path(dkify.__file__).resolve()),
         assert SHA[:12] not in reported
     if stamp is not None and not valid:
         code, _out, err, timed = proc.run([*cli, "setup"], cwd=root, env=env, timeout=30)
-        assert not timed and code == 70
+        assert not timed and code == 2  # a named refusal, not a bug (#1002)
         assert b"Cannot publish a malformed build stamp" in err
         home = Path(env["DKIFY_HOME"])
         assert not (home / "share").exists()

@@ -124,6 +124,19 @@ def test_a_failing_intent_commits_nothing(repo):
     assert 'status: "draft"' in path.read_text()
 
 
+def test_submit_outside_the_project_refuses(repo, tmp_path_factory):
+    """#971: a target that resolves outside the project is not an intent this checkout may commit."""
+    root, run, log = repo
+    outside = tmp_path_factory.mktemp("outside-intent")
+    target = outside / "001-outside.md"
+    target.write_text(PASSING)
+    before = log()
+    done = run("intent", "submit", str(target))
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "resolves outside the project" in done.stdout + done.stderr
+    assert log() == before, "a refused submit leaves the log alone"
+
+
 def test_submit_outside_a_repository_refuses(tmp_path_factory):
     plain = tmp_path_factory.mktemp("outside-git")  # outside every repository, unlike a directory inside one
     (plain / ".dk" / "intents").mkdir(parents=True)

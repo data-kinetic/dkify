@@ -71,6 +71,15 @@ def test_planning_files_stay_exempt(dk, branch):
     assert res.returncode == 0, res.stderr
 
 
+def test_verification_evidence_is_exempt(dk, branch):
+    """#997: a documentation-only correction to an existing feature's evidence is not a plan-gated edit."""
+    target = branch / ".dk" / "specs" / "041-demo" / "verification" / "T004.md"
+    target.parent.mkdir(parents=True)
+    target.write_text("# evidence\n")
+    res = dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, ".dk/specs/041-demo/verification/T004.md"))
+    assert res.returncode == 0, res.stderr
+
+
 def test_feature_mode_keeps_the_3_5_0_behaviour(dk, branch):
     dk.ok("config", "set", "--local", "guards.plan_gate", "feature", cwd=branch)
     assert dk("hook", "plan-gate", cwd=branch, stdin=edit("claude", branch, "src/x.py")).returncode == 0

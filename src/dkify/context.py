@@ -176,7 +176,9 @@ def hook_entries(agent: str, shim: str | None = None) -> dict[str, list]:
         "PostToolUse": [{"matcher": edit, "hooks": [cmd("tag-gate")]}],
         "SessionStart": [{"matcher": "startup|resume|clear|compact", "hooks": [cmd("brief")]}],
         "Stop": [{"hooks": [cmd("stop")]}],  # Codex trusts each hook by its hash: these two ask once in /hooks (#582)
-        "SessionEnd": [{"hooks": [cmd("session-end")]}], "UserPromptSubmit": [{"hooks": [cmd("prompt", True)]}],
+        # Codex clamps SessionEnd to 3 s and warns at startup when the file says more (#952).
+        "SessionEnd": [{"hooks": [dict(cmd("session-end"), timeout=3)]}],
+        "UserPromptSubmit": [{"hooks": [cmd("prompt", True)]}],
     }
 
 

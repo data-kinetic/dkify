@@ -104,6 +104,25 @@ def test_files_scope_and_absolute_paths(root):
     assert [r["status"] for r in results] == ["SKIP"]
 
 
+def test_a_present_rule_with_no_in_scope_file_skips(root):
+    """#994: IDMPT/ZVAL could not be switched on before the first handler or route existed."""
+    cfg = _cfg(IDMPT=_tag(scope={"include": ["app/**/*.ts"]},
+                          enforce=[{"grep": "idempotencyKey", "must": "present"}]))
+    assert [r["status"] for r in tags.run(root, cfg)] == ["SKIP"]
+    (root / "app").mkdir()
+    (root / "app" / "h.ts").write_text("handler()\n")
+    assert [r["status"] for r in tags.run(root, cfg)] == ["FAIL"]  # the first real file makes the rule real
+
+
+def test_a_failing_command_keeps_its_output_when_a_message_is_set(root):
+    """#985: RAWKEY's receipt could not name the child failure because the configured message replaced it."""
+    cfg = _cfg(RAWKEY=_tag(enforce=[{"command": "echo 'docker: no daemon' >&2; exit 1",
+                                     "message": "the docker control check failed"}]))
+    [violation] = tags.check(root, cfg)
+    assert violation["message"].startswith("the docker control check failed")
+    assert "docker: no daemon" in violation["message"]
+
+
 def test_severity_filter(root):
     cfg = _cfg(NOLOG=_tag(severity="warn"))
     assert tags.check(root, cfg, severity="error") == []

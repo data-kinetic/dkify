@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -261,6 +262,12 @@ def publish_share(staging: Path, target: Path, backup: Path, *, expected_digest:
 def setup(sync_all: bool = False) -> int:
     from dkify import build_receipt
 
+    build = build_receipt()
+    if build == {}:  # a stamp that exists but is not the JSON object dkify writes (#1002)
+        stamp = paths.PACKAGE_SHARE / "_build.json"
+        print(f"setup: Cannot publish a malformed build stamp at {stamp}: it is not the JSON object dkify "
+              "writes. Delete it or reinstall dkify", file=sys.stderr, flush=True)
+        return 2
     home = paths.dk_home().resolve()
     home.mkdir(parents=True, exist_ok=True)
     target = home / "share"
@@ -268,7 +275,7 @@ def setup(sync_all: bool = False) -> int:
     staging = Path(tempfile.mkdtemp(prefix=".share-", dir=home))
     old = home / f".share-old-{os.getpid()}"
     try:
-        prepare_share(paths.PACKAGE_SHARE, staging, version=__version__, build=build_receipt())
+        prepare_share(paths.PACKAGE_SHARE, staging, version=__version__, build=build)
         publish_share(staging, target, old, expected_digest=None, require_owned=False)
     finally:
         shutil.rmtree(staging, ignore_errors=True)

@@ -215,6 +215,35 @@ def test_empty_done_and_untouched_declared_outputs_rejected(pyrepo: Repo) -> Non
     assert pyrepo.attempts()[-1]["rejected"] == "declared_untouched"
 
 
+def test_a_docs_row_with_nothing_changed_is_still_an_empty_done(tmp_path: Path) -> None:
+    """#1006: three docs rows were ticked with `files: []` and nothing written."""
+    repo = make_repo(tmp_path, "# Tasks\n\n- [ ] T001 [kind:docs] Document — `docs/guide.md`\n")
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    out = repo.dk("task", "verify", "T001", expect=1)
+    assert "changed nothing" in out.stdout
+    assert repo.attempts()[-1]["rejected"] == "empty_done"
+    assert "- [ ] T001" in (repo.root / TASKS_REL).read_text()
+
+
+def test_a_docs_row_that_changed_only_evidence_is_allowed(tmp_path: Path) -> None:
+    """The exemption the empty-done rule keeps: a docs row writes its own verification evidence."""
+    repo = make_repo(tmp_path, "# Tasks\n\n- [ ] T001 [kind:docs] Document — `docs/guide.md`\n")
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write(f".dk/specs/{FEATURE}/verification/T001.md", "checked by hand\n")
+    assert "done: T001" in repo.dk("task", "verify", "T001", expect=0).stdout
+
+
+def test_an_undeclared_new_file_committed_on_green_is_named(pyrepo: Repo) -> None:
+    """#1005: `verify.undeclared = new` committed another lane's untracked file without saying so."""
+    pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    pyrepo.write("calc.py", "def add(a, b):\n    return a + b\n")
+    pyrepo.write("test_calc.py", "from calc import add\n\ndef test_add():\n    assert add(2, 2) == 4\n")
+    pyrepo.write("future/13-tailnet-cleanup.md", "another session's note\n")
+    out = pyrepo.dk("task", "verify", "T001", expect=0)
+    assert "undeclared new file(s) are committed" in out.stdout + out.stderr
+    assert "future/13-tailnet-cleanup.md" in out.stdout + out.stderr
+
+
 def test_abandon_rolls_back_and_records(pyrepo: Repo) -> None:
     before = pyrepo.head()
     pyrepo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)

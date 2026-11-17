@@ -164,3 +164,9 @@ def test_an_issue_body_is_seeded_like_a_file():
     said = seed_text(body)
     assert said.endswith(" …"), said[-20:]
     assert "second paragraph" not in said
+
+
+def test_a_bad_frontmatter_block_is_a_named_value_error():
+    """#979: a malformed `---` block is named, not a raw PyYAML `ParserError` traceback."""
+    with pytest.raises(ValueError, match="frontmatter is not valid YAML"):
+        render.split_frontmatter("---\na: [\n---\nbody\n")

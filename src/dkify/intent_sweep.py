@@ -21,7 +21,9 @@ NUMBER = re.compile(r"^(\d{3,})-")
 ACTIVE = re.compile(r"^\*\*Status\*\*:\s*Active\b", re.M)
 HELD_NOTE = re.compile(r"\((?:deferred|blocked)\s*[—\-–:]\s*(.*?)\)(?=\s*\[|\s*$)")  # up to the note's own close
 BLOCKER_HEADING = re.compile(r"^##\s+(?P<id>T\d+-B\d+|B\d+)\s*[—\-–]\s*(?P<title>.+?)\s*(?:\((?P<date>\d{4}-\d{2}-\d{2})\))?\s*$", re.M)
-ROADMAP_ROW = re.compile(r"^\|\s*`(?P<id>\d{3})-(?P<slug>[a-z0-9-]+)`\s*\|(?P<rest>.*)\|\s*$", re.M)
+ROADMAP_ROW = re.compile(
+    r"^\|\s*(?:`(?P<id_a>\d{3})-(?P<slug_a>[a-z0-9-]+)`|(?P<id_b>\d{3})\s*\|\s*`(?P<slug_b>[a-z0-9-]+)`)"
+    r"\s*\|(?P<rest>.*)\|\s*$", re.M)
 # A reserved row handed to the intent that carries it: backticked `NNN-slug` → backticked `NNN-slug`, the shape
 # `_attic/roadmap.md` uses where it records "reserved rows that now have a real intent".
 ROADMAP_MAPPING = re.compile(r"`(?P<reserved>\d{3})-[a-z0-9-]+`\s*(?:→|->)\s*`(?P<intent>\d{3})-[a-z0-9-]+`")
@@ -454,18 +456,40 @@ def active_blockers(text: str) -> list[dict]:
 # ----------------------------------------------------------------------------- the board
 
 
+# Where a repo keeps the roadmap its reserved rows come from (#1007). `_attic/roadmap.md` was the only
+# place; a repo that folded its archive into `common/plan/` lost its reservation source. `[intents] roadmap`
+# names another file; an explicit setting that does not exist is a miss, never a silent switch to a guess.
+ROADMAP_CANDIDATES = ("_attic/roadmap.md", "common/plan/roadmap.md", "common/plan/ops-plan.md")
+
+
+def roadmap_path(project: Path) -> Path | None:
+    """The roadmap file to read: `[intents] roadmap` when set, else the first candidate that exists."""
+    from dkify import config
+
+    try:
+        chosen = str(config.get(config.load(project)[0], "intents.roadmap", "") or "").strip()
+    except Exception:  # an unreadable config must not hide the board; the default files are still read
+        chosen = ""
+    if chosen:
+        found = project / chosen
+        return found if found.is_file() else None
+    return next((p for p in (project / rel for rel in ROADMAP_CANDIDATES) if p.is_file()), None)
+
+
 def roadmap_rows(project: Path) -> list[dict]:
     """Every roadmap row (an `NNN-slug` in backticks, then serves, appetite, done when, deps), in file order, the
-    first row per id — whether or not an intent serves it. The two callers below decide which of them is which."""
-    path = project / "_attic" / "roadmap.md"
-    if not path.is_file():
+    first row per id — whether or not an intent serves it. The two callers below decide which of them is which.
+    A row may put the number in its own cell (`| 006 | `plugin-plane` | …`); both shapes are read (#993)."""
+    path = roadmap_path(project)
+    if path is None:
         return []
     seen: dict[str, dict] = {}
     for m in ROADMAP_ROW.finditer(path.read_text(encoding="utf-8")):
+        ident, slug = m["id_a"] or m["id_b"], m["slug_a"] or m["slug_b"]
         cells = [c.strip() for c in m["rest"].split("|")]
-        seen.setdefault(m["id"], {"id": m["id"], "slug": f"{m['id']}-{m['slug']}", "serves": cells[0] if cells else "",
-                                  "appetite": cells[1] if len(cells) > 1 else "",
-                                  "depends_on": cells[-1] if len(cells) > 2 else ""})
+        seen.setdefault(ident, {"id": ident, "slug": f"{ident}-{slug}", "serves": cells[0] if cells else "",
+                                 "appetite": cells[1] if len(cells) > 1 else "",
+                                 "depends_on": cells[-1] if len(cells) > 2 else ""})
     return [seen[k] for k in sorted(seen)]
 
 
@@ -476,8 +500,8 @@ def mapping_lines(project: Path) -> dict[str, str]:
     appear to align by accident" — as backticked `NNN-slug` → `NNN-slug` pairs. Only that shape is read: two equal
     numbers are never a mapping, and a line that does not match contributes nothing.
     """
-    path = project / "_attic" / "roadmap.md"
-    if not path.is_file():
+    path = roadmap_path(project)
+    if path is None:
         return {}
     return {m["reserved"]: m["intent"] for m in ROADMAP_MAPPING.finditer(path.read_text(encoding="utf-8"))}
 
@@ -542,8 +566,12 @@ def board(project: Path, report: Report | None = None) -> dict:
             for entry in e.blocker_entries:
                 blockers.append({"intent": s.id, "feature": e.feature, "id": entry["id"], "kind": "blocker",
                                  "reason": _plain(entry["title"]), "tag": "", "release": _plain(entry["needs"] or "a person")})
-    sources = [p for p in (".dk/intents", "_attic/roadmap.md", "common/parked-items.md") if (project / p).exists()]
+    rm = roadmap_path(project)
+    sources = [p for p in (".dk/intents", "common/parked-items.md") if (project / p).exists()]
+    if rm is not None:
+        sources.insert(1, str(rm.relative_to(project)))
     return {"schema": BOARD_SCHEMA, "swept": {"date": report.date, "sha": report.sha}, "default_branch": report.default_branch,
+            "roadmap": str(rm.relative_to(project)) if rm is not None else None,
             "intents": intents, "reserved": reserved(project, present), "mapped": mapped_rows(project, present),
             "blockers": blockers, "parked": parked(project),
             "drift": [s.id for s in report.states if s.lagging],
@@ -596,7 +624,7 @@ def render_board(data: dict) -> str:
     out += ["", "## Reserved", ""]
     if data["reserved"] or data.get("mapped"):
         if data["reserved"]:
-            out.append("Numbers held by `_attic/roadmap.md` rows with no intent file yet:")
+            out.append(f"Numbers held by `{data.get('roadmap') or '_attic/roadmap.md'}` rows with no intent file yet:")
             out.append("")
             for r in data["reserved"]:
                 out.append(f"- `{r['slug']}` — {r['appetite'] or 'appetite not set'}; depends on {r['depends_on'] or '—'}")
@@ -607,7 +635,8 @@ def render_board(data: dict) -> str:
             for r in data["mapped"]:
                 out.append(f"- `{r['slug']}` → intent `{r['intent']}`")
     else:
-        out.append("None: every roadmap row has its file.")
+        out.append("None: every roadmap row has its file." if data.get("roadmap")
+                   else "None: no roadmap file to read (`[intents] roadmap` names one).")
     out += ["", "## Blockers", ""]
     if data["blockers"]:
         out.append("Every held row (⏸/⛔) and active `memory/blockers.md` entry across the features, with what releases it:")

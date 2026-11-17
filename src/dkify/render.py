@@ -52,7 +52,10 @@ def split_frontmatter(text: str) -> tuple[dict, str]:
         return {}, text
     import yaml  # lazy: only rendering needs it
 
-    meta = yaml.safe_load(text[4:end]) or {}
+    try:
+        meta = yaml.safe_load(text[4:end]) or {}
+    except yaml.YAMLError as exc:  # a bad `---` block is a named error, not a raw PyYAML traceback (#979)
+        raise ValueError(f"frontmatter is not valid YAML: {exc}") from None
     if not isinstance(meta, dict):
         raise ValueError("frontmatter is not a mapping")
     return meta, text[end + 5 :]

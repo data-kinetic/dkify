@@ -928,6 +928,12 @@ def run_submit(args) -> int:
     except IntentError as exc:
         emit.event("error", str(exc), log=False)
         return 2
+    try:
+        relative = str(doc.path.resolve().relative_to(project.resolve()))
+    except ValueError:  # a target outside the project is not an intent this checkout may commit (#971)
+        emit.event("error", f"submit: {doc.path} resolves outside the project {project}; the intent must live "
+                            "under .dk/intents/", log=False)
+        return 2
     found = first_violation(doc)
     if found is not None:
         emit.event("intent.violation", f"{found.code}: {found.message}\n  {doc.path.name}:{found.line} — {found.fix}")

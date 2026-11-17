@@ -13,11 +13,13 @@ never raises: a broken record must not turn a dkify bug into a second one. Text 
 
     dkify feedback add "<what went wrong>" [--command X]
     dkify feedback list [--all] | show <fp> | fix <fp> --sha <sha> | wontfix <fp> | reopen <fp>
-    dkify feedback send [--yes]       draft (or, with --yes, file) them on [feedback] repo via gh
+    dkify feedback send [<fp>] [--yes]   draft (or, with --yes, file) them on [feedback] repo via gh
 
 Sending is the only network step: the draft holds kind, command, version, sha, exception type,
 dkify frame, summary, count and allowlisted agent counts; never project names, paths or occurrence details. Nothing leaves
-without --yes, and [feedback] share = "never" turns send off.
+without --yes, and [feedback] share = "never" turns send off. A named <fp> sends only that incident. A
+`hook_slow` record is a local measurement of dkify's own time, not an upstream bug: it is kept in
+`~/.dk/feedback/` and never filed, so a cold hook cannot open an issue (#983).
 """
 
 from __future__ import annotations
@@ -197,7 +199,7 @@ def cmd_feedback(args: argparse.Namespace) -> int:
         emit.result({"fp": fp}, f"recorded {fp}; `dkify feedback list` shows it")
         return 0
     if args.action == "send":
-        return send(project, args.yes)
+        return send(project, args.yes, args.fp)
     if args.action == "incidents":  # default DK-OS v1 pull, opt-in attributed v2; records only, never emit
         project_incident = incident_v2 if args.incident_schema == "dk.incident.v2" else incident
         sys.stdout.write("".join(json.dumps(project_incident(r), sort_keys=True, separators=(",", ":")) + "\n" for r in incidents()))
@@ -253,8 +255,15 @@ def draft(rec: dict) -> tuple[str, str]:
     return title, body
 
 
-def send(project: Path | None, yes: bool) -> int:
-    """`feedback send`: without --yes, write and show the draft; with it, file or comment via gh."""
+def filable(rec: dict) -> bool:
+    """Whether `send` may file this record upstream. A hook over its 80 ms budget is dkify's own local
+    measurement (a cold import, a slow disk), not a bug a maintainer can act on from the issue: it stays
+    on this machine so `feedback show` can still prove the timing (#983)."""
+    return rec.get("kind") != "hook_slow"
+
+
+def send(project: Path | None, yes: bool, fp: str | None = None) -> int:
+    """`feedback send [<fp>]`: without --yes, write and show the draft; with it, file or comment via gh."""
     import subprocess
 
     from dkify import config
@@ -264,16 +273,35 @@ def send(project: Path | None, yes: bool) -> int:
     if share == "never":
         emit.event("feedback.off", "not sent: [feedback] share = \"never\"")
         return 0
-    recs, repo = unsent(), config.choice(cfg, "feedback.repo", "data-kinetic/dkify")
+    repo, pending = config.choice(cfg, "feedback.repo", "data-kinetic/dkify"), unsent()
+    recs, local = [r for r in pending if filable(r)], [r for r in pending if not filable(r)]
+    if fp:
+        found = _load(fp)
+        if found is None:
+            emit.event("feedback.error", f"no single incident matches {fp!r}; `dkify feedback list --all`")
+            return 2
+        _, named = found
+        if not filable(named):
+            emit.result({"sent": 0, "fp": named["fp"], "local_only": True},
+                        f"{named['fp']} is a {named.get('kind')} record: it stays on this machine and is never filed "
+                        "(`dkify feedback show` has the count and the timing)")
+            return 0
+        if not any(r["fp"] == named["fp"] for r in recs):
+            emit.result({"sent": 0, "fp": named["fp"]},
+                        f"{named['fp']} is {named.get('status', 'open')} with nothing new since it was last filed")
+            return 0
+        recs, local = [named], []  # the named one only: `send` used to file every pending incident (#981)
+    quiet = f" ({len(local)} hook_slow record(s) stay local)" if local else ""
     if not recs:
-        emit.result({"sent": 0}, "nothing new to send")
+        emit.result({"sent": 0, "local_only": len(local)},
+                    f"nothing new to send{quiet}" if local else "nothing new to send")
         return 0
     drafts = [(r, *draft(r)) for r in recs]
     outbox = store() / "outbox.md"
     outbox.write_text("\n\n---\n\n".join(f"## {t}\n\n{b}" for _, t, b in drafts) + "\n")
     if not yes:
-        emit.result({"draft": str(outbox), "incidents": len(drafts), "repo": repo},
-                    f"{outbox.read_text()}\n{len(drafts)} incident(s) drafted in {outbox}. Nothing was sent: "
+        emit.result({"draft": str(outbox), "incidents": len(drafts), "repo": repo, "local_only": len(local)},
+                    f"{outbox.read_text()}\n{len(drafts)} incident(s) drafted in {outbox}{quiet}. Nothing was sent: "
                     f"review it, then `dkify feedback send --yes` files them on {repo}.")
         return 0
     filed = 0
@@ -291,8 +319,9 @@ def send(project: Path | None, yes: bool) -> int:
             emit.event("feedback.error", f"gh refused {rec['fp']}: {out.stderr.strip()[:200]}")
             return 1
         path = store() / f"{rec['fp']}.json"
-        _save(path, {**rec, "issue": url or out.stdout.strip().splitlines()[-1], "filed_count": rec.get("count", 0)})
-        emit.event("feedback.sent", f"{rec['fp']} → {url or 'new issue'}", fp=rec["fp"], repo=repo)
+        issue = url or (out.stdout.strip().splitlines() or [""])[-1]
+        _save(path, {**rec, "issue": issue, "filed_count": rec.get("count", 0)})
+        emit.event("feedback.sent", f"{rec['fp']} → {issue or 'new issue'}", fp=rec["fp"], repo=repo)
         filed += 1
     emit.result({"sent": filed, "repo": repo}, f"sent {filed} incident(s) to {repo}")
     return 0
@@ -331,7 +360,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("feedback", help="dkify's own incidents on this machine: record, list, mark fixed")
     p.add_argument("action", choices=["add", "list", "show", "fix", "wontfix", "reopen", "send", "incidents"],
                    help="incidents: print each incident as one dk.incident.v1 JSON line (what dkify-ops pulls)")
-    p.add_argument("fp", nargs="?", help="incident fingerprint (a unique prefix is enough)")
+    p.add_argument("fp", nargs="?", help="incident fingerprint (a unique prefix is enough); for send: the only one filed")
     p.add_argument("text", nargs="*", help="for add: what dkify did, and what you expected")
     p.add_argument("--command", dest="command_name", help="for add: the dkify command it concerns")
     p.add_argument("--sha", help="for fix: the dkify commit that fixes it")

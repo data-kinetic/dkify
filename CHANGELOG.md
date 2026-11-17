@@ -2,6 +2,26 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## Unreleased
+
+- **`feedback send` files one incident, and never a self-timing record.** `send <fp>` files that fingerprint alone;
+  `hook_slow` over 80 ms is a local measurement of dkify's own time, kept in `~/.dk/feedback/` and never filed as an
+  upstream issue (#981, #983, #984, #990, #1000, #1003, #953, #856).
+- **A tag's child output survives a configured message.** A failing command rule keeps its last output line beside the
+  rule's own message; a `must: present` grep with no in-scope file is SKIP, not FAIL, until the first file it governs
+  exists (#985, #994).
+- **The intent board reads the roadmap the repo actually has.** `[intents] roadmap` names the file, with
+  `common/plan/roadmap.md` as a fallback; both reserved-row shapes (`| \`NNN-slug\` |` and `| NNN | \`slug\` |`) list as
+  reserved (#1007, #993).
+- **`task verify` names what it committed and rejects a no-op docs row.** A green row with undeclared new files warns
+  and names them; a docs or verify row that touched nothing is rejected like any other empty done (#1005, #1006).
+- **Named refusals instead of tracebacks.** A malformed `_build.json` is refused by name at setup; `intent submit`
+  refuses a target outside the project; `verification/` is exempt from the plan gate (#1002, #971, #997).
+- **Robustness across the seams.** `git` output decodes with replacement instead of raising on a non-UTF8 byte; Codex's
+  `SessionEnd` hook declares its 3 s clamp; `bun x tsc` resolves the local binary; non-file schemes (`xd://`, `http://`)
+  are ignored by the plan gate; a bad YAML frontmatter block is a named error, not a raw PyYAML traceback
+  (#891, #952, #945, #958, #979).
+
 ## 3.23.0 (2026-11-16)
 
 - **An org API key now reaches every route.** `ApiClient` sends both `x-dk-org` and `x-dk-org-id` when an org is

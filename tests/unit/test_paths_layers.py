@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 
 from dkify import __version__, paths
@@ -81,3 +83,13 @@ def test_find_project_never_takes_dkify_home_for_a_project(tmp_path, monkeypatch
     (app / ".dk" / "config.toml").write_text("")
     (app / "src").mkdir()
     assert paths.find_project(app / "src") == app.resolve()
+
+
+def test_git_decodes_non_utf8_output_tolerantly(tmp_path: Path) -> None:
+    """#891: git output with an invalid UTF-8 byte is substituted, not raised."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "blob.bin").write_bytes(b"bad-\xff\n")
+    sha = subprocess.run(["git", "hash-object", "-w", "blob.bin"], cwd=tmp_path, check=True,
+                         capture_output=True, text=True).stdout.strip()
+    out = paths.git(tmp_path, "cat-file", "-p", sha)
+    assert out is not None and "bad-" in out and "\ufffd" in out

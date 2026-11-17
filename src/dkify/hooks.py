@@ -30,8 +30,9 @@ def cmd(name: str) -> str:
     """How the calling agent runs a dkify command: Codex and Antigravity `$dk-plan`, everyone else `/dk-plan` (#521)."""
     return f"${name}" if AGENT in ("codex", "agy") else f"/{name}"
 PRE_PLAN = {"spec.md", "plan.md", "research.md", "data-model.md", "quickstart.md", "clarify.md", "README.md"}
-PRE_PLAN_DIRS = {"checklists", "contracts", "memory"}
+PRE_PLAN_DIRS = {"checklists", "contracts", "memory", "verification"}
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", re.M)
+_NON_FILE_SCHEME = re.compile(r"^(?!file://)[a-zA-Z][a-zA-Z0-9+.-]*://")  # xd://, http://: not a file edit (#958)
 # Shell writes (#548), the same rules as the OMP extension's shellTargets (one test table holds both):
 # `> f`, `>> f`, `>| f`, `&> f`, `N> f`, `tee f…`, `sed|perl -i … f`, `cp|mv|install|ln … f`, `dd of=f`;
 # a `cd`/`pushd` moves later targets, and one this cannot follow drops relative ones. Two readers,
@@ -480,7 +481,7 @@ def edited_paths(payload: dict) -> list[str]:
         patch = "\n".join(map(str, patch))
     if isinstance(patch, str):
         found += shell_targets(patch) if is_shell(payload) else _PATCH_FILE.findall(patch)
-    return [p for p in found if isinstance(p, str) and p]
+    return [p for p in found if isinstance(p, str) and p and not _NON_FILE_SCHEME.match(p)]
 
 
 def active_feature(root: Path) -> str | None:

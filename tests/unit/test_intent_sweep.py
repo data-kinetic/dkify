@@ -402,6 +402,47 @@ def test_a_line_that_is_not_a_mapping_is_ignored(tmp_path: Path) -> None:
     assert "008" in [r["id"] for r in sweep_module().reserved(root, _present(root, "036"))]
 
 
+def test_the_roadmap_may_live_in_the_plan_folder(tmp_path: Path) -> None:
+    """#1007: a repo that folded its archive into common/plan kept its reservations but lost the board's source."""
+    (tmp_path / "common" / "plan").mkdir(parents=True)
+    (tmp_path / "common" / "plan" / "roadmap.md").write_text(
+        "| `006-plugin-plane` | the plugin index | one stage | ships | — |\n", encoding="utf-8")
+    module = sweep_module()
+
+    assert module.roadmap_path(tmp_path) == tmp_path / "common" / "plan" / "roadmap.md"
+    assert [r["slug"] for r in module.reserved(tmp_path, set())] == ["006-plugin-plane"]
+
+
+def test_a_roadmap_row_may_put_the_number_in_its_own_cell(tmp_path: Path) -> None:
+    """#993: `| 006 | `plugin-plane` |` never matched, so `intent status` reported no reserved row."""
+    (tmp_path / "_attic").mkdir()
+    (tmp_path / "_attic" / "roadmap.md").write_text(
+        "| 006 | `plugin-plane` | the plugin index | one stage | ships | — |\n", encoding="utf-8")
+
+    [row] = sweep_module().roadmap_rows(tmp_path)
+    assert (row["id"], row["slug"], row["appetite"]) == ("006", "006-plugin-plane", "one stage")
+
+
+def test_an_explicit_roadmap_setting_beats_the_candidates(tmp_path: Path) -> None:
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "config.toml").write_text('[intents]\nroadmap = "plan/road.md"\n', encoding="utf-8")
+    (tmp_path / "plan").mkdir()
+    (tmp_path / "plan" / "road.md").write_text("| `007-thing` | serves | one pr | done | — |\n", encoding="utf-8")
+    (tmp_path / "_attic").mkdir()
+    (tmp_path / "_attic" / "roadmap.md").write_text("| `008-other` | serves | one pr | done | — |\n", encoding="utf-8")
+
+    assert [r["id"] for r in sweep_module().roadmap_rows(tmp_path)] == ["007"]
+
+
+def test_a_named_roadmap_that_is_missing_is_not_replaced_by_a_guess(tmp_path: Path) -> None:
+    (tmp_path / ".dk").mkdir()
+    (tmp_path / ".dk" / "config.toml").write_text('[intents]\nroadmap = "plan/gone.md"\n', encoding="utf-8")
+    (tmp_path / "_attic").mkdir()
+    (tmp_path / "_attic" / "roadmap.md").write_text("| `008-other` | serves | one pr | done | — |\n", encoding="utf-8")
+
+    assert sweep_module().roadmap_path(tmp_path) is None and sweep_module().roadmap_rows(tmp_path) == []
+
+
 def _board_data(reserved: list[dict], mapped: list[dict]) -> dict:
     return {"schema": "dk.intent-board.v1", "swept": {"date": "2026-11-07", "sha": "abc"}, "default_branch": "main",
             "intents": [], "reserved": reserved, "mapped": mapped, "blockers": [], "parked": [], "drift": [], "path": [],

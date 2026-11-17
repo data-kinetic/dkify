@@ -41,6 +41,12 @@ def test_edited_paths_treats_a_code_tools_path_as_a_read():
     assert hooks.edited_paths(payload) == []
 
 
+def test_edited_paths_ignores_a_non_file_scheme():
+    """#958: a write to `xd://<mcp-tool>` is not a file edit the plan gate should judge."""
+    payload = {"tool_input": {"file_path": "xd://mcp-tool/do", "paths": ["xd://a", "src/real.py"]}}
+    assert hooks.edited_paths(payload) == ["src/real.py"]
+
+
 def test_own_hook_matches_json_escaped_shim_commands():
     """A settings file stores `"$HOME/.dk/bin/dkify" hook x` as `\\"$HOME/.dk/bin/dkify\\" hook x`;
     unwiring a dropped agent searches the raw text, so the escaped form must match too."""

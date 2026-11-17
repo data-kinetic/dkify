@@ -852,9 +852,11 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
                   f"committed nor rolled back: {', '.join(ch.foreign[:5])}{' …' if len(ch.foreign) > 5 else ''}. If they "
                   "are this task's, add them to its row in tasks.md and verify again", task=task_id, foreign=ch.foreign)
 
-    # G3: an empty done, or a change row that touched none of its declared outputs, is not done.
+    # G3: an empty done, or a change row that touched none of its declared outputs, is not done. A docs or
+    # verify row may legitimately change only pipeline files (its own evidence), which `files` excludes; it
+    # still has to touch something — three rows were ticked with `files: []` and nothing written (#1006).
     exempt = row.intent == "verify" or row.kind == "docs"
-    if not ch.files and not exempt:
+    if not ch.files and not (exempt and ch.touched):
         emit.event("task.rejected", f"  rejected: {task_id} changed nothing outside the pipeline", task=task_id)
         v.record("gate_failed", gates=[{"name": "changes", "exit": 1, "passed": False, "ms": 0,
                  "log": None, "reason": "no change outside .dk/"}], rejected="empty_done")
@@ -966,13 +968,19 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     else:
         stopped = None
     late = {"interrupted": stopped.name} if stopped else {}
+    if ch.kept_new:  # `verify.undeclared = new` committed them: name them, a parallel session may own them (#1005)
+        emit.warn(f"{len(ch.kept_new)} undeclared new file(s) are committed with {task_id}: "
+                  f"{', '.join(ch.kept_new[:5])}{' …' if len(ch.kept_new) > 5 else ''}. Another session may own them; "
+                  "declare them in the row, or set [verify] undeclared = \"leave\" to keep them out of the commit",
+                  task=task_id, kept=ch.kept_new)
     v.record("done", gates=[r.record() for r in results], files=ch.files, commit=sha, **extra, **late)
     _close(project, task_id)
     emit.event("task.done", f"{task_id} green: committed {sha[:12]} ({len(ch.files)} file(s)"
                + (", ticked" if ticked else "") + ")", task=task_id, commit=sha, files=ch.files, run_id=run_id)
     unjudged = "".join(f"; plugin gate {n} did not judge it: {why}" for n, why in v.not_judged.items())
     emit.result({"task": task_id, "outcome": "done", "commit": sha, "run_id": run_id, "files": ch.files,
-                 "untouched_declared": untouched, "jev": v.jev, "not_judged": v.not_judged, **late},
+                 "untouched_declared": untouched, "kept_new": ch.kept_new, "jev": v.jev, "not_judged": v.not_judged,
+                 **late},
                 f"done: {task_id} committed as {sha[:12]}{unjudged}"
                 + (f"; {stopped.name} arrived after the commit landed (its post-commit hook was ended)" if stopped else "")
                 + ". next: `dkify task begin <next task>`")

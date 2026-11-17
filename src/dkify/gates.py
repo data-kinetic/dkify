@@ -160,7 +160,9 @@ def preset(root: Path, name: str) -> list[Gate]:
         runner = stack.node_runner(root)
         gates = [Gate("lint", f"{runner} run --if-present lint", 60)]
         if (root / "tsconfig.json").is_file():
-            gates.append(Gate("tsc", f"{runner} exec tsc --noEmit", 120))
+            # `bun exec` does not put node_modules/.bin on PATH; `bun x` resolves the local bin (#945).
+            tsc = "bun x tsc --noEmit" if runner == "bun" else f"{runner} exec tsc --noEmit"
+            gates.append(Gate("tsc", tsc, 120))
         gates.append(Gate("test", f"{runner} test", 180))
         return gates
     if name == "go":

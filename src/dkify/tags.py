@@ -356,6 +356,11 @@ def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narro
         return _result(tag, n, kind, "SKIP", "repo-wide command: runs in `dkify tag check` and CI, not per edit")
     if kind in ("grep", "command") and narrowed and not scoped:
         return _result(tag, n, kind, "SKIP", "no in-scope files in this change")
+    if kind == "grep" and not scoped and rule.get("must", "absent") == "present":
+        # A rule that requires a pattern before the first file it governs exists has nothing to judge (#994):
+        # IDMPT and ZVAL are switched on before the first mutating handler or route is written. The first
+        # in-scope file makes the rule real again, and a changed file that matches nothing still FAILs.
+        return _result(tag, n, kind, "SKIP", "no in-scope files yet")
     if kind == "file_exists":
         exists = (root / rule["file_exists"]).exists()
         want = rule.get("must", True)
@@ -398,7 +403,8 @@ def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narro
     if code == want:
         return _result(tag, n, kind, "PASS")
     tail = (out + err).decode("utf-8", "replace").strip().splitlines()
-    msg = rule.get("message") or f"`{command}` exited {code} (want {want})" + (f": {tail[-1]}" if tail else "")
+    detail = f": {tail[-1]}" if tail else ""  # the child's own last line, even when the tag names a message (#985)
+    msg = (rule.get("message") or f"`{command}` exited {code} (want {want})") + detail
     return _result(tag, n, kind, "FAIL", msg, [_violation(tag, "", None, msg)])
 
 
