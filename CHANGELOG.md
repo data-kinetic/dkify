@@ -2,7 +2,7 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
-## Unreleased
+## 3.24.0 (2026-11-16)
 
 - **`feedback send` files one incident, and never a self-timing record.** `send <fp>` files that fingerprint alone;
   `hook_slow` over 80 ms is a local measurement of dkify's own time, kept in `~/.dk/feedback/` and never filed as an
