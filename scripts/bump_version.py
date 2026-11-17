@@ -22,8 +22,10 @@ import argparse
 import datetime
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +37,21 @@ SKIP = re.compile(r"^(Merge |chore\(release\): v\d+\.\d+\.\d+$)")
 AUTHOR = {"GIT_AUTHOR_NAME": "Dkify by Data Kinetic", "GIT_AUTHOR_EMAIL": "dkify@datakinetic.com",
           "GIT_COMMITTER_NAME": "Dkify by Data Kinetic", "GIT_COMMITTER_EMAIL": "dkify@datakinetic.com"}
 TRAILER = "Buy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>"
+
+
+def regenerate_standalone_lock(root: Path) -> None:
+    """Refresh the uv.lock the standalone repo ships.
+
+    Inside the monorepo uv resolves against the workspace root and leaves packages/py/dkify/uv.lock
+    stale, so the split tree fails `uv lock --check` on arrival. Lock a copy outside the workspace and
+    copy the result back; the publish workflow checks the file that ships, not the workspace lock.
+    """
+    with tempfile.TemporaryDirectory(prefix="dkify-lock-") as tmp:
+        dest = Path(tmp) / "dkify"
+        shutil.copytree(root, dest, ignore=shutil.ignore_patterns(
+            ".venv", "uv.lock", "__pycache__", "*.pyc", ".git", ".pytest_cache", "dist", "build"))
+        subprocess.run(["uv", "lock", "--quiet"], cwd=dest, check=True)
+        shutil.copy2(dest / "uv.lock", root / "uv.lock")
 
 
 def next_version(current: str, part: str) -> str:
@@ -151,6 +168,7 @@ def main(argv: list[str] | None = None) -> int:
     existing = changelog_path.read_text() if changelog_path.exists() else ""
     changelog_path.write_text(prepend_changelog(existing, section))
     subprocess.run(["uv", "lock", "--quiet"], cwd=ROOT, check=True)
+    regenerate_standalone_lock(ROOT)
     if not args.pr:
         print("Wrote pyproject.toml, src/dkify/__init__.py, uv.lock and CHANGELOG.md. Review, then commit, or re-run with --pr.")
         return 0
