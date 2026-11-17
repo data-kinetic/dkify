@@ -2,6 +2,21 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.24.1 (2026-11-16)
+
+- **A merged swarm run accounts for every lane worktree.** `swarm merge` keeps a run out of `merged` when a lane
+  worktree cannot be cleaned, names the retained path, branch and reason with the command that removes it, and
+  `swarm abort` removes the left-behind lane; `doctor` reports stale lane worktrees (a warning when dirty, an info
+  note when clean) with inspect and remove commands (#922).
+- **`sync` reports a changed directory source.** A tracked `dir:` source whose render is stale now says
+  `dir: source changed` instead of "up to date", and `sync --check` exits 1; `plugin update` refreshes the render from
+  the same resolver (#961).
+- **The herdr docs describe the runtime that exists.** `.dk/docs/herdr.md`, its shipped copy and the supervisor
+  runbook name `hc` / `herdr-app` window actions and drop the removed `herdr workspace create` / `herdr run` (#992).
+- **The ground notes are true again.** `dkify-tree`, `observability`, `publish` and `stage` were re-read and re-cited:
+  3.24.0 and 43 verbs, Loki OTLP structured metadata, nine workflows and the six-input checkset, the prd overlay and
+  the available Runner (#1008).
+
 ## 3.24.0 (2026-11-16)
 
 - **`feedback send` files one incident, and never a self-timing record.** `send <fp>` files that fingerprint alone;
