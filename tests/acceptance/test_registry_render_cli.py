@@ -2,7 +2,9 @@
 
 The command is proven black-box: the verb and its flags, the six `[registry]` keys, the three
 preconditions, then a full render of two tenants — written, checked, reversed when a request is
-removed, and every document read back as YAML (SC-001, SC-002, FR-013, FR-019, FR-020).
+removed, and every document read back as YAML (SC-001, SC-002, FR-013, FR-019, FR-020). The
+tenant's store is a reference and never a value, and a Doppler project two rows share is refused
+before a byte is written (FR-001, FR-004).
 """
 
 from __future__ import annotations
@@ -70,8 +72,8 @@ HUB = Path(__file__).resolve().parents[5]
 FIX = Path(__file__).resolve().parents[1] / "unit" / "fixtures" / "registry"
 RELEASE = "platform-v1.0.0"
 PLATFORM = b'{"channels": {}}\n'
-ORDER = ("namespace.yaml", "appproject.yaml", "certificate.yaml", "route.yaml",
-         "object-store.yaml", "database.yaml", "database-secrets.yaml")
+ORDER = ("secret-store.yaml", "namespace.yaml", "appproject.yaml", "certificate.yaml",
+         "route.yaml", "object-store.yaml", "database.yaml", "database-secrets.yaml")
 HOST_REQUEST = '[[requests]]\nkind = "host"\nname = "board"\nreason = "the operations board"\n\n'
 
 
@@ -121,9 +123,9 @@ def snapshot(repo: Path) -> dict[str, bytes]:
 def test_the_command_writes_a_tree_that_check_calls_current(dk, make_repo):
     repo = renderable(dk, make_repo)
     result = dk.ok("--json", "registry", "render", cwd=repo).result()
-    assert result["render"]["files"] == 18, result  # eight per tenant, plus the two aggregates
+    assert result["render"]["files"] == 20, result  # nine per tenant, plus the two aggregates
     tree = snapshot(repo)
-    assert len(tree) == 18
+    assert len(tree) == 20
     assert dk.ok("registry", "render", "--check", cwd=repo).returncode == 0
     dk.ok("registry", "render", cwd=repo)
     assert snapshot(repo) == tree  # a second write changes no byte
@@ -199,3 +201,27 @@ def test_an_extension_the_image_lacks_is_refused_and_nothing_is_written(dk, make
     assert res.returncode == 1
     assert "pg_cron" in res.stdout and "/database/needs/0/extensions/0" in res.stdout
     assert not (repo / "infra").exists()
+
+
+def test_a_shared_doppler_project_is_refused_and_nothing_is_written(dk, make_repo):
+    """FR-001: one project-scoped token per tenant, so two rows naming one project stop the render."""
+    repo = renderable(dk, make_repo)
+    shutil.copy(FIX / "dup" / "tenants.yaml", repo / "registry" / "tenants.yaml")
+    res = dk("registry", "render", cwd=repo)
+    assert res.returncode == 1
+    assert "'dk-ops'" in res.stdout and "'ops'" in res.stdout  # it names both rows
+    assert not (repo / "infra").exists()  # and writes nothing
+
+
+def test_the_store_is_a_reference_and_never_a_value(dk, make_repo):
+    """FR-004: the tenant's own store is the row's project and config, auth by name and key."""
+    repo = renderable(dk, make_repo)
+    dk.ok("registry", "render", cwd=repo)
+    store = yaml.safe_load(
+        (repo / "infra/generated/tenants/ops/secret-store.yaml").read_text(encoding="utf-8"))
+    assert (store["kind"], store["metadata"]) == (
+        "SecretStore", {"name": "doppler-ops", "namespace": "dk-ops"})
+    provider = store["spec"]["provider"]["doppler"]
+    assert (provider["project"], provider["config"]) == ("dk-ops", "prd")
+    token = provider["auth"]["secretRef"]["dopplerToken"]
+    assert token == {"name": "ops-doppler-token", "namespace": "dk-ops", "key": "token"}
