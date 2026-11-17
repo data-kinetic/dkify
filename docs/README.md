@@ -84,9 +84,9 @@ head commit. The merge queue's proof of the same landing is verified from the qu
 method rewrote the SHA. A verdict cannot claim a proof that never ran.
 
 `verdict-<landed sha>` holds `verdict.json` — exactly the pinned reader's `dkav3.verdict.v1` field set (there is no
-`stage` field) — and `proof.json` with the queue and stage linkage. `node tools/scripts/publish-subject.mjs` resolves
-the subject and refuses what does not hold; `node tools/scripts/verdict.mjs --write|--verify` composes the document
-and resolves every image digest.
+`stage` field) — and `proof.json` with the queue and stage linkage. The app repository's publish workflow resolves the
+subject, refuses what does not hold, composes the document and resolves every image digest; dkify supplies the
+declaration validation and the pinned reader.
 
 `dkify app pin` installs a released dkav3 snapshot as `.dk/platform/` and writes `.dk/app.toml`'s `[platform]` pin
 from those bytes. `dkify app check` validates the app against the vendored `dkav3.app.v1` **v1.1.0**
