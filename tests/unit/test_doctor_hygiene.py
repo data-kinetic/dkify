@@ -107,3 +107,31 @@ def test_collected_attempt_info_keeps_size_count_and_warning_separate(project: P
     [event] = [e for e in events if e["event"] == "doctor.attempt_refs"]
     assert event["count"] == 1 and event["bytes"] == 0 and event["oldest_days"] == 0
     assert event["code"] == "doctor.attempt-refs"
+
+
+def test_doctor_reports_a_stale_lane_worktree(project: Path, capsys) -> None:
+    """#922: a finished run's lane worktree is reported; a dirty one warns (doctor exits 1), a clean one is
+    an info note with the same removal command, and neither is removed."""
+    import json
+
+    run = "20260101T000000-abcdef"
+    wt = project / ".dk" / "runs" / run / "worktrees" / "T002"
+    wt.parent.mkdir(parents=True)
+    branch = f"dkify/wt/{run}-T002"
+    git(project, "worktree", "add", "-q", str(wt), "-b", branch)
+    (project / ".dk" / "runs" / run / "swarm.json").write_text(json.dumps(
+        {"run": run, "feature": "001-auth", "wave": 1, "status": "merged", "tasks": ["T002"], "base": "HEAD"}))
+    (project / ".dk" / "runs" / run / "board.jsonl").write_text(json.dumps(
+        {"ts": "2026-01-01T00:00:00-0600", "task": "T002", "worktree": str(wt), "branch": branch,
+         "status": "prepared"}) + "\n")
+    from dkify import doctor
+
+    [clean] = [f for f in doctor.collect(project) if f.code == "doctor.stale-worktree"]
+    assert clean.severity == "info" and "(registered), 0 modified/untracked file(s)" in clean[1]
+    assert f"`git -C {wt} status --short`, then `dkify swarm abort --run {run}`" in clean[2]
+    assert wt.is_dir()  # reported, never removed
+
+    (wt / "scratch.txt").write_text("dirty\n")
+    [dirty] = [f for f in doctor.collect(project) if f.code == "doctor.stale-worktree"]
+    assert dirty.severity == "warning" and "(registered), 1 modified/untracked file(s)" in dirty[1]
+    assert f"dkify swarm abort --run {run}" in dirty[2] and wt.is_dir()

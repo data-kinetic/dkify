@@ -255,6 +255,52 @@ def codex_findings(project: Path) -> list[tuple[str, str, str]]:
     return []
 
 
+def stale_worktree_findings(project: Path) -> list[Finding]:
+    """Lane worktrees a finished swarm run left behind: a dirty one warns (doctor exits 1), a clean one is an
+    info note, and both name the inspect and remove commands. Reports; never deletes (#922)."""
+    from dkify import swarm
+
+    out: list[Finding] = []
+    runs = swarm.manifests(project)
+    if not runs:
+        return out
+    listed = swarm.git(project, "worktree", "list", "--porcelain", check=False).stdout
+    registered = {line.removeprefix("worktree ").strip() for line in listed.splitlines() if line.startswith("worktree ")}
+    here = project.resolve()
+    for m in runs:
+        if m.get("status") not in ("merged", "unverified", "aborted", "kept"):
+            continue
+        state = swarm.lanes(project, m)
+        for tid in m.get("tasks") or []:
+            raw = state.get(tid, {}).get("worktree")
+            if not raw:
+                continue
+            wt = Path(raw)
+            try:
+                resolved = wt.resolve()
+            except OSError:
+                continue
+            if not resolved.is_dir():
+                continue
+            if resolved == here or resolved in here.parents:  # doctor run from inside the lane
+                continue
+            status = swarm.git(wt, "status", "--short", check=False)
+            dirty = status.stdout.strip().splitlines() if status.returncode == 0 else ["unreadable"]
+            fix = (f"`git -C {wt} status --short`, then `dkify swarm abort --run {m['run']}`"
+                   if m.get("status") in ("merged", "unverified")
+                   else f"`git -C {wt} status --short`, then `git worktree remove --force {wt}`")
+            what = (f"stale lane worktree {m['run']}/{tid} "
+                    f"({'registered' if str(resolved) in registered else 'not registered'}), "
+                    f"{len(dirty)} modified/untracked file(s)")
+            if dirty:
+                out.append(Finding("doctor.stale-worktree", "warn", what, fix, path=str(wt),
+                                   evidence=(f"run: {m['run']}", f"task: {tid}")))
+            else:
+                emit.event("doctor.note", f"info   {what}\n       fix: {fix}", what=what, fix=fix,
+                           code="doctor.stale-worktree", path=str(wt), log=False)
+    return out
+
+
 def _collect(project: Path | None, *, include_sync: bool) -> list[Finding]:
     findings: list[Finding] = []
     scope = "machine"
@@ -431,6 +477,7 @@ def _collect(project: Path | None, *, include_sync: bool) -> list[Finding]:
             else:
                 emit.event("doctor.note", f"info   {what} (no worktree used here yet)\n       fix: {fix}",
                            what=what, fix=fix, code="doctor.worktree-setup-missing", log=False)
+        findings += stale_worktree_findings(project)
         findings += ci_findings(project)
 
     return findings

@@ -128,9 +128,11 @@ def manifests(project: Path) -> list[dict]:
     if base.is_dir():
         for path in base.glob("*/swarm.json"):
             try:
-                found.append(json.loads(path.read_text()))
+                m = json.loads(path.read_text())
             except ValueError:
                 continue
+            if isinstance(m, dict) and m.get("run"):  # a truncated or empty manifest is not a run
+                found.append(m)
     return sorted(found, key=lambda m: (m.get("created", 0), m["run"]))
 
 
@@ -587,11 +589,21 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
     runlog.write_json(marker, offsets)
 
 
-def remove_worktree(project: Path, m: dict, tid: str, wt: Path) -> None:
+def remove_worktree(project: Path, m: dict, tid: str, wt: Path) -> tuple[bool, str]:
+    """Remove a lane's worktree and say whether it is gone: (ok, why not). A locked or occupied path is
+    named, never counted as cleaned (#922)."""
+    error = ""
     if wt.is_dir():
         mirror(project, m, tid, wt)
-        git(project, "worktree", "remove", "--force", str(wt), check=False)
-    git(project, "worktree", "prune", check=False)
+        removed = git(project, "worktree", "remove", "--force", str(wt), check=False)
+        if removed.returncode != 0:
+            error = (removed.stderr or removed.stdout).strip()
+        elif wt.is_dir():  # a removal that reported success but left the path
+            error = f"{wt} is still on disk after `git worktree remove`"
+    pruned = git(project, "worktree", "prune", check=False)
+    if not error and pruned.returncode != 0:
+        error = (pruned.stderr or pruned.stdout).strip()
+    return (not error, error)
 
 
 def _ahead(project: Path, base: str, branch: str) -> int | None:
@@ -882,6 +894,7 @@ def merge(project: Path, m: dict) -> int:
         if state[tid].get("worktree") and Path(state[tid]["worktree"]).is_dir():
             mirror(project, m, tid, Path(state[tid]["worktree"]))
     needs, verified = lane_gated(project, m), None
+    retained: list[dict] = []
     try:
         for tid in m["tasks"]:  # SERIAL, in wave order: reproducible
             lane = state[tid]
@@ -891,7 +904,11 @@ def merge(project: Path, m: dict) -> int:
             if lane.get("status") == "merged":  # a merge cut off after this lane (a SIGKILL): it is in, tick it
                 row.update(outcome="merged", sha=lane.get("merge_commit"))
                 ticks.append(tid)
-                remove_worktree(project, m, tid, wt)
+                removed, why = remove_worktree(project, m, tid, wt)
+                if not removed:
+                    branch = lane.get("branch") or f"dkify/wt/{m['run']}-{tid}"
+                    retained.append({"task": tid, "path": str(wt), "branch": branch, "error": why})
+                    emit.warn(f"{tid}: worktree {wt} could not be removed: {why}", task=tid, path=str(wt))
                 continue
             if lane["verified"] != "done" or lane.get("reported") not in (None, "done"):  # a later `blocked` wins (#782)
                 row["outcome"] = lane["reported"] if lane.get("reported") not in (None, "done") else \
@@ -919,7 +936,10 @@ def merge(project: Path, m: dict) -> int:
             board_append(project, m["run"], task=tid, status="merged", merge_commit=sha)
             emit.event("swarm.merged", f"merge {tid}: " + (f"{sha[:12]}" if sha else "nothing to merge"),
                        run=m["run"], task=tid, commit=sha)
-            remove_worktree(project, m, tid, wt)
+            removed, why = remove_worktree(project, m, tid, wt)
+            if not removed:
+                retained.append({"task": tid, "path": str(wt), "branch": br, "error": why})
+                emit.warn(f"{tid}: worktree {wt} could not be removed: {why}", task=tid, path=str(wt))
             git(project, "branch", "-d", br, check=False)
         verified = full_gates(project, m, cfg) if needs else None
     finally:
@@ -931,7 +951,9 @@ def merge(project: Path, m: dict) -> int:
             git(project, "commit", "-q", "-F", "-", "--", tasks_rel, input=message, env=env)
             tick_sha = git(project, "rev-parse", "HEAD").stdout.strip()
             emit.event("swarm.tick", f"ticked {', '.join(ticked)} in {tick_sha[:12]}", run=m["run"], tasks=ticked)
-        m["status"] = "unverified" if needs and (m.get("full_gates") or {}).get("verdict") != "pass" else "merged"
+        m["status"] = "kept" if retained else (
+            "unverified" if needs and (m.get("full_gates") or {}).get("verdict") != "pass" else "merged")
+        m["retained_worktrees"] = retained
         m["tick_commit"] = tick_sha
         save_manifest(project, m)
         if note := old_stash(m):
@@ -947,8 +969,13 @@ def merge(project: Path, m: dict) -> int:
                              red if not kept else
                              "stop and report the kept lanes; the user re-runs them with /dk-implement or merges by "
                              f"hand, then `dkify swarm abort --run {m['run']}` cleans up"))
+    if retained:
+        lines.append(f"{len(retained)} worktree(s) could not be removed: "
+                     + ", ".join(f"{r['task']} ({r['path']})" for r in retained))
+        lines.append(f"free the path(s), then `dkify swarm abort --run {m['run']}` removes them")
     emit.result({"run": m["run"], "wave": m["wave"], "lanes": rows, "tick_commit": tick_sha,
-                 "stash_restored": m.get("stash_restored"), "full_gates": verified}, "\n".join(lines))
+                 "stash_restored": m.get("stash_restored"), "full_gates": verified,
+                 "retained_worktrees": retained}, "\n".join(lines))
     return code or (1 if kept else 0)
 
 
@@ -995,20 +1022,31 @@ def status(project: Path, m: dict | None) -> int:
 def abort(project: Path, m: dict, force: bool) -> int:
     state = lanes(project, m)
     rows = []
+    failed = 0
     for tid in m["tasks"]:
         s = state[tid]
-        if s.get("status") == "merged":
-            continue
         # The manifest names the lane before its worktree exists; the board row comes after. A prepare cut
         # off between the two leaves a worktree only its conventional path finds (DKOSPLAT-102).
         wt = Path(s.get("worktree") or runlog.run_dir(project, m["run"]) / "worktrees" / tid)
         br = s.get("branch") or f"dkify/wt/{m['run']}-{tid}"
-        remove_worktree(project, m, tid, wt)
+        removed, why = remove_worktree(project, m, tid, wt)
+        if not removed:
+            failed += 1
+            rows.append({"task": tid, "branch": br, "removed": False, "error": why})
+            emit.warn(f"  {tid}: worktree {wt} could not be removed: {why}",
+                      run=m["run"], task=tid, path=str(wt))
+            continue
+        if s.get("status") == "merged":  # cleanup debt from a merge; the lane's status stays merged (#922)
+            git(project, "branch", "-d", br, check=False)
+            rows.append({"task": tid, "branch": br, "removed": True, "merged": True})
+            emit.event("swarm.abort", f"  {tid}: retained worktree removed (lane stays merged)",
+                       run=m["run"], task=tid)
+            continue
         ahead = _ahead(project, m["base"], br)
         kept = bool(ahead) and not force
         if ahead is not None and not kept:
             git(project, "branch", "-D", br, check=False)
-        rows.append({"task": tid, "branch": br, "kept_branch": kept, "commits": ahead or 0})
+        rows.append({"task": tid, "branch": br, "kept_branch": kept, "commits": ahead or 0, "removed": True})
         board_append(project, m["run"], task=tid, status="aborted", branch_kept=kept)
         emit.event("swarm.abort", f"  {tid}: worktree removed" + (f"; branch {br} kept ({ahead} commit(s); "
                    "--force deletes it)" if kept else ""), run=m["run"], task=tid, kept_branch=kept)
@@ -1018,9 +1056,11 @@ def abort(project: Path, m: dict, force: bool) -> int:
     if note := old_stash(m):
         emit.warn(note)
     emit.result({"run": m["run"], "lanes": rows, "stash_restored": m.get("stash_restored")},
-                f"swarm {m['run']} aborted: {len(rows)} lane(s) cleaned up"
-                + (f"; kept {', '.join(r['branch'] for r in rows if r['kept_branch'])}" if any(r["kept_branch"] for r in rows) else ""))
-    return 0
+                f"swarm {m['run']} aborted: {len(rows) - failed} lane(s) cleaned up"
+                + (f"; {failed} worktree(s) could not be removed" if failed else "")
+                + (f"; kept {', '.join(r['branch'] for r in rows if r.get('kept_branch'))}"
+                   if any(r.get("kept_branch") for r in rows) else ""))
+    return 1 if failed else 0
 
 
 def report(project: Path, args: argparse.Namespace) -> int:

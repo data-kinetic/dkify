@@ -202,8 +202,42 @@ def test_conflict_aborts_that_lane_and_keeps_its_branch(repo: Repo) -> None:
     assert "kept lanes T002" in repo.result("swarm", "status")["next"]
     # abort cleans the worktree but keeps a branch that holds commits
     aborted = repo.result("swarm", "abort", "--run", run)
-    assert aborted["lanes"] == [{"task": "T002", "branch": f"dkify/wt/{run}-T002", "kept_branch": True, "commits": 1}]
+    assert aborted["lanes"] == [
+        {"task": "T001", "branch": f"dkify/wt/{run}-T001", "removed": True, "merged": True},
+        {"task": "T002", "branch": f"dkify/wt/{run}-T002", "kept_branch": True, "commits": 1, "removed": True},
+    ]
     assert not Path(two["worktree"]).exists() and f"dkify/wt/{run}-T002" in repo.git("branch", "--list")
+
+
+def test_merge_names_a_locked_worktree_and_abort_cleans_it(repo: Repo) -> None:
+    """#922: a merge that cannot remove a lane worktree is not `merged`; it names the path and git error,
+    and `abort` can still remove it once the path is free, without rewriting the lane's merged status."""
+    prepared = repo.result("swarm", "prepare")
+    run = prepared["run"]
+    one, two = prepared["lanes"]
+    repo.work(one, run, 1, {"a.py": "a = 1\n"})
+    repo.work(two, run, 1, {"b.py": "b = 1\n"})
+    repo.git("worktree", "lock", one["worktree"])
+    merged = repo.result("swarm", "merge", "--run", run)
+    assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T001", "merged"), ("T002", "merged")]
+    [kept] = merged["retained_worktrees"]
+    assert kept["task"] == "T001" and kept["path"] == one["worktree"] and "locked" in kept["error"]
+    assert Path(one["worktree"]).is_dir() and not Path(two["worktree"]).exists()
+    manifest = json.loads((repo.root / ".dk/runs" / run / "swarm.json").read_text())
+    assert manifest["status"] == "kept" and manifest["retained_worktrees"][0]["task"] == "T001"
+    status = repo.result("swarm", "status")
+    assert status["status"] == "kept" and "kept lanes T001" in status["next"]
+
+    # abort names the locked path and exits 1; the lane's board status stays merged
+    aborted = repo.result("swarm", "abort", "--run", run, expect=1)
+    [row] = [r for r in aborted["lanes"] if r["task"] == "T001"]
+    assert row["removed"] is False and "locked" in row["error"]
+    assert [b for b in repo.board(run) if b["task"] == "T001"][-1]["status"] == "merged"
+    repo.git("worktree", "unlock", one["worktree"])
+    cleaned = repo.result("swarm", "abort", "--run", run)
+    assert {"task": "T001", "branch": f"dkify/wt/{run}-T001", "removed": True, "merged": True} in cleaned["lanes"]
+    assert not Path(one["worktree"]).exists()
+    assert repo.result("swarm", "status")["next"] == "dkify swarm prepare --next"
 
 
 def test_setup_that_dirties_tracked_files_is_a_blocker(tmp_path: Path) -> None:
