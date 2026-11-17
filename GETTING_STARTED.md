@@ -1,16 +1,16 @@
 # Getting started with the dkify beta
 
-dkify adds a planned, verifiable workflow to your repository. Your agent writes the specs and code in its own session; the `dkify` CLI scaffolds its skills, reports progress and verifies your checks. Start with one small change in a repository you can test.
+dkify adds a planned, verifiable workflow to your repository. Your agent writes the specs and code in its own session; the `dkify` CLI scaffolds its skills, reports progress and verifies your checks. Start with one small change in a repository you can test. For the one-page path, see [QUICKSTART.md](QUICKSTART.md).
 
 ## 1. Check access and prerequisites
 
 You need Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). Install and authenticate a supported agent (Claude Code, Codex or OMP) separately to use the skills. The installer uses uv to supply Python 3.14; dkify requires Python 3.12 or newer. `gh` is optional: ordinary Git credentials work too.
 
-The repository is currently internal and restricted. You need an account with access and working Git authentication. If you use the GitHub CLI, check `gh auth status` and `gh repo view data-kinetic/dkify`, and use `gh auth login` if needed. A repository-not-found or permission error needs access from a repository maintainer; retries will not grant access.
+The repository is public once the owner publishes it. Until then, the clone needs an account with access and working Git authentication; once public, it needs neither. If you use the GitHub CLI, `gh auth status` and `gh repo view data-kinetic/dkify` show whether your credentials work. A repository-not-found or permission error means access is missing; retries will not grant it.
 
 ## 2. Install and verify
 
-With authorized Git credentials, clone and install without `gh` or `curl`:
+Clone and install without `gh` or `curl`:
 
 ```bash
 git --version
@@ -21,7 +21,7 @@ bash install.sh
 dkify --version
 ```
 
-After the repository becomes public, that same clone/install route requires no GitHub account or authentication. This is conditional guidance, not evidence that anonymous access currently works. Alternatively, authorized GitHub CLI users can fetch and run the installer:
+Once the repository is public, that clone/install route needs no GitHub account or authentication; while it is private, use an account with access. Alternatively, GitHub CLI users with access can fetch and run the installer:
 
 ```bash
 gh api -H 'Accept: application/vnd.github.raw' repos/data-kinetic/dkify/contents/install.sh | bash
@@ -38,7 +38,7 @@ export PATH="$(uv tool dir --bin):$PATH"
 dkify --version
 ```
 
-Keep the printed version and commit when reporting a beta issue. Installation follows `main`; there are no published wheels or GitHub Releases. The installer accepts branch/tag names, not arbitrary commit SHAs. To install an approved tag, download `install.sh` and run `DKIFY_REF='<approved-tag>' bash install.sh`, replacing the placeholder. See [UPGRADING.md](UPGRADING.md) for local-checkout installs and CI pins.
+Keep the printed version and commit when reporting a beta issue. Installation follows `main`; a tag pins a release, and a release also builds the container image. The installer accepts branch/tag names, not arbitrary commit SHAs. To install an approved tag, download `install.sh` and run `DKIFY_REF='<approved-tag>' bash install.sh`, replacing the placeholder. See [UPGRADING.md](UPGRADING.md) for local-checkout installs and CI pins.
 
 ## 3. Initialize your repository
 
@@ -86,7 +86,7 @@ dkify check
 
 `MEMHY` is a shipped error-severity tag for memory/context hygiene. Use it when appropriate and add tags for the project's other enforceable rules. It does not prove application correctness. By default, `dkify check` requires an active error-severity tag and validates configuration, sync, tags and other configured contracts. **Run application gates separately**; `dkify check` is not a replacement for tests or builds.
 
-For GitHub CI, `dkify init --agents codex --ci` seeds `.github/workflows/dk.yml` and `.github/dkify.pin`; an existing `.github/` directory also triggers seeding. Inspect the workflow: its dkify checkout uses `secrets.DKIFY_TOKEN` when set, otherwise `github.token`. While dkify is restricted, if the default token cannot read this repository, configure a read-only token with that access as `DKIFY_TOKEN`; never commit its value. After publication, a public source checkout needs no private-repository token. Both files are then user-owned. The workflow installs dkify from one 40-character commit, the build commit of the dkify that ran `init`, written into both `dk.yml` and `.github/dkify.pin`; machine upgrades do not update either. Until dkify is public, `DKIFY_TOKEN` must be set for a repository outside data-kinetic: a fine-grained token with Contents: read on `data-kinetic/dkify`, one per client so each can be revoked on its own (how to create it: [CI details](UPGRADING.md#ci)). When the checkout fails, the job names the token it used and says to set `DKIFY_TOKEN`. The seeded workflow requires a passing tags check by default; it also accepts the explicit skip reported when `check.require_tags = false` is configured. Retain your application's CI checks alongside it. See [CI details](UPGRADING.md#ci).
+For GitHub CI, `dkify init --agents codex --ci` seeds `.github/workflows/dk.yml` and `.github/dkify.pin`; an existing `.github/` directory also triggers seeding. Inspect the workflow: its dkify checkout uses `secrets.DKIFY_TOKEN` when set, otherwise `github.token`. A public `data-kinetic/dkify` needs no token. For a private mirror or fork, set `DKIFY_TOKEN` to a fine-grained token with Contents: read on that repository, one per client so each can be revoked on its own (how to create it: [CI details](UPGRADING.md#ci)); never commit its value. When the checkout fails, the job names the token it used and says to set `DKIFY_TOKEN`. Both files are then user-owned. The workflow installs dkify from one 40-character commit, the build commit of the dkify that ran `init`, written into both `dk.yml` and `.github/dkify.pin`; machine upgrades do not update either. The seeded workflow requires a passing tags check by default; it also accepts the explicit skip reported when `check.require_tags = false` is configured. Retain your application's CI checks alongside it. See [CI details](UPGRADING.md#ci).
 
 Commit the reviewed setup before starting the feature.
 
@@ -98,6 +98,8 @@ These are **agent skills**, entered in your agent chat:
 |---|---|---|
 | Codex | `$dk-auto Add a regression test and fix <specific small bug>` | `$dk-build` |
 | Claude Code | `/dk-auto Add a regression test and fix <specific small bug>` | `/dk-build` |
+| Antigravity | `$dk-auto Add a regression test and fix <specific small bug>` | `$dk-build` |
+| OMP | invoke the loaded `dk-auto` skill | the loaded `dk-build` skill |
 
 In OMP, invoke the loaded `dk-auto` and `dk-build` skills using the client's skill interface. Replace the example with a concrete change and expected behavior. Planning creates the spec, plan and tasks under `.dk/specs/`; review their scope and assumptions before building. Include any permission limits in the brief, such as requiring review before opening a PR or merging.
 

@@ -456,9 +456,10 @@ def seed_ci(root: Path, tx: Transaction, ci: bool = False) -> None:
             emit.warn(f"{CI_PIN} names {old[0][:12] if old else 'no commit'}, {CI_WORKFLOW} installs {sha[:12]}: the job fails until they agree")
         if not stamped:
             emit.warn(f"this dkify has no build commit (install.sh stamps one), so {CI_WORKFLOW} installs {sha[:12]}, the packaged template's commit")
-        emit.warn(f"{CI_WORKFLOW} checks out dkify's private repository: set a repository or organisation secret DKIFY_TOKEN, "
-                  "which the job exports as GH_TOKEN (a fine-grained token with Contents: read on data-kinetic/dkify); "
-                  "without it the first run fails and names the secret")
+        emit.warn(f"{CI_WORKFLOW} checks out data-kinetic/dkify. A public repository needs no token; for a private "
+                  "mirror or fork, set a repository or organisation secret DKIFY_TOKEN, which the job exports as "
+                  "GH_TOKEN (a fine-grained token with Contents: read on that repository); without it the first run "
+                  "fails and names the secret")
 
 
 def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = False, docs: bool = False) -> int:

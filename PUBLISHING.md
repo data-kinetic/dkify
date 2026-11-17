@@ -43,17 +43,16 @@ dkify --version    # dkify <version> (<sha prefix>) — the stamp proves which b
 That `_build.json` stamp is why `dkify --version` can name a commit: without it the binary reports `?`,
 and a gate that cannot name the build that passed it is not evidence.
 
-## Before this repo becomes public
+## Publication status
 
-Status today: **INTERNAL**, restricted beta; install needs GitHub access.
+The source is prepared for public distribution: the README, quickstart, product docs, license metadata and a
+security policy are in place, and the package metadata is PyPI-shaped. The repository is still private until the owner
+makes the visibility change; the evidence and the remaining checks are in [the licensing review](docs/licensing-review.md).
 
-- [ ] Audit the tree for secrets and internal hostnames (`git log -p` for the full history, not just
-      `HEAD`); `REUSE.toml`, `LICENSES/` and `NOTICE` must be complete before anyone copies code out.
-- [ ] Decide the downstream token story: while it is internal, consumers install it with repository
-      access; once public, the anonymous path in `README.md` becomes true.
-- [ ] Refresh claims that measure the repo — the `Current beta:` line in `README.md`, `GETTING_STARTED.md`
-      install steps, and any badge that names a version.
-- [ ] Set branch protection so `main` requires review, and keep publishing through `publish-dkify`.
-      The publish pushes with a token and bypasses that rule, so record the dispatch (ref, split sha)
-      in its run summary: a rule without an audit trail behind it is worse than none.
+- [ ] **Owner:** make the repository public and confirm branch protection.
+- [ ] **Owner:** complete the contributor/history review and the final-image component notice review recorded in
+      `docs/licensing-review.md`.
+- [ ] Decide the wheel/PyPI policy; the container image and the tagged source are the current release artifacts.
+- [ ] Keep publishing through `publish-dkify`. The publish pushes with a token and bypasses branch protection, so
+      record the dispatch (ref, split sha) in its run summary: a rule without an audit trail behind it is worse than none.
 - [ ] Confirm `tag-version` and `release-image` have the credentials they need from a fresh runner.

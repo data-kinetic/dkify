@@ -11,7 +11,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -150,7 +150,7 @@ def test_unmeasured_reasons_are_null_never_zero(project, tmp_path):
     cfg = tmp_path / "cfg"
     d = cfg / "projects" / "-repo"
     d.mkdir(parents=True)
-    line = {"type": "assistant", "timestamp": "2026-10-06T03:16:30.100Z", "isSidechain": False,
+    line = {"type": "assistant", "timestamp": EXPECTED["2.1.290-plain"]["verify_calls"][0]["at"], "isSidechain": False,
             "message": {"id": "m1", "model": "x", "content": [
                 {"type": "tool_use", "id": "t", "name": "Bash", "input": {"command": "dk task verify T900"}}]}}
     (d / "sid-empty.jsonl").write_text(json.dumps(line) + "\n")
@@ -179,9 +179,11 @@ def test_scope_filters(project):
     _attempt(project, "2.1.290-plain", feature="other")
     assert capture.capture(project, feature="004-context-mode-36", env=_env("2.1.290-plain")) == 0
     assert _events(project) == []
-    assert capture.capture(project, since="2026-10-07", env=_env("2.1.290-plain")) == 0
+    day = EXPECTED["2.1.290-plain"]["window"]["ended_at"][:10]
+    next_day = (datetime.fromisoformat(day) + timedelta(days=1)).date().isoformat()
+    assert capture.capture(project, since=next_day, env=_env("2.1.290-plain")) == 0
     assert _events(project) == []
-    assert capture.capture(project, since="2026-10-06", env=_env("2.1.290-plain")) == 0
+    assert capture.capture(project, since=day, env=_env("2.1.290-plain")) == 0
     assert len(_events(project)) == 1
     assert capture.capture(project, since="garbage", env=_env("2.1.290-plain")) == 2
 

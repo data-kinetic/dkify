@@ -107,7 +107,7 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
   command.
 - **The version guard follows the line.** `test_the_version_stays_inside_the_3_21_line` asserts 3.21, not 3.20.
 
-## Unreleased — the 3.20 clean break
+## 3.20.0 — the clean break
 
 - **A gate run says what it checked, and a wave reaches the remote once.** `dkify ci checkset` is the one
   implementation of "the inputs of a gate run" (the `[gates]` block, both locks, the pinned interpreter and node,

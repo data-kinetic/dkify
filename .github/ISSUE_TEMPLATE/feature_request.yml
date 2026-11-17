@@ -1,0 +1,38 @@
+name: Feature request
+description: Propose a capability or a change in behaviour.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and where does the current workflow get in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The behaviour you want. If it is a CLI or skill change, show the command and the expected result.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds, other designs, or the reason a smaller change would not be enough.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CLI and configuration
+        - Planning skills (/dk-auto, /dk-specify, /dk-plan, /dk-tasks)
+        - Staging and implementation (/dk-stage, /dk-implement, /dk-build, /dk-swarm)
+        - Gates, tags and verification
+        - Reporting, dashboard and health
+        - Plugins, connectors and harnesses
+        - Install, upgrade and doctor
+        - Documentation
+        - Other
+    validations:
+      required: true

@@ -14,9 +14,9 @@ The licenses for dkify-owned files do not replace the licenses of dependencies o
 
 ## Other internal imports and fixtures
 
-- `tests/fixtures/attribution/evasions.json` records its origin in `data-kinetic/dk-os#57`; preserve that provenance and confirm redistribution rights during publication review.
+- `tests/fixtures/attribution/evasions.json` is Data Kinetic Corp-authored in `data-kinetic/dk-os#57`; its cases are generic evasion strings and no third-party content was identified. Provenance is retained in the file.
 - `schemas/contracts/README.md` records legacy dkify and DK-OS sources, pinned digests and corrections. This PR preserves their bytes; retain the source records and verify ownership/contributor rights during publication review.
-- `tests/fixtures/transcripts/README.md` documents reductions of real developer-session transcripts, including retained real timestamps and usage counters. The reduction is not itself a privacy, confidentiality or rights clearance. The publication disposition remains pending.
+- `tests/fixtures/transcripts/` holds de-identified structural fixtures: timestamps shifted to a synthetic baseline, identifiers/paths/UUIDs rewritten, and no message text, thinking, tool results or prompts. Usage counters are retained as non-content test vectors. The fixture README records the transform; no real-session content or dates remain.
 
 ## Build tools, development tools and container components
 

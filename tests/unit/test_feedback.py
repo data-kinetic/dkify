@@ -123,6 +123,15 @@ def test_fix_checks_the_commit_in_the_source_checkout(env, tmp_path, monkeypatch
     assert not any("open dkify incident" in f[1] for f in feedback.doctor_findings())
 
 
+def test_fix_without_a_configured_source_refuses(env, capsys):
+    """The source is the user's dkify checkout, not a guessed `~/Code/dkify`; without it, say how to set it."""
+    assert cli.main(["feedback", "add", "something", "broke"]) == 0
+    fp = feedback.incidents()[0]["fp"]
+    assert cli.main(["feedback", "fix", fp, "--sha", "0" * 40]) == 2
+    captured = capsys.readouterr()
+    assert "[feedback] source" in captured.out + captured.err
+
+
 def test_a_stale_fix_points_at_its_release_main_or_nothing(env, tmp_path, monkeypatch):
     """#762: every fixed incident said `DKIFY_SOURCE=<checkout> install.sh`, whatever branch (and dirt) that checkout
     had. Grouped now, and the fix line names the release tag, else main, else says to wait."""

@@ -401,7 +401,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("api", help="the DK API credential: connect (store base URL + key, 0600), status, clear")
     api_actions = p.add_subparsers(dest="api_action", metavar="<action>", required=True)
     c = api_actions.add_parser("connect", help="store the base URL and an org API key outside the repo (~/.config/dkify)")
-    c.add_argument("--url", required=True, metavar="URL", help="the API base URL, e.g. https://api.stage.datakinetic.com")
+    c.add_argument("--url", required=True, metavar="URL", help="the API base URL, e.g. https://api.example.com")
     c.add_argument("--key", metavar="KEY",
                    help="the org API key (default: DK_API_KEY, so the key stays out of the shell history)")
     c.add_argument("--org", metavar="ORG",

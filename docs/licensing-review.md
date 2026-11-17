@@ -77,3 +77,37 @@ The [Python licensing guidance](https://docs.python.org/3.14/license.html) descr
 T036 records technical evidence and precise unresolved findings. T019 remains blocked on authentic contributor/import/transcript authority and relevant final component/source proof; T020 still depends on it. Contact and human-contribution policy facts remain T014. Unresolved rights block the affected source/history, while optional runtime/image obligations apply to their actual exposure. Source definitions alone neither establish final-image closure nor create an unrelated blanket source blocker.
 
 Focused existing regressions cover grant scope, retained schema/license bytes, package selection and image definition. Their private command, exit, stdout/stderr, JUnit and tool/source identity journal supports technical consistency only. Candidate review precedes the single authorized full task verification; the task-attempt record supplies that gate's actual outcome. No new distribution build, service use, image inspection or final publication approval is claimed by this review.
+
+## Open-source readiness review — 2026-11-16
+
+Bounded re-check of the source and the docs changes in this branch. It records evidence, not a new legal opinion and
+not a visibility approval.
+
+- **License texts and metadata.** `LICENSE` is byte-identical to `LICENSES/Apache-2.0.txt`; `LICENSES/MIT-0.txt` is
+  the MIT No Attribution text. `reuse lint` reports REUSE 3.3 compliance with 1088/1088 files covered by
+  `REUSE.toml`. `pyproject.toml` keeps `license = "Apache-2.0 AND MIT-0"` and the declared `license-files`; the
+  licensing regression checks that the file map, the texts and the metadata agree. `REUSE.toml` currently lists 46
+  MIT-0 paths; the T036 record's 45 reflects that earlier source identity.
+- **Package metadata.** Authors, keywords, classifiers and project URLs were added for a public distribution. The
+  version stays 3.24.1. The `package.json` wrapper version is aligned; it remains `private: true` because it is the
+  monorepo's Turborepo wrapper, not a published Node package.
+- **Transcript fixtures.** De-identified in this change: timestamps shifted to a synthetic baseline (durations and
+  ordering preserved), identifiers, paths and UUIDs rewritten, and no message text, thinking, tool results, prompts or
+  other payloads retained. Usage counters remain as non-content test vectors. The fixture README records the
+  transform, and the transcript/capture tests pass. This addresses the privacy and confidentiality concern recorded for
+  these fixtures; it is not a contributor-rights determination for the historical source.
+- **Attribution fixture.** `tests/fixtures/attribution/evasions.json` is Data Kinetic Corp-authored in
+  `data-kinetic/dk-os#57`; the cases are generic evasion strings and no third-party content was identified.
+- **Docs and reporting.** `README.md`, `QUICKSTART.md` and `docs/README.md` describe the product, the install path and
+  the license; private-beta statements that no longer hold were removed from the public-facing docs. `SECURITY.md` now
+  exists and routes reports through GitHub private vulnerability reporting; the historical T036 table's "SECURITY.md
+  absent" line describes that source identity.
+- **Remaining gates.** (1) The complete contributor/history review (T019) and any hosted-artifact review; (2) final
+  image component notices and corresponding-source evidence before public image redistribution; (3) the owner's
+  visibility decision and branch protection; (4) the wheel/PyPI publication policy. These are the remaining gates; the
+  source itself is prepared.
+- **Still needing its own review before the split tree is public:** the `.dk/` maintainer memory/specs/intents, the
+  internal runner configuration under `.github/runners/`, and test fixtures that carry internal staging runbook
+  references (for example `tests/unit/fixtures/land/`) are published by `git subtree split`; the sdist excludes tests,
+  but the repository would not. The maintainer `.gitleaks.toml` policy depends on a private rule corpus and is not used
+  by install, init, sync, verify or check.

@@ -327,6 +327,7 @@ def test_init_says_ci_needs_the_token(tmp_path, monkeypatch, capfd):
     assert scaffold.init(repo, ["claude"], ci=True) == 0
     err = capfd.readouterr().err
     assert "DKIFY_TOKEN" in err and "Contents: read" in err, err
+    assert "public repository needs no token" in err, err
     assert scaffold.init(repo, ["claude"], force=True, ci=True) == 0  # dk.yml exists: untouched, silent about it
     assert "DKIFY_TOKEN" not in capfd.readouterr().err
 

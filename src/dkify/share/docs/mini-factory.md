@@ -31,10 +31,10 @@ mini-factory run --interval 15    # foreground loop; holds the exclusive lock
 
 ## Notifications (ntfy)
 
-The runner publishes lifecycle messages when `NTFY_TOKEN` is on the trusted host. `mission.yaml` fixes the server
-(`https://ntfy.goblin-chinstrap.ts.net`) and topic (`mini-factory`) and the fallback Secret. The `.env.example`
-lists `NTFY_TOKEN`, `NTFY_SERVER` and `NTFY_TOPIC`; the env values override the YAML when set. The `dk-ntfy` skill
-is the subscribe/publish bridge.
+The runner publishes lifecycle messages when `NTFY_TOKEN` is on the trusted host. `mission.yaml` names the server and
+topic (for example `https://ntfy.example.com` and `mini-factory`); `NTFY_SERVER` and `NTFY_TOPIC` override them when
+set, and your secret store supplies the token. The `.env.example` lists `NTFY_TOKEN`, `NTFY_SERVER` and `NTFY_TOPIC`.
+The `dk-ntfy` skill is the subscribe/publish bridge.
 
 ## Recovery
 

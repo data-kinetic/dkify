@@ -7,11 +7,13 @@ Each case directory is a tiny fake projects root: point the reader at `<case>/pr
 
 ## Source and reduction
 
-Every line was derived from a real Claude Code transcript recorded on a developer Mac
-(`~/.claude/projects/<encoded-cwd>/<session>.jsonl`), by a throwaway reducer that is not committed.
-Case directories are named for the Claude Code version that wrote the source.
+The structure was derived from real Claude Code transcripts on a developer Mac. This committed copy is
+de-identified: timestamps were shifted by a per-case constant to a synthetic baseline (durations and ordering are
+preserved), identifiers, paths and UUIDs were rewritten, and message text, thinking, tool results, prompts and other
+payloads were dropped. Usage counters are retained as non-content test vectors. No real transcript content or dates
+remain. Case directories are named for the Claude Code version whose writer produced the source structure.
 
-Kept per line: `type`, `subtype`, `timestamp` (real), `isSidechain`, `agentId`, `sessionId`, `version`,
+Kept per line: `type`, `subtype`, `timestamp` (shifted to a synthetic baseline), `isSidechain`, `agentId`, `sessionId`, `version`,
 `uuid`/`parentUuid`/`logicalParentUuid`, `requestId`, `isCompactSummary`, `compactMetadata`
 (trigger, preTokens, postTokens, durationMs, cumulativeDroppedTokens, preserved uuids),
 `message.id/model/role` and `message.usage` (every number exact, including the repeated usage that one

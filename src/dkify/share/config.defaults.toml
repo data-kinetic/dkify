@@ -229,8 +229,8 @@ codex_sandbox = "workspace-write"
 [feedback]
 # Record dkify's own failures (crashes, hook errors, slow hooks, friction from `dkify feedback add`) in ~/.dk/feedback. Local only, nothing is sent; false records nothing.
 capture = true
-# The dkify checkout fixes are made in: `dkify feedback fix <fp> --sha` checks the commit there, and doctor says when the installed dkify predates a fix.
-source = "~/Code/dkify"
+# The dkify checkout fixes are made in: `dkify feedback fix <fp> --sha` checks the commit there, and doctor says when the installed dkify predates a fix. Empty means not configured; set it when you work on dkify.
+source = ""
 # `dkify feedback send`: ask (draft, then send only with --yes) or never (send is off).
 share = "ask"
 # Where `dkify feedback send --yes` files incidents.

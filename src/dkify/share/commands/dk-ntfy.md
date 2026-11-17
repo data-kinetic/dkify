@@ -11,35 +11,36 @@ subscribe and read; nobody puts a credential in argv, a URL, a pane command or a
 
 ## Endpoint and credential
 
-- Server: `https://ntfy.goblin-chinstrap.ts.net` (tailnet-only HTTPS).
-- Default topic: `mini-factory` (the mini-factory's `mission.yaml` `notifications.topic`).
-- Token: `NTFY_TOKEN` on the trusted host. The fallback is the `platform/mimir-alertmanager-ntfy` Secret, key
-  `ntfy_token`, read through `candyman` and decoded in memory. Never print it, never pass it as an argument.
+- Server: `$NTFY_SERVER` — your ntfy base URL (for example `https://ntfy.example.com`); use HTTPS.
+- Topic: `$NTFY_TOPIC`, or the topic named in the arguments. The mini-factory reads it from `mission.yaml`
+  `notifications.topic`.
+- Token: `NTFY_TOKEN` from the environment, supplied by your secret store. Never print it, never pass it as an
+  argument, and never put it in a URL.
 
 ## Commands
 
-**Create/confirm the topic.** The first publish creates it; the operator's ACL (`ntfy access nick <topic> rw`)
+**Create/confirm the topic.** The first publish creates it; your ntfy ACL (`ntfy access <user> <topic> rw`)
 authorizes it.
 
 ```bash
-ntfy publish --title "dk-ntfy: created" mini-factory "topic ready"
+ntfy publish --title "dk-ntfy: created" "$NTFY_TOPIC" "topic ready"
 # without the ntfy CLI:
-curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" -d "topic ready" https://ntfy.goblin-chinstrap.ts.net/mini-factory
+curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" -d "topic ready" "$NTFY_SERVER/$NTFY_TOPIC"
 ```
 
 **Subscribe** (the worker's feedback loop):
 
 ```bash
-ntfy subscribe mini-factory
+ntfy subscribe "$NTFY_TOPIC"
 # bounded readback, same credential:
-curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" "https://ntfy.goblin-chinstrap.ts.net/mini-factory/json?poll=1&since=10m"
+curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" "$NTFY_SERVER/$NTFY_TOPIC/json?poll=1&since=10m"
 ```
 
 **Publish one bounded message:**
 
 ```bash
 curl -fsS -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: mini-factory: <event>" -H "Priority: low" \
-  -d "<what changed; nothing needed>" https://ntfy.goblin-chinstrap.ts.net/mini-factory
+  -d "<what changed; nothing needed>" "$NTFY_SERVER/$NTFY_TOPIC"
 ```
 
 ## Rules

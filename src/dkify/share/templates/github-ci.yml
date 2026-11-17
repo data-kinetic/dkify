@@ -8,9 +8,9 @@
 #   against a hash (that commit's build constraints and uv.lock). To upgrade, change the commit
 #   in DKIFY_COMMIT, in the dkify checkout's ref and in .github/dkify.pin; a value that is not
 #   a 40-hex commit, or two that disagree, fails the job.
-# - While data-kinetic/dkify is private, a repository outside data-kinetic needs the secret
-#   DKIFY_TOKEN: a fine-grained token with Contents: read on it. Without it the checkout fails
-#   and the job says which secret to set.
+# - A public repository needs no token: the default job token can read it. A private mirror or
+#   fork needs the secret DKIFY_TOKEN: a fine-grained token with Contents: read on it. Without it the
+#   checkout fails and the job says which secret to set.
 # - "dkify check" passes only on a PASS for its tags leg: a run that enforced no tag is not a
 #   pass, even from a pinned dkify that reports it as SKIP. A project with no tags on purpose
 #   sets check.require_tags = false in .dk/config.toml.
@@ -65,7 +65,7 @@ jobs:
         env:
           WHICH: ${{ secrets.DKIFY_TOKEN != '' && 'the DKIFY_TOKEN secret, which cannot read it' || 'the default GITHUB_TOKEN, because no DKIFY_TOKEN secret is available to this run (a fork PR gets none)' }}
         run: |
-          echo "::error title=dkify::could not check out the dkify repository of data-kinetic at $DKIFY_COMMIT with $WHICH. While that repository is private, set the repository secret DKIFY_TOKEN to a fine-grained token with Contents: read on it; never commit its value."
+          echo "::error title=dkify::could not check out the dkify repository of data-kinetic at $DKIFY_COMMIT with $WHICH. A public repository needs no token; for a private mirror or fork, set the repository secret DKIFY_TOKEN to a fine-grained token with Contents: read on it; never commit its value."
           exit 1
 
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0

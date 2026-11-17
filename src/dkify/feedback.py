@@ -179,10 +179,11 @@ def _save(path: Path, rec: dict) -> None:
     os.replace(tmp, path)
 
 
-def source_checkout(project: Path | None) -> Path:
+def source_checkout(project: Path | None) -> Path | None:
     from dkify import config
 
-    return Path(os.path.expanduser(config.choice(config.load(project)[0], "feedback.source", "~/Code/dkify")))
+    raw = config.choice(config.load(project)[0], "feedback.source", "")
+    return Path(os.path.expanduser(raw)) if raw else None
 
 
 def cmd_feedback(args: argparse.Namespace) -> int:
@@ -223,6 +224,10 @@ def cmd_feedback(args: argparse.Namespace) -> int:
             emit.event("feedback.error", "feedback fix needs --sha: the dkify commit that fixes it")
             return 2
         source = source_checkout(project)
+        if source is None:
+            emit.event("feedback.error", "feedback fix needs [feedback] source: the dkify checkout where the fix "
+                                        "commit lives; set it in ~/.dk/config.toml")
+            return 2
         if paths.git(source, "cat-file", "-e", f"{args.sha}^{{commit}}") is None:
             emit.event("feedback.error", f"{args.sha} is not a commit in {source} ([feedback] source); fetch it first")
             return 2

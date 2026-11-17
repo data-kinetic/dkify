@@ -2,8 +2,28 @@
 name = "dkify"
 version = "3.24.1"
 description = "Spec-driven development harness for Claude Code, Codex and OMP: the agent does the work, dkify reports and verifies."
+authors = [{ name = "Data Kinetic Corp" }]
 readme = "README.md"
 requires-python = ">=3.12"
+keywords = [
+  "agents",
+  "claude-code",
+  "codex",
+  "developer-tools",
+  "spec-driven-development",
+  "task-verification",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Documentation",
+  "Topic :: Software Development :: Quality Assurance",
+]
 license = "Apache-2.0 AND MIT-0"
 license-files = ["LICENSE", "LICENSES/*.txt", "NOTICE", "LICENSING.md", "THIRD_PARTY_NOTICES.md", "REUSE.toml"]
 # One dependency, read-only: harness.yaml / plugin.yaml / marketplace.yaml are YAML by contract.
@@ -11,6 +31,13 @@ dependencies = ["PyYAML>=6.0"]
 
 [project.scripts]
 dkify = "dkify.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/data-kinetic/dkify"
+Repository = "https://github.com/data-kinetic/dkify"
+Issues = "https://github.com/data-kinetic/dkify/issues"
+Changelog = "https://github.com/data-kinetic/dkify/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/data-kinetic/dkify/blob/main/docs/README.md"
 
 [dependency-groups]
 dev = [
