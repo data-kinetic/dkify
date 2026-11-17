@@ -96,6 +96,9 @@ def role(tenant: str, identifier: str, capability: str) -> dict:
             "passwordSecret": {"name": f"{tenant}-{capability}"}}
 
 
+# A CNPG managed role's passwordSecret is read from the Cluster's own namespace, so these capability
+# ExternalSecrets stay in dk-platform on the platform store: the hub owns the database credentials it
+# creates, and a tenant never needs write access to another tenant's Doppler project.
 def capability_secret(row: Row, capability: str, identifier: str, namespace: str) -> dict:
     """One value-free credential: the Secret's name, the remote key's name, never a password."""
     name = f"{row.id}-{capability}"

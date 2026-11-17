@@ -1,4 +1,4 @@
-"""`bucket` requests become a value-free grant: the workload reads names, the store reads the grant.
+"""`bucket` requests become a value-free grant: the workload reads names, the tenant's own store reads the grant.
 
 One Garage bucket per request, one key per tenant bucket, and one ExternalSecret per request whose
 two remote keys are names — `S3_<TENANT>_<BUCKET>_ACCESS_KEY_ID` and
@@ -10,6 +10,8 @@ running store.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+
+from dkify import tenant_secrets
 
 if TYPE_CHECKING:  # the engine's types, never imported at run time (no import cycle)
     from dkify.tenants import Row
@@ -27,7 +29,7 @@ def external_secret(row: Row, bucket: str) -> dict:
         "kind": "ExternalSecret",
         "metadata": {"name": f"{bucket}-s3", "namespace": row.namespace},
         "spec": {
-            "secretStoreRef": {"name": row.store, "kind": "ClusterSecretStore"},
+            "secretStoreRef": tenant_secrets.store_ref(row),
             "target": {"name": f"{bucket}-s3", "creationPolicy": "Owner",
                        "template": {"type": "Opaque"}},
             "data": [

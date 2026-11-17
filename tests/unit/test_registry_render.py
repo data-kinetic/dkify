@@ -222,8 +222,8 @@ def test_a_row_renders_its_namespace_and_appproject(tmp_path):
     assert ("https://kubernetes.default.svc", "dk-ops") in destinations
     assert ("https://kubernetes.default.svc", "dk-platform") in destinations
     assert docs["kustomization.yaml"]["resources"] == [
-        "namespace.yaml", "appproject.yaml", "certificate.yaml", "route.yaml", "object-store.yaml",
-        "database.yaml", "database-secrets.yaml",
+        "secret-store.yaml", "namespace.yaml", "appproject.yaml", "certificate.yaml", "route.yaml",
+        "object-store.yaml", "database.yaml", "database-secrets.yaml",
     ]
 
 
@@ -274,7 +274,7 @@ def test_a_bucket_renders_a_grant_and_secret_names_and_no_value(tmp_path):
     docs = list(yaml.safe_load_all(built.files["infra/generated/tenants/ops/object-store.yaml"]))
     assert [doc["metadata"]["name"] for doc in docs] == ["evidence-s3"]
     spec = docs[0]["spec"]
-    assert spec["secretStoreRef"] == {"name": "doppler-platform", "kind": "ClusterSecretStore"}
+    assert spec["secretStoreRef"] == {"name": "doppler-ops", "kind": "SecretStore"}
     assert spec["target"]["template"]["type"] == "Opaque"
     assert {entry["secretKey"]: entry["remoteRef"]["key"] for entry in spec["data"]} == {
         "access_key_id": "S3_OPS_EVIDENCE_ACCESS_KEY_ID",
@@ -305,7 +305,7 @@ def test_no_render_module_imports_a_process_or_network_library():
     import ast
 
     src = paths.PACKAGE_SHARE.parent
-    for name in ("registry", "tenants", "tenant_net", "tenant_store"):
+    for name in ("registry", "tenants", "tenant_net", "tenant_store", "tenant_db", "tenant_secrets"):
         tree = ast.parse((src / f"{name}.py").read_text(encoding="utf-8"))
         imported: set[str] = set()
         for node in ast.walk(tree):
@@ -487,3 +487,83 @@ def test_fetch_clones_each_rows_ref_into_the_cache(tmp_path, monkeypatch):
     assert (cached(root)).is_file()
     built = tenants.plan(root, settings(root))
     assert not built.findings, built.findings
+
+
+def test_a_row_renders_its_own_namespaced_store(tmp_path):
+    """FR-002: one namespaced SecretStore per row, provider and config from the row, auth by name."""
+    root = project(tmp_path)
+    built = tenants.plan(root, settings(root))
+    assert not built.findings, built.findings
+    ops = yaml.safe_load(built.files["infra/generated/tenants/ops/secret-store.yaml"])
+    assert ops["apiVersion"] == "external-secrets.io/v1"
+    assert ops["kind"] == "SecretStore"
+    assert ops["metadata"] == {"name": "doppler-ops", "namespace": "dk-ops"}
+    provider = ops["spec"]["provider"]["doppler"]
+    assert provider["project"] == "dk-ops"
+    assert provider["config"] == "prd"
+    assert provider["auth"]["secretRef"]["dopplerToken"] == {
+        "name": "ops-doppler-token", "namespace": "dk-ops", "key": "token",
+    }
+    bl = yaml.safe_load(built.files["infra/generated/tenants/bl/secret-store.yaml"])
+    assert bl["metadata"] == {"name": "doppler-bl", "namespace": "dk-bl"}
+    assert bl["spec"]["provider"]["doppler"]["config"] == "prd"  # the row's default
+    assert "value" not in "".join(ops["spec"]["provider"]["doppler"]["auth"].keys())
+
+
+def test_no_tenant_object_references_a_cluster_store(tmp_path):
+    """FR-003: every ExternalSecret in a tenant namespace reads that tenant's own store."""
+    root = project(tmp_path)
+    built = tenants.plan(root, settings(root))
+    assert not built.findings
+    seen = 0
+    for name, data in built.files.items():
+        if "/tenants/" not in name:
+            continue
+        for doc in yaml.safe_load_all(data):
+            if not doc or doc.get("kind") != "ExternalSecret":
+                continue
+            if doc["metadata"]["namespace"] == "dk-platform":
+                continue  # the hub's capability secrets keep the platform store (FR-005)
+            seen += 1
+            tenant = doc["metadata"]["namespace"].removeprefix("dk-")
+            assert doc["spec"]["secretStoreRef"] == {
+                "name": f"doppler-{tenant}", "kind": "SecretStore",
+            }, name
+    assert seen == 2  # ops' bucket secret and bl's bucket secret
+
+
+def test_two_rows_sharing_a_doppler_project_are_refused_and_nothing_is_written(tmp_path):
+    """FR-001: a shared project is refused, naming both rows and the field, and no byte is written."""
+    root = project(tmp_path, registry="dup/tenants.yaml")
+    _, findings = tenants.rows(root, settings(root))
+    assert [(f.rule, f.pointer, f.tenant) for f in findings] == [
+        ("registry.doppler_project", "/tenants/1/doppler_project", "bl"),
+    ]
+    assert "'dk-ops'" in findings[0].message and "'ops'" in findings[0].message
+    assert tenants.render(root, settings(root), check=False, only=None) == 1
+    assert not (root / "infra").exists()
+
+
+def test_two_rows_render_byte_stable(tmp_path):
+    """SC-004: two rows render the same bytes on every run, and the tree never drifts."""
+    root = project(tmp_path)
+    first = tenants.plan(root, settings(root))
+    second = tenants.plan(root, settings(root))
+    assert not first.findings and not second.findings
+    assert first.files == second.files
+    assert {name for name in first.files if "/tenants/ops/" in name} == {
+        "infra/generated/tenants/ops/secret-store.yaml",
+        "infra/generated/tenants/ops/namespace.yaml",
+        "infra/generated/tenants/ops/appproject.yaml",
+        "infra/generated/tenants/ops/certificate.yaml",
+        "infra/generated/tenants/ops/route.yaml",
+        "infra/generated/tenants/ops/object-store.yaml",
+        "infra/generated/tenants/ops/database.yaml",
+        "infra/generated/tenants/ops/database-secrets.yaml",
+        "infra/generated/tenants/ops/kustomization.yaml",
+    }
+    tenants.write(root, first.files, first.dirs)
+    assert tenants.compare(root, tenants.plan(root, settings(root))) == []
+
+
+

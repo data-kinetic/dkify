@@ -1,0 +1,14 @@
+# Two schema-valid rows whose Doppler projects collide: the render must refuse them, naming both.
+tenants:
+  - id: ops
+    repo: data-kinetic/ops
+    doppler_project: dk-ops
+    namespace: dk-ops
+    target: hub
+    verdict_policy: production
+  - id: bl
+    repo: data-kinetic/bl
+    doppler_project: dk-ops
+    namespace: dk-bl
+    target: hub
+    verdict_policy: stage

@@ -3,6 +3,7 @@ tenants:
   - id: ops
     repo: data-kinetic/ops
     doppler_project: dk-ops
+    doppler_config: prd
     namespace: dk-ops
     target: hub
     verdict_policy: production

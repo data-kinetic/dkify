@@ -63,3 +63,42 @@ def test_a_row_without_a_domain_is_read_under_the_platform_zone(tmp_path: Path) 
     loaded, findings = tenants.rows(tmp_path, config.load(tmp_path)[0])
     assert not findings
     assert loaded[0].domain == "acme.datakinetic.com"
+
+
+def test_a_row_without_a_doppler_config_defaults_to_prd(tmp_path: Path) -> None:
+    (tmp_path / "registry").mkdir()
+    (tmp_path / "registry" / "tenants.yaml").write_text(
+        "tenants:\n"
+        "  - id: acme\n"
+        "    repo: data-kinetic/acme\n"
+        "    doppler_project: dk-acme\n"
+        "    namespace: dk-acme\n"
+        "    target: hub\n"
+        "    verdict_policy: stage\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "registry" / "tenants.schema.json").write_bytes(SCHEMA.read_bytes())
+    loaded, findings = tenants.rows(tmp_path, config.load(tmp_path)[0])
+    assert not findings
+    assert loaded[0].doppler_config == "prd"
+
+
+def test_a_doppler_config_that_is_not_a_config_name_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "registry").mkdir()
+    (tmp_path / "registry" / "tenants.yaml").write_text(
+        "tenants:\n"
+        "  - id: acme\n"
+        "    repo: data-kinetic/acme\n"
+        "    doppler_project: dk-acme\n"
+        "    doppler_config: Prd!\n"
+        "    namespace: dk-acme\n"
+        "    target: hub\n"
+        "    verdict_policy: stage\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "registry" / "tenants.schema.json").write_bytes(SCHEMA.read_bytes())
+    loaded, findings = tenants.rows(tmp_path, config.load(tmp_path)[0])
+    assert not loaded
+    assert [(finding.rule, finding.pointer) for finding in findings] == [
+        ("registry.doppler_config", "/tenants/0/doppler_config"),
+    ]
