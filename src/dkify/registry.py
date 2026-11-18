@@ -10,6 +10,7 @@ reviewed file is the source and the cluster a reconciliation of it.
 
     dkify registry render            # write every tenant's tree
     dkify registry render --check    # compare the committed tree; exit 1 on drift, write nothing
+    dkify registry fetch             # cache each row's own .dk/app.toml at the ref its row names
 """
 
 from __future__ import annotations

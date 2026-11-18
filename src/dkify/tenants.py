@@ -1,9 +1,10 @@
-"""The tenant render engine: rows and reviewed declarations become a deterministic generated tree.
+"""The tenant render engine: rows and the declarations they name become a deterministic generated tree.
 
-One pass reads `registry/tenants.yaml` (the platform's promise about each tenant) and the reviewed
-copy of each tenant's own `.dk/app.toml`, validates both, and writes or compares
-`infra/generated/tenants/<row id>` plus the aggregated files. Nothing here reads or writes a
-cluster, and nothing carries a clock: the same inputs produce the same bytes.
+One pass reads `registry/tenants.yaml` (the platform's promise about each tenant) and the copy of
+each tenant's own `.dk/app.toml` that `dkify registry fetch` cached at the ref the row names, then
+validates both and writes or compares `infra/generated/tenants/<row id>` plus the aggregated files.
+Nothing here reads or writes a cluster, and nothing carries a clock: the same inputs produce the
+same bytes.
 
 Refusals follow one fixed order — registry schema and row uniqueness, then the declaration contract
 and its pin, then row/declaration agreement — and the first error stops the render before a byte is

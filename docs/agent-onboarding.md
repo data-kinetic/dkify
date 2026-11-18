@@ -14,6 +14,12 @@ Plan multi-step work before editing. Resolve the feature through the supported C
 `dkify telemetry check` reads a collector configuration against the shipped `dk.telemetry.v1` contract and
 names each missing or unknown resource attribute with its file and line, exit 2 — no network, no cluster.
 
+`dkify app check` validates one app's declaration (this repository's own is `.dk/app.toml`) against the vendored
+`dkav3.app.v1` schema, its semantic rules and the pinned `.dk/platform/` release. `dkify registry render --check`
+holds every tenant row in `registry/tenants.yaml` to the same contract: it renders each row's objects from the
+declaration that row names, and `dkify registry fetch` is what caches those declarations first (the one part that
+touches the network). The `render:tenants` gate is `fetch` then `render --check`; a hand-edited tree fails it.
+
 Follow the [development checks](development.md#local-setup-and-checks) in isolated temporary projects and homes. Keep shared templates and consumer contracts covered by their existing tests. Review command help, exit codes, NDJSON and user-file preservation when changing those interfaces.
 
 ## Agent surfaces

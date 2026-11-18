@@ -8,6 +8,13 @@ extension is applied because an image was read, never because a declaration hope
 
 The Database object is one document per tenant: its name is the row's, its owner the need's owner
 identifier, and its extensions are present because the allowlist said the image provides them.
+
+The role shape, the capability Secret names and the remote-key form are ported, not invented:
+`data-kinetic/dk-alchemy-v3` `src/dkav3/registry/provisioning.py` at `b5ef8b9e` (read 2026-11-18) —
+`secret_names` (`<row>-<capability>`), `remote_key` (`PG_<ROW>_<CAPABILITY>_PASSWORD`), `role_specs`
+(the `login`/`superuser`/`bypassrls`/`createdb`/`createrole`/`replication` booleans with their
+`passwordSecret`) and `credential_secrets` (one value-free basic-auth ExternalSecret per capability).
+A tenant that already ran through alchemy keeps the same role names, Secret names and Doppler keys.
 """
 
 from __future__ import annotations
