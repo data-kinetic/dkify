@@ -294,3 +294,42 @@ def test_the_store_is_a_reference_and_never_a_value(dk, make_repo):
     assert (provider["project"], provider["config"]) == ("dk-ops", "prd")
     token = provider["auth"]["secretRef"]["dopplerToken"]
     assert token == {"name": "ops-doppler-token", "namespace": "dk-ops", "key": "token"}
+
+
+LITERAL_CREDENTIALS = {"password", "passwd", "token", "api_key", "apikey", "private_key",
+                       "access_key_id", "secret_access_key"}
+
+
+def literal_credentials(node: object, at: str = "") -> list[str]:
+    """Every path where a credential-named key holds a literal instead of a name or a template reference."""
+    found: list[str] = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            path = f"{at}/{key}"
+            if isinstance(value, str) and key.lower() in LITERAL_CREDENTIALS and not value.startswith("{{"):
+                found.append(path)
+            found += literal_credentials(value, path)
+    elif isinstance(node, list):
+        for index, child in enumerate(node):
+            found += literal_credentials(child, f"{at}/{index}")
+    return found
+
+
+def test_no_rendered_file_in_a_fresh_tree_holds_a_credential_value(dk, make_repo):
+    """SC-007/FR-005: every credential a render writes is a name, a reference, or a Secret that holds one."""
+    repo = renderable(dk, make_repo)
+    dk.ok("registry", "render", cwd=repo)
+    written = sorted((repo / "infra").rglob("*.yaml"))
+    assert len(written) == 20, [str(path.relative_to(repo)) for path in written]
+    for path in written:
+        for document in yaml.safe_load_all(path.read_text(encoding="utf-8")):
+            found = literal_credentials(document)
+            assert not found, f"{path.relative_to(repo)}: {found}"
+    # the control, at the same version: the same walk finds a value where one is, and passes a reference
+    assert literal_credentials({"spec": {"template": {"data": {"password": "hunter2"}}}}) == [
+        "/spec/template/data/password"]
+    assert literal_credentials({"password": "{{ .password }}", "secretKey": "password"}) == []
+    # and the store's grant carries the bucket's key *name*, which holds no key material
+    grants = yaml.safe_load((repo / "infra/garage/grants.yaml").read_text(encoding="utf-8"))
+    assert grants == {"grants": [{"tenant": "bl", "bucket": "weights", "key_ref": "bl-weights"},
+                                 {"tenant": "ops", "bucket": "evidence", "key_ref": "ops-evidence"}]}
