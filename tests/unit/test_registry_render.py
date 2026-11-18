@@ -618,4 +618,63 @@ def test_two_rows_render_byte_stable(tmp_path):
     assert tenants.compare(root, tenants.plan(root, settings(root))) == []
 
 
+def test_two_rows_render_two_homes_two_databases_and_their_own_routes(tmp_path):
+    """SC-006 in one pass: two rows, two homes and two databases, each carrying its own names and no other's."""
+    root = project(tmp_path)
+    built = tenants.plan(root, settings(root))
+    assert not built.findings and not built.warnings, built.findings + built.warnings
+    homes = {
+        tenant: sorted(name.rsplit("/", 1)[-1] for name in built.files
+                       if f"/tenants/{tenant}/" in name)
+        for tenant in ("ops", "bl")
+    }
+    assert set(homes["ops"]) == set(homes["bl"]) == {
+        "appproject.yaml", "certificate.yaml", "database-secrets.yaml", "database.yaml",
+        "kustomization.yaml", "namespace.yaml", "object-store.yaml", "route.yaml", "secret-store.yaml",
+    }
+
+    namespaces = {tenant: yaml.safe_load(built.files[f"infra/generated/tenants/{tenant}/namespace.yaml"])
+                  for tenant in homes}
+    assert {tenant: document["metadata"]["name"] for tenant, document in namespaces.items()} == {
+        "ops": "dk-ops", "bl": "dk-bl"}
+    assert {tenant: document["metadata"]["labels"]["dk/tenant"]
+            for tenant, document in namespaces.items()} == {"ops": "ops", "bl": "bl"}
+
+    databases = {tenant: yaml.safe_load(built.files[f"infra/generated/tenants/{tenant}/database.yaml"])
+                 for tenant in homes}
+    assert {tenant: document["metadata"]["name"] for tenant, document in databases.items()} == {
+        "ops": "ops-ops", "bl": "bl-bl"}
+    assert {tenant: document["spec"]["owner"] for tenant, document in databases.items()} == {
+        "ops": "ops_migrator", "bl": "bl_migrator"}
+    assert {document["metadata"]["namespace"] for document in databases.values()} == {"dk-platform"}
+    assert {document["spec"]["cluster"]["name"] for document in databases.values()} == {"shared"}
+
+    routes = {tenant: yaml.safe_load(built.files[f"infra/generated/tenants/{tenant}/route.yaml"])
+              for tenant in homes}
+    assert {tenant: [(route["match"], route["services"][0]["name"])
+                     for route in document["spec"]["routes"]]
+            for tenant, document in routes.items()} == {
+        "ops": [("Host(`board.ops.datakinetic.com`)", "board")],
+        "bl": [("Host(`app.bl.datakinetic.com`)", "app")],
+    }
+    assert {tenant: document["metadata"]["namespace"] for tenant, document in routes.items()} == {
+        "ops": "dk-ops", "bl": "dk-bl"}
+    assert {tenant: document["spec"]["tls"]["secretName"] for tenant, document in routes.items()} == {
+        "ops": "ops-wildcard-tls", "bl": "bl-wildcard-tls"}
+
+    patch = yaml.safe_load(
+        built.files["infra/platform/cnpg/roles/dk-platform/shared/managed-roles.yaml"])
+    assert [(role["name"], role["passwordSecret"]["name"]) for role in patch[0]["value"]["roles"]] == [
+        ("bl_migrator", "bl-owner"), ("bl_runtime", "bl-runtime"),
+        ("ops_migrator", "ops-owner"), ("ops_runtime", "ops-runtime"),
+    ]
+
+    for tenant, other in (("ops", "bl"), ("bl", "ops")):
+        for name in homes[tenant]:
+            text = built.files[f"infra/generated/tenants/{tenant}/{name}"].decode()
+            for foreign in (f"dk-{other}", f"{other}_migrator", f"{other}_runtime", f"{other}-wildcard",
+                            f"doppler-{other}", f'Host(`{other}'):
+                assert foreign not in text, (tenant, name, foreign)
+
+
 
