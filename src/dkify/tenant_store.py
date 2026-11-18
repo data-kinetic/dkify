@@ -16,6 +16,9 @@ from dkify import tenant_secrets
 if TYPE_CHECKING:  # the engine's types, never imported at run time (no import cycle)
     from dkify.tenants import Row
 
+# The one request kind this family produces objects for (see `tenant_net.KIND`).
+KIND = "bucket"
+
 
 def name_of(tenant: str, bucket: str) -> str:
     """The remote-key stem both names share: one tenant, one bucket, one key."""
@@ -43,7 +46,7 @@ def external_secret(row: Row, bucket: str) -> dict:
 
 def objects(row: Row, decl: dict) -> dict[str, dict]:
     """One ExternalSecret per bucket request, in the declaration's own order."""
-    buckets = [request for request in decl.get("requests", []) if request.get("kind") == "bucket"]
+    buckets = [request for request in decl.get("requests", []) if request.get("kind") == KIND]
     if not buckets:
         return {}
     return {"object-store.yaml": [external_secret(row, request["name"]) for request in buckets]}
@@ -58,7 +61,7 @@ def aggregate(tenant_rows: list[Row], decls: dict[str, dict], cfg: dict) -> dict
          "key_ref": f"{row.id}-{request['name']}"}
         for row in tenant_rows
         for request in decls[row.id].get("requests", [])
-        if request.get("kind") == "bucket"
+        if request.get("kind") == KIND
     ]
     if not grants:
         return {}

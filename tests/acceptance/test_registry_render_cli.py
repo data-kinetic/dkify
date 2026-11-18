@@ -131,6 +131,33 @@ def test_the_command_writes_a_tree_that_check_calls_current(dk, make_repo):
     assert snapshot(repo) == tree  # a second write changes no byte
 
 
+NETWORK_REQUEST = ('[[requests]]\nkind = "network"\nname = "plane"\n'
+                   'reason = "issue mirror sync"\n\n')
+
+
+def test_an_unproduced_kind_warns_and_the_render_proceeds(dk, make_repo):
+    """FR-016, FR-014: a valid kind this renderer builds nothing for is named, and the pass completes."""
+    repo = renderable(dk, make_repo)
+    declaration = (repo / ".dk" / "cache" / "declarations"
+                   / "data-kinetic/bl@main" / ".dk" / "app.toml")
+    declaration.write_text(declaration.read_text(encoding="utf-8") + NETWORK_REQUEST,
+                           encoding="utf-8")
+    written = dk.ok("--json", "registry", "render", cwd=repo)
+    warnings = [event for event in written.events() if event.get("event") == "warning"]
+    assert [(w["rule"], w["pointer"]) for w in warnings] == [("request.kind", "/requests/2/kind")]
+    assert "'network'" in warnings[0]["message"] and "host and bucket" in warnings[0]["message"]
+    assert warnings[0]["message"].startswith("bl ")
+    assert [(w["tenant"], w["rule"], w["pointer"], w["level"])
+            for w in written.result()["warnings"]] == [("bl", "request.kind", "/requests/2/kind", "warn")]
+    assert written.result()["warnings"][0]["message"] == (
+        "no object is rendered for a 'network' request: this renderer produces host and bucket "
+        "requests, so this one is inert here")
+    assert warnings[0]["message"].endswith(written.result()["warnings"][0]["message"])
+    # one pass rendered every row, and the ignored kind is a warning, not drift
+    assert sorted(path.name for path in (repo / "infra/generated/tenants").iterdir()) == ["bl", "ops"]
+    assert dk.ok("registry", "render", "--check", cwd=repo).returncode == 0
+
+
 def test_removing_a_host_request_reverses_the_tree(dk, make_repo):
     repo = renderable(dk, make_repo)
     dk.ok("registry", "render", cwd=repo)

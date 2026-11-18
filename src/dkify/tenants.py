@@ -26,6 +26,9 @@ HEADER_ALL = "# Rows: every tenant in registry/tenants.yaml, with the declaratio
 SCHEMA_FILE = "tenants.schema.json"
 DEFAULT_DOMAIN_SUFFIX = "datakinetic.com"
 FAMILIES = ("tenant_net", "tenant_store", "tenant_db", "tenant_secrets")
+# The request kinds the families turn into objects. Each family names its own kind beside the code that reads it,
+# so a request of a kind with no producer is a warning here (FR-016), not a second list kept in step by hand.
+PRODUCED_REQUEST_KINDS = (tenant_net.KIND, tenant_store.KIND)
 ORDER = (
     "secret-store.yaml",
     "namespace.yaml",
@@ -288,7 +291,7 @@ def request_findings(row: Row, decl: dict) -> list[Finding]:
     for index, request in enumerate(decl.get("requests", [])):
         name = request.get("name")
         pointer = f"/requests/{index}/name"
-        if request["kind"] in ("host", "bucket") and not name:
+        if request["kind"] in PRODUCED_REQUEST_KINDS and not name:
             out.append(Finding(row.id, "request.name", pointer,
                                f"a {request['kind']} request needs a name: it names the object"))
             continue
@@ -302,6 +305,22 @@ def request_findings(row: Row, decl: dict) -> list[Finding]:
     return out
 
 
+def kind_warnings(row: Row, decl: dict) -> list[Finding]:
+    """A valid request kind this renderer produces no object for: reported, never refused (FR-016).
+
+    The app contract's enum is wider than this feature: a `network`, `key`, `quota` or `tier` request is a
+    promise another renderer keeps, so the tenant renders and the platform says which kind was ignored.
+    """
+    return [
+        Finding(row.id, "request.kind", f"/requests/{index}/kind",
+                f"no object is rendered for a {request['kind']!r} request: this renderer produces "
+                f"{' and '.join(PRODUCED_REQUEST_KINDS)} requests, so this one is inert here",
+                level="warn")
+        for index, request in enumerate(decl.get("requests", []))
+        if request["kind"] not in PRODUCED_REQUEST_KINDS
+    ]
+
+
 def plan(project: Path, cfg: dict, *, only: str | None = None) -> Plan:
     """Validate everything, then assemble `{project-relative path: bytes}` — no write yet."""
     tenant_rows, findings = rows(project, cfg)
@@ -312,17 +331,18 @@ def plan(project: Path, cfg: dict, *, only: str | None = None) -> Plan:
     decls, decl_findings = declarations(project, cfg, tenant_rows, release_index(project))
     if decl_findings:
         return Plan(findings=decl_findings)
-    for row in tenant_rows:
+    chosen = [row for row in tenant_rows if only is None or row.id == only]
+    warnings: list[Finding] = []
+    for row in chosen:
         decl_findings += request_findings(row, decls[row.id])
+        warnings += kind_warnings(row, decls[row.id])
     decl_findings += tenant_db.refusals(tenant_rows, decls,
                                        tenant_db.allowlist(project, cfg)["provides"])
     if decl_findings:
-        return Plan(findings=decl_findings)
+        return Plan(findings=decl_findings, warnings=warnings)
     out_root = config.get(cfg, "registry.out")
-    built = Plan()
-    for row in tenant_rows:
-        if only is not None and row.id != only:
-            continue
+    built = Plan(warnings=warnings)
+    for row in chosen:
         objects = _objects(row, decls[row.id])
         if not objects:
             continue

@@ -16,6 +16,10 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # the engine's types, never imported at run time (no import cycle)
     from dkify.tenants import Row
 
+# The one request kind this family produces objects for. `tenants` collects these into the set a request of any
+# other kind is warned about (FR-016), so the kind lives beside the code that reads it, not in a second list.
+KIND = "host"
+
 
 def tls_secret(tenant: str) -> str:
     return f"{tenant}-wildcard-tls"
@@ -23,7 +27,7 @@ def tls_secret(tenant: str) -> str:
 
 def objects(row: Row, decl: dict) -> dict[str, dict]:
     """One document list per host request, and the certificate while at least one exists."""
-    hosts = [request for request in decl.get("requests", []) if request.get("kind") == "host"]
+    hosts = [request for request in decl.get("requests", []) if request.get("kind") == KIND]
     if not hosts:
         return {}
     routes = [
