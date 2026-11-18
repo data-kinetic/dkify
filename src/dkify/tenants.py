@@ -96,7 +96,7 @@ def rows(project: Path, cfg: dict) -> tuple[list[Row], list[Finding]]:
     tenants_file, schema_file = registry_paths(project, cfg)
     doc = _yaml().safe_load(tenants_file.read_text(encoding="utf-8")) or {}
     schema = json.loads(schema_file.read_text(encoding="utf-8"))
-    findings = [Finding("", f"registry.{field_name(pointer)}", pointer, message)
+    findings = [Finding(row_at(doc, pointer), f"registry.{field_name(pointer)}", pointer, message)
                 for pointer, message in app.subset(schema, doc)]
     if findings:
         return [], findings
@@ -126,6 +126,21 @@ def rows(project: Path, cfg: dict) -> tuple[list[Row], list[Finding]]:
 def field_name(pointer: str) -> str:
     """The field a JSON pointer ends at, for a rule name (`/tenants/0/namespace` → `namespace`)."""
     return pointer.rsplit("/", 1)[-1] or "document"
+
+
+def row_at(doc: dict, pointer: str) -> str:
+    """The id of the row a pointer inside `/tenants/<n>` names, so a finding names the row it broke (FR-010).
+
+    "" for a pointer above the rows (the document, the `tenants` array) and for a row whose own `id` is not a
+    string: the pointer already says which row, and a finding never invents one.
+    """
+    parts = pointer.split("/")
+    listed = doc.get("tenants")
+    if not (len(parts) > 2 and parts[1] == "tenants" and parts[2].isdigit() and isinstance(listed, list)):
+        return ""
+    index = int(parts[2])
+    row = listed[index] if index < len(listed) else None
+    return row["id"] if isinstance(row, dict) and isinstance(row.get("id"), str) else ""
 
 
 def app_schema(project: Path) -> dict:

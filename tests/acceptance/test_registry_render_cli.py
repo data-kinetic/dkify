@@ -158,6 +158,48 @@ def test_an_unproduced_kind_warns_and_the_render_proceeds(dk, make_repo):
     assert dk.ok("registry", "render", "--check", cwd=repo).returncode == 0
 
 
+def test_an_invalid_row_names_the_row_and_the_field_and_leaves_the_tree_alone(dk, make_repo):
+    """FR-010, SC-005: the row is refused by name, and the tree a valid pass wrote is untouched."""
+    repo = renderable(dk, make_repo)
+    dk.ok("registry", "render", cwd=repo)  # the control: the same project, with the rows valid
+    before = snapshot(repo)
+    shutil.copy(FIX / "bad" / "tenants.yaml", repo / "registry" / "tenants.yaml")
+    refused = dk("--json", "registry", "render", cwd=repo)
+    assert refused.returncode == 1
+    findings = [event for event in refused.events() if event.get("event") == "registry.finding"]
+    assert [(f["tenant"], f["rule"], f["pointer"]) for f in findings] == [
+        ("bl", "registry.zone", "/tenants/1/zone"),
+        ("ops", "registry.namespace", "/tenants/0/namespace"),
+    ]
+    assert findings[0]["message"].endswith("/tenants/1/zone: is not allowed here")
+    assert findings[1]["message"].startswith("ops registry.namespace /tenants/0/namespace: ")
+    assert "does not match the allowed form" in findings[1]["message"]
+    assert snapshot(repo) == before  # nothing written, and nothing of the valid pass removed
+    assert dk("registry", "render", "--check", cwd=repo).returncode == 1
+
+
+def test_an_invalid_declaration_names_the_rule_and_leaves_the_tree_alone(dk, make_repo):
+    """FR-011, SC-005: a declaration the render refuses names its rule and its pointer, and writes nothing."""
+    repo = renderable(dk, make_repo)
+    dk.ok("registry", "render", cwd=repo)
+    before = snapshot(repo)
+    sums = (repo / ".dk" / "platform" / "SHA256SUMS").read_text(encoding="utf-8")
+    platform_sha, schema_sha = (line.split()[0] for line in sums.splitlines())
+    cached = (repo / ".dk" / "cache" / "declarations" / "data-kinetic/ops@main" / ".dk" / "app.toml")
+    cached.write_text((FIX / "bad" / "app.toml").read_text(encoding="utf-8")
+                      .replace("a" * 64, platform_sha).replace("b" * 64, schema_sha),
+                      encoding="utf-8")
+    refused = dk("--json", "registry", "render", cwd=repo)
+    assert refused.returncode == 1
+    findings = [event for event in refused.events() if event.get("event") == "registry.finding"]
+    assert [(f["tenant"], f["rule"], f["pointer"]) for f in findings] == [
+        ("ops", "database.identifiers", "/database/needs/0/role_identifiers"),
+        ("ops", "database.needs", "/database/needs"),
+    ]
+    assert "one identifier" in findings[0]["message"] and "one database per tenant" in findings[1]["message"]
+    assert snapshot(repo) == before
+
+
 def test_removing_a_host_request_reverses_the_tree(dk, make_repo):
     repo = renderable(dk, make_repo)
     dk.ok("registry", "render", cwd=repo)
