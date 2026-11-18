@@ -5,6 +5,11 @@ read it at — so there is no second authored copy that can drift from the tenan
 This command is the only part that touches the network, and it caches by `repo@ref`: a ref resolves
 once, and the render that follows is a pure local read whose bytes depend on the ref alone.
 
+Tenant repos are private, so the clone authenticates the way every other read in dkify does: the
+user's own git helpers first, then `gh auth git-credential`, which reads `GH_TOKEN` — never a token
+in a URL or an argument. A failed clone names the row and the ref; git's own stderr is classified
+and dropped, because a credential helper can print a token into it ([NOLOG]).
+
     dkify registry fetch                 # every row that names a declaration
     dkify registry fetch --only ops      # one tenant
 """
@@ -14,11 +19,37 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from dkify import config, emit, proc, tenants
+from dkify import config, emit, gitsrc, proc, tenants
+
+TIMEOUT = 300
 
 
 def source_url(repo: str) -> str:
     return f"https://github.com/{repo}.git"
+
+
+def environment() -> dict[str, str]:
+    """The clone's environment: the caller's, minus the `GIT_*` variables that would point git at the
+    wrong repository, plus the `gh` credential helper where there is one. Never a token in argv."""
+    env = gitsrc.environment()
+    env.update(gitsrc.credential_env(env))
+    return env
+
+
+def failure(row: tenants.Row, code: int, err: bytes) -> str:
+    """What went wrong, by row and ref, with git's stderr classified and never repeated ([NOLOG])."""
+    text = err.decode("utf-8", "replace").lower()
+    if any(pattern in text for pattern in gitsrc.AUTH_PATTERNS):
+        detail = ("read access refused: log in with `gh auth login`, or set GH_TOKEN to a token "
+                  "that can read the repository")
+    elif any(pattern in text for pattern in gitsrc.MISSING_PATTERNS):
+        detail = "it has no such ref"
+    elif any(pattern in text for pattern in gitsrc.INTEGRITY_PATTERNS):
+        detail = "the fetched objects failed git's integrity checks"
+    else:
+        detail = f"the clone failed (exit {code}): check the network and the repository name"
+    where = row.declaration or {}
+    return f"row {row.id}: cannot read {where.get('repo', row.repo)}@{where.get('ref', 'main')}: {detail}"
 
 
 def checkout_root(project: Path, cfg: dict, row: tenants.Row) -> Path:
@@ -52,11 +83,9 @@ def sync(project: Path, cfg: dict, *, only: str | None = None) -> list[str]:
         code, _out, err, _late = proc.run(
             ["git", "clone", "--quiet", "--depth", "1", "--branch", where["ref"],
              source_url(row.repo), str(target)],
-            cwd=project, timeout=120)
+            cwd=project, env=environment(), timeout=TIMEOUT)
         if code != 0:
-            detail = err.decode(errors="replace")[:200]
-            raise tenants.Precondition(
-                f"git clone {row.repo}@{where['ref']} failed ({code}): {detail}")
+            raise tenants.Precondition(failure(row, code, err))
         written.append(str(target.relative_to(project)))
     if not written:
         emit.warn("no row names a declaration: nothing fetched")

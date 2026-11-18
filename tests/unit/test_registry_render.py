@@ -472,9 +472,11 @@ def test_fetch_clones_each_rows_ref_into_the_cache(tmp_path, monkeypatch):
     root = project(tmp_path)
     shutil.rmtree(root / ".dk" / "cache")
     calls: list[list[str]] = []
+    envs: list[dict] = []
 
-    def fake_run(argv, *, cwd, timeout):
+    def fake_run(argv, *, cwd, env, timeout):
         calls.append(argv)
+        envs.append(env)
         target = Path(argv[-1])
         (target / ".dk").mkdir(parents=True, exist_ok=True)
         (target / ".dk" / "app.toml").write_text(
@@ -487,9 +489,56 @@ def test_fetch_clones_each_rows_ref_into_the_cache(tmp_path, monkeypatch):
     written = registry_fetch.sync(root, settings(root))
     assert len(written) == 2
     assert all("--branch" in call and "main" in call for call in calls)
+    assert all(env["GIT_TERMINAL_PROMPT"] == "0" for env in envs)
     assert (cached(root)).is_file()
     built = tenants.plan(root, settings(root))
     assert not built.findings, built.findings
+
+
+def test_the_clone_env_carries_the_gh_helper_where_there_is_one(monkeypatch):
+    """The tenant repos are private: the clone authenticates through `gh`, never through a token in argv."""
+    from dkify import gitsrc, registry_fetch
+
+    monkeypatch.setenv("GIT_DIR", "/elsewhere/.git")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "credential.helper")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "!echo a-caller-helper")
+    monkeypatch.delenv("GIT_ASKPASS", raising=False)
+
+    monkeypatch.setattr(gitsrc.shutil, "which", lambda name: None)
+    without = registry_fetch.environment()
+    assert without["GIT_TERMINAL_PROMPT"] == "0" and "GIT_DIR" not in without
+    assert "GIT_CONFIG_VALUE_0" not in without, "a caller's injection must not pass through as a helper"
+
+    monkeypatch.setattr(gitsrc.shutil, "which", lambda name: f"/usr/bin/{name}")
+    with_gh = registry_fetch.environment()
+    assert with_gh["GIT_CONFIG_COUNT"] == "1"
+    assert with_gh["GIT_CONFIG_KEY_0"] == "credential.https://github.com.helper"
+    assert with_gh["GIT_CONFIG_VALUE_0"] == "!gh auth git-credential"
+
+
+def test_a_failed_clone_is_classified_and_never_echoes_git_stderr(tmp_path, monkeypatch):
+    """[NOLOG]: a credential helper can print a token into git's stderr, so the refusal never repeats it."""
+    from dkify import registry_fetch
+
+    root = project(tmp_path)
+    secret = "gho_" + "a" * 36
+    stderr = f"fatal: Authentication failed for 'https://x-access-token:{secret}@github.com/'".encode()
+
+    monkeypatch.setattr(registry_fetch.proc, "run",
+                        lambda argv, *, cwd, env, timeout: (128, b"", stderr, False))
+    with pytest.raises(tenants.Precondition) as refused:
+        registry_fetch.sync(root, settings(root))
+    message = str(refused.value)
+    assert "row ops" in message and "data-kinetic/ops@main" in message
+    assert "read access refused" in message
+    assert secret not in message and "Authentication failed" not in message
+
+    monkeypatch.setattr(registry_fetch.proc, "run",
+                        lambda argv, *, cwd, env, timeout: (137, b"", b"fatal: died", False))
+    with pytest.raises(tenants.Precondition) as other:
+        registry_fetch.sync(root, settings(root))
+    assert "exit 137" in str(other.value) and "fatal: died" not in str(other.value)
 
 
 def test_a_row_renders_its_own_namespaced_store(tmp_path):
