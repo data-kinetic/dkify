@@ -90,6 +90,7 @@ def test_an_unfetchable_origin_deletes_nothing(estate, tmp_path):
 def test_an_unknown_default_branch_deletes_nothing(estate):
     project, origin, facts = estate
     git(project, "remote", "set-head", "origin", "--delete")
+    git(project, "config", "remote.origin.followRemoteHEAD", "never")  # git >= 2.48 would restore it on fetch
     run = sweep.run_sweep(project, "o/r", facts)
     assert run.actions == [] and "merged" in remote(origin)
     assert {s["name"]: s["detail"] for s in run.sources}["origin"] == "default-branch-unknown"
