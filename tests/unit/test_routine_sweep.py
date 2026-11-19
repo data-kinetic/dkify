@@ -107,3 +107,13 @@ def test_a_tip_that_moved_after_the_proof_is_not_deleted(estate, monkeypatch):
     monkeypatch.setattr(sweep, "tip", lambda project, branch: "0" * 40)  # a lease on a tip origin no longer has
     run = sweep.run_sweep(project, "o/r", facts)
     assert [(a["target"], a["outcome"]) for a in run.actions] == [("merged", "failed")] and "merged" in remote(origin)
+
+
+def test_an_unanswered_open_pr_source_is_filed_once(estate):
+    project, origin, facts = estate
+    (facts / "heads.json").unlink()
+    (facts / "issues.json").write_text("[]")
+    first = sweep.run_sweep(project, "o/r", facts)
+    assert [(a["kind"], a["cause"]) for a in first.taken()] == [("issue.create", "source-unavailable-open-prs")]
+    assert "merged" in remote(origin)
+    assert sweep.run_sweep(project, "o/r", facts).taken() == []

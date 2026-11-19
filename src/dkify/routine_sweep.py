@@ -89,10 +89,19 @@ def open_heads(project: Path, repo: str, source_dir: Path | None) -> set[str]:
 
 
 def run_sweep(project: Path, repo: str, source_dir: Path | None = None, dry_run: bool = False) -> routine.Run:
+    gh = routine_file.GitHub(project, repo, source_dir)
+
     def stop(run: routine.Run, source: str, detail: str, why: str) -> None:
+        """Delete nothing; file the unanswered source once (feature 880), unless it is the tracker's own repo
+        that is in doubt."""
         run.sources.append({"name": source, "status": "unavailable", "detail": detail})
-        routine.append_finding(run, f"source-unavailable-{source}", "unknown",
-                               f"dk-routine-sweep {why}; it deleted nothing", source, f"source: {source}\nerror: {detail}")
+        found = routine_file.finding(f"source-unavailable-{source}", "unknown",
+                                     f"dk-routine-sweep {why}; it deleted nothing", source,
+                                     f"source: {source}\nerror: {detail}")
+        if detail == "repo-mismatch":  # which tracker to file in is the question: record only
+            routine.append_finding(run, found["cause"], found["class"], found["title"], source, found["evidence"])
+        else:
+            routine_file.file_read(run, gh, [found])
 
     def work(run: routine.Run) -> None:
         if source_dir is None and routine._repo(project) != repo:
@@ -107,11 +116,7 @@ def run_sweep(project: Path, repo: str, source_dir: Path | None = None, dry_run:
         try:
             heads = open_heads(project, repo, source_dir)
         except SourceDown as exc:
-            run.sources.append({"name": "open-prs", "status": "unavailable", "detail": str(exc)})
-            routine.append_finding(run, "source-unavailable-open-prs", "unknown",
-                                   "dk-routine-sweep could not read the open PRs; it deleted nothing", "open-prs",
-                                   f"source: open-prs\nerror: {exc}")
-            return  # fail closed: a held branch cannot be told from a free one
+            return stop(run, "open-prs", str(exc), "could not read the open PRs")  # a held branch cannot be told
         run.sources.append({"name": "open-prs", "status": "ok", "detail": f"{len(heads)} open"})
         delete, kept = candidates(project, default, heads)
         run.sources.append({"name": "branches", "status": "ok",

@@ -202,6 +202,20 @@ def file(run: routine.Run, tracker: GitHub, findings: list[dict], issues: list[d
     apply_plan(run, tracker, reconcile(run.routine, findings, issues))
 
 
+def file_read(run: routine.Run, tracker: GitHub, findings: list[dict]) -> None:
+    """Read `run.routine`'s issues, then file. If they cannot be read, record the findings and write nothing:
+    a tracker that is not read cannot be told apart from an empty one, and creating would duplicate."""
+    try:
+        issues = tracker.issues(run.routine)
+    except SourceDown as exc:
+        run.sources.append({"name": "issues", "status": "unavailable", "detail": str(exc)})
+        for f in unique(findings):
+            routine.append_finding(run, f["cause"], f["class"], f["title"], f["source"], f["evidence"])
+        return
+    run.sources.append({"name": "issues", "status": "ok", "detail": f"{len(issues)} read"})
+    file(run, tracker, findings, issues)
+
+
 def run_routine(project: Path, name: str, repo: str, work, dry_run: bool = False) -> routine.Run:
     """Begin `name`, call `work(run)`, save; finish it, or abandon it if `work` raised."""
     run = routine.begin(project, name, dry_run=dry_run, repo=repo)
