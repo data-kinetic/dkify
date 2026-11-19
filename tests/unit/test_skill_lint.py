@@ -46,7 +46,8 @@ CLI = {
     "plugin": {"add", "update", "remove", "list", "exec"},
     "marketplace": {"new", "validate", "build", "publish"},
     "feedback": {"add", "list", "show", "fix", "wontfix", "reopen", "send"},
-    "routine": {"begin", "source", "action", "finding", "finish", "abandon", "show", "marker", "triage", "prs", "sweep"},
+    "routine": {"begin", "source", "action", "finding", "finish", "abandon", "show", "marker", "triage", "prs", "sweep", "hygiene",
+                "ci", "digest"},
 }
 
 # What `dkify init` scaffolds (or dkify itself writes) — anything else under .dk/ is invented.

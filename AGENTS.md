@@ -78,6 +78,9 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-model` — Seed the product model of a project from its grounding notes and code (init), or bring the nodes a change touched up to date (update).
 - `/dk-ntfy` — Bridge agents over an ntfy topic — create or confirm the topic, subscribe to it, and publish bounded lifecycle messages so a supervisor and its workers see the same feedback loop.
 - `/dk-plan` — Turn a feature spec into a technical implementation plan — stack, structure, design, tests and decisions, with research where the answer is not known.
+- `/dk-routine-ci` — Routine (daily) — file each flaky job on the default branch and each required check with no run on its head as exactly one issue per cause. Reads CI; never re-runs or edits it.
+- `/dk-routine-digest` — Routine (daily) — turn the last 24 hours of routine records into one message (what each routine found and did, and what needs a person), print it, and send it only on configured channels.
+- `/dk-routine-hygiene` — Routine (daily) — add the missing kind appendix to intents by one PR, and file duplicate feature numbers, other intent shape errors and dkify health warnings once per cause. Renames nothing.
 - `/dk-routine-prs` — Routine (3× daily) — classify every open PR, arm green non-draft PRs for the merge queue the base's ruleset declares, update a cancelled-only PR's branch once per head, and name stale and dirty PRs in one issue each.
 - `/dk-routine-security` — Routine (weekly) — lead an adversarial security review of this repository, validate each finding by reproduction or a complete source trace, and file one reviewable GitHub issue per confirmed, independently actionable finding. Never edits application code.
 - `/dk-routine-sweep` — Routine (weekly) — delete the remote branches the default branch provably contains and no open PR or worktree holds, spare merge-queue branches, and prune dead worktrees. Deletes nothing it cannot prove.
