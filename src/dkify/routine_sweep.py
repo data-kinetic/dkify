@@ -5,6 +5,9 @@ default branch contains it **and** no open PR or worktree holds it. `gh-readonly
 never touched. If the open-PR source does not answer, no remote branch is deleted at all: a held branch cannot be
 told from a free one. Dead worktree entries are pruned. Local branches belong to whoever made them and are left.
 
+It also deletes nothing when origin cannot be fetched, origin's default branch is unknown (`origin/HEAD` unset), or
+`--repo` names another repository than origin; each delete carries a lease on the tip that was proved contained.
+
 A squash-merged branch is not an ancestor of anything, so it is never deleted: safe by design. Deletion is
 `git push origin --delete <branch>` (an argv list through `proc.run`), so it works the same against GitHub and a
 local bare origin in tests. `--from DIR` reads the open PRs' head branches from `heads.json`. [NSHLL]
@@ -29,9 +32,15 @@ def _git(project: Path, *args: str, timeout: float = 120, stderr: bool = False) 
     return code, (out + err if stderr else out).decode("utf-8", "replace")
 
 
-def default_branch(project: Path) -> str:
+def default_branch(project: Path) -> str | None:
+    """origin's default branch from `refs/remotes/origin/HEAD`, or None: an unknown default is never guessed."""
     code, out = _git(project, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    return out.strip().removeprefix("origin/") if code == 0 and out.strip() else "main"
+    return out.strip().removeprefix("origin/") if code == 0 and out.strip() else None
+
+
+def tip(project: Path, branch: str) -> str:
+    code, out = _git(project, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}")
+    return out.strip() if code == 0 else ""
 
 
 def remote_branches(project: Path) -> list[str]:
@@ -80,10 +89,21 @@ def open_heads(project: Path, repo: str, source_dir: Path | None) -> set[str]:
 
 
 def run_sweep(project: Path, repo: str, source_dir: Path | None = None, dry_run: bool = False) -> routine.Run:
+    def stop(run: routine.Run, source: str, detail: str, why: str) -> None:
+        run.sources.append({"name": source, "status": "unavailable", "detail": detail})
+        routine.append_finding(run, f"source-unavailable-{source}", "unknown",
+                               f"dk-routine-sweep {why}; it deleted nothing", source, f"source: {source}\nerror: {detail}")
+
     def work(run: routine.Run) -> None:
+        if source_dir is None and routine._repo(project) != repo:
+            return stop(run, "origin", "repo-mismatch", f"was asked about {repo}, but origin is another repository")
         code, _ = _git(project, "fetch", "--quiet", "--prune", "origin", timeout=300)
-        run.sources.append({"name": "origin", "status": "ok" if code == 0 else "unavailable",
-                            "detail": "fetched" if code == 0 else "git-fetch-failed"})
+        if code != 0:  # stale remote-tracking refs could prove an old tip contained: fail closed
+            return stop(run, "origin", "git-fetch-failed", "could not fetch origin")
+        run.sources.append({"name": "origin", "status": "ok", "detail": "fetched"})
+        default = default_branch(project)
+        if default is None:
+            return stop(run, "origin", "default-branch-unknown", "could not tell origin's default branch")
         try:
             heads = open_heads(project, repo, source_dir)
         except SourceDown as exc:
@@ -93,7 +113,6 @@ def run_sweep(project: Path, repo: str, source_dir: Path | None = None, dry_run:
                                    f"source: open-prs\nerror: {exc}")
             return  # fail closed: a held branch cannot be told from a free one
         run.sources.append({"name": "open-prs", "status": "ok", "detail": f"{len(heads)} open"})
-        default = default_branch(project)
         delete, kept = candidates(project, default, heads)
         run.sources.append({"name": "branches", "status": "ok",
                             "detail": f"{len(delete)} contained, {len(kept)} kept"})
@@ -101,7 +120,9 @@ def run_sweep(project: Path, repo: str, source_dir: Path | None = None, dry_run:
             if routine.check_action(run, "ref.delete") or run.dry_run:
                 routine.append_action(run, "ref.delete", branch, "contained")
                 continue
-            code, _ = _git(project, "push", "--quiet", "origin", "--delete", branch, timeout=300)
+            # the lease makes the delete refuse a remote tip that moved since the fetch that proved it contained
+            code, _ = _git(project, "push", "--quiet", f"--force-with-lease=refs/heads/{branch}:{tip(project, branch)}",
+                           "origin", f":refs/heads/{branch}", timeout=300)
             routine.append_action(run, "ref.delete", branch, "contained", "done" if code == 0 else "failed",
                                   "" if code == 0 else "git-push-delete-failed")
         code, out = _git(project, "worktree", "prune", "--dry-run", "--verbose", stderr=True)

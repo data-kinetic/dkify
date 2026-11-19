@@ -78,3 +78,32 @@ def test_a_dead_worktree_is_pruned(estate, tmp_path):
     subprocess.run(["rm", "-rf", str(tmp_path / "wt")], check=True)
     run = sweep.run_sweep(project, "o/r", facts)
     assert ("worktree.prune", "done") in [(a["kind"], a["outcome"]) for a in run.actions]
+
+
+def test_an_unfetchable_origin_deletes_nothing(estate, tmp_path):
+    project, origin, facts = estate
+    origin.rename(tmp_path / "gone.git")
+    run = sweep.run_sweep(project, "o/r", facts)
+    assert run.actions == [] and [f["cause"] for f in run.findings] == ["source-unavailable-origin"]
+
+
+def test_an_unknown_default_branch_deletes_nothing(estate):
+    project, origin, facts = estate
+    git(project, "remote", "set-head", "origin", "--delete")
+    run = sweep.run_sweep(project, "o/r", facts)
+    assert run.actions == [] and "merged" in remote(origin)
+    assert {s["name"]: s["detail"] for s in run.sources}["origin"] == "default-branch-unknown"
+
+
+def test_another_repository_than_origin_deletes_nothing(estate):
+    project, origin, _ = estate
+    run = sweep.run_sweep(project, "someone/else", None)
+    assert run.actions == [] and "merged" in remote(origin)
+    assert {s["name"]: s["detail"] for s in run.sources}["origin"] == "repo-mismatch"
+
+
+def test_a_tip_that_moved_after_the_proof_is_not_deleted(estate, monkeypatch):
+    project, origin, facts = estate
+    monkeypatch.setattr(sweep, "tip", lambda project, branch: "0" * 40)  # a lease on a tip origin no longer has
+    run = sweep.run_sweep(project, "o/r", facts)
+    assert [(a["target"], a["outcome"]) for a in run.actions] == [("merged", "failed")] and "merged" in remote(origin)
