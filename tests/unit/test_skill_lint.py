@@ -46,8 +46,9 @@ CLI = {
     "plugin": {"add", "update", "remove", "list", "exec"},
     "marketplace": {"new", "validate", "build", "publish"},
     "feedback": {"add", "list", "show", "fix", "wontfix", "reopen", "send"},
+    "eval": {"check", "run", "show", "compare", "history", "list"},
     "routine": {"begin", "source", "action", "finding", "finish", "abandon", "show", "marker", "triage", "prs", "sweep", "hygiene",
-                "ci", "digest"},
+                "ci", "digest", "evals", "experiments"},
 }
 
 # What `dkify init` scaffolds (or dkify itself writes) — anything else under .dk/ is invented.
@@ -57,7 +58,7 @@ KNOWN_DK = (
     ".dk/memory/lessons.md", ".dk/memory/attribution.md", ".dk/memory/constitution.md",
     ".dk/specs/", ".dk/intents/", ".dk/plans/",
 )
-KNOWN_DK_PREFIXES = (".dk/ground/", ".dk/model/", ".dk/runs/", ".dk/overrides/", ".dk/intents/NNN-", ".dk/intents/STATUS.md",  # written by `intent status --write`
+KNOWN_DK_PREFIXES = (".dk/evals/", ".dk/ground/", ".dk/model/", ".dk/runs/", ".dk/overrides/", ".dk/intents/NNN-", ".dk/intents/STATUS.md",  # written by `intent status --write`
                      ".dk/specs/<", ".dk/specs/NNN-", ".dk/specs/012-")
 
 NARRATION = re.compile(r"used to|until v\d|no longer|previously|was renamed", re.I)
