@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.routine-run.v1.json",
+  "title": "dk.routine-run.v1",
+  "description": "One run of one dk-routine-* skill as `dkify routine` writes it under [routines] store: what it read, what it did or was refused, and what it found. An artifact, never a commit to main.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "routine", "repo", "run_id", "tier", "dry_run", "head_sha", "state", "started", "ended", "sources", "actions", "findings", "abandon_reason"],
+  "properties": {
+    "schema": {"const": "dk.routine-run.v1"},
+    "routine": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"},
+    "repo": {"type": "string"},
+    "run_id": {"type": "string", "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$"},
+    "tier": {"enum": ["read", "file", "pr", "sweep"]},
+    "dry_run": {"type": "boolean"},
+    "head_sha": {"type": ["string", "null"]},
+    "state": {"enum": ["running", "finished", "abandoned"]},
+    "started": {"type": "string"},
+    "ended": {"type": ["string", "null"]},
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status", "detail"],
+        "properties": {
+          "name": {"type": "string"},
+          "status": {"enum": ["ok", "unavailable"]},
+          "detail": {"type": "string"}
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "target", "cause", "outcome", "reason"],
+        "properties": {
+          "kind": {"type": "string"},
+          "target": {"type": "string"},
+          "cause": {"type": "string"},
+          "outcome": {"enum": ["done", "would", "refused", "failed"]},
+          "reason": {"type": "string"}
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cause", "class", "title", "source", "fingerprint"],
+        "properties": {
+          "cause": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,119}$"},
+          "class": {"enum": ["bug", "improve", "unknown"]},
+          "title": {"type": "string"},
+          "source": {"type": "string"},
+          "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{16}$"}
+        }
+      }
+    },
+    "abandon_reason": {"type": ["string", "null"]}
+  }
+}
