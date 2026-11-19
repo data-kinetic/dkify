@@ -280,6 +280,7 @@ COMMAND_MODULES = (
     "connect",         # connect|disconnect|ops (dkify-ops)
     "feedback",        # feedback add|list|show|fix|wontfix|reopen (#552)
     "routine",         # routine begin|source|action|finding|finish|abandon|show|marker|triage (dk#719)
+    "evals",           # eval check|run|show|compare|history|list (dk#724)
     "usage",           # usage capture|export|show (#615)
     "heal",            # heal <run_id> [--patch] [--apply] (FR-030)
     "health",          # health: report-only hygiene, six sections (intent 860)

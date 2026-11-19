@@ -235,6 +235,26 @@ store = ".dk/runs/routines"
 [routines.tiers]
 # A routine's tier ceiling (read, file, pr or sweep), by routine name, e.g. triage = "file". It overrides the built-in ceiling; a routine with neither is refused.
 
+[routines.budget]
+# All routines' model spend in one UTC day, in US dollars (Nick, 2026-11-18). The per-routine gateway keys are the hard stop; dkify also stops a routine before it starts work past its cap.
+daily_usd = 200
+# dk-routine-evals' daily cap in US dollars: it runs the suites every day.
+evals = 70
+# dk-routine-experiments' daily cap in US dollars: the climbing budget.
+experiments = 50
+# dk-routine-security's daily cap in US dollars: weekly, and an unused cap is not carried over.
+security = 30
+# The daily cap, in US dollars, shared by every other routine (triage, prs, hygiene, ci, sweep, digest, …).
+other = 50
+
+[evals]
+# Where eval suites (<suite>.toml), their cases and experiments (experiments/*.toml) live.
+dir = ".dk/evals"
+# Where `dkify eval run` appends dk.eval-result.v1 rows, one JSON line per case. Append-only; keep it gitignored.
+results = ".dk/runs/evals/results.jsonl"
+# The command (an argv list) that mirrors a finished run to Opik; dkify adds `--verb <suite> --file <jsonl>`. Empty: no mirror. Example: ["dk-telemetry", "eval", "record"].
+mirror = []
+
 [notify]
 # The channels routines may send messages to. Empty (the default) means none: a routine prints its message instead of sending it.
 channels = []
