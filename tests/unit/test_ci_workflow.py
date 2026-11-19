@@ -16,7 +16,9 @@ failed has to be a failing check, not a green one with a red receipt attached.
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -177,13 +179,74 @@ def test_replay_reports_a_result_on_every_ref_the_queue_reads(jobs):
     push are still replayed, and the two runs a person starts on purpose stay out of it.
     """
     condition = str(jobs["replay"]["if"])
-    assert condition == "github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'", (
+    assert condition == "always() && github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'", (
         "replay must run for a pull request, a push and a merge group, and only for those: " + condition
     )
     serialised = json.dumps(jobs["replay"]["steps"])
     assert "github.event.pull_request" not in serialised, (
         "a merge-group run has no pull_request payload; a step reading it would fail on the queue's ref"
     )
+
+
+def test_the_required_check_is_red_when_any_leg_is_not_green(jobs):
+    """`replay` gates every leg and runs whatever they did: a job skipped because a need failed reports *skipped*, and
+    GitHub counts a skipped required check as passing, so without `always()` a red shard would let the queue land."""
+    replay = jobs["replay"]
+    legs = {"scope", "replay-py", "replay-js", "replay-rest"}
+    assert set(replay["needs"]) == legs
+    assert str(replay["if"]).startswith("always() && ")
+    run = replay["steps"][-1]["run"]
+    assert f"length == {len(legs)}" in run and "exit 1" in run
+    start = run.index("jq -e '") + len("jq -e '")
+    gate = run[start:run.index("' <<<\"$LEGS\"", start)]
+
+    def green(**results: str) -> bool:
+        legs_json = {leg: {"result": "success", "outputs": {}} for leg in legs}
+        legs_json["scope"]["outputs"]["full"] = results.pop("full", "true")
+        for leg, result in results.items():
+            legs_json[leg.replace("_", "-")]["result"] = result
+        out = subprocess.run(["jq", "-e", gate], input=json.dumps(legs_json), capture_output=True, text=True)
+        return out.returncode == 0
+
+    assert green()
+    assert not green(replay_py="failure"), "a red shard is a red gate"
+    assert not green(replay_py="skipped"), "a skipped shard needs a k8s-only scope"
+    assert green(replay_py="skipped", full="false"), "a k8s-only change skips the shards"
+    assert not green(replay_py="skipped", full="false", replay_js="cancelled")
+    assert not green(replay_py="skipped", full="false", scope="failure"), "an undecided scope is not a narrowed one"
+
+
+def scope_says(tmp_path: Path, script: str, event: str, paths: list[str]) -> str:
+    """Run the scope step's own script in a throwaway repo whose merge commit touches `paths`."""
+    repo = tmp_path / event
+    repo.mkdir(parents=True)
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True, text=True)  # noqa: E731
+    git("init", "-q", "-b", "main")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
+    base = git("rev-parse", "HEAD").stdout.strip()
+    for rel in paths:
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text("x")
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "change")
+    out_file = tmp_path / f"{event}.out"
+    env = {"PATH": os.environ["PATH"], "EVENT": event, "QUEUE_BASE": base if event == "merge_group" else "",
+           "GITHUB_OUTPUT": str(out_file), "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")}
+    subprocess.run(["bash", "-c", script], cwd=repo, env=env, check=True, capture_output=True, text=True)
+    return dict(line.split("=", 1) for line in out_file.read_text().splitlines())["full"]
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_only_a_k8s_only_change_narrows_the_replay(jobs, tmp_path, event):
+    """The shards are skipped for a pin and for nothing else; a push to main always gets the full replay."""
+    script = next(step for step in jobs["scope"]["steps"] if step.get("id") == "diff")["run"]
+    pin = ["k8s/overlays/stage/kustomization.yaml"]
+    assert scope_says(tmp_path / "pin", script, event, pin) == "false"
+    assert scope_says(tmp_path / "mixed", script, event, [*pin, CODE]) == "true"
+    assert scope_says(tmp_path / "docs", script, event, DOCS_ONLY) == "true"
+    assert scope_says(tmp_path / "empty", script, event, []) == "true", "an empty diff is not a pin"
+    assert scope_says(tmp_path / "push", script, "push", pin) == "true", "main always replays everything"
+    assert "needs.scope.outputs.full == 'true'" in str(jobs["replay-py"]["if"])
 
 
 def test_the_receipt_job_gates_itself_on_the_receipt(jobs):
