@@ -78,7 +78,9 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-model` — Seed the product model of a project from its grounding notes and code (init), or bring the nodes a change touched up to date (update).
 - `/dk-ntfy` — Bridge agents over an ntfy topic — create or confirm the topic, subscribe to it, and publish bounded lifecycle messages so a supervisor and its workers see the same feedback loop.
 - `/dk-plan` — Turn a feature spec into a technical implementation plan — stack, structure, design, tests and decisions, with research where the answer is not known.
+- `/dk-routine-prs` — Routine (3× daily) — classify every open PR, arm green non-draft PRs for the merge queue the base's ruleset declares, update a cancelled-only PR's branch once per head, and name stale and dirty PRs in one issue each.
 - `/dk-routine-security` — Routine (weekly) — lead an adversarial security review of this repository, validate each finding by reproduction or a complete source trace, and file one reviewable GitHub issue per confirmed, independently actionable finding. Never edits application code.
+- `/dk-routine-sweep` — Routine (weekly) — delete the remote branches the default branch provably contains and no open PR or worktree holds, spare merge-queue branches, and prune dead worktrees. Deletes nothing it cannot prove.
 - `/dk-routine-triage` — Routine (daily) — file each finding from dkify's incidents, red workflows and unreadable sources as exactly one issue per cause, comment only when the evidence changes, and reopen a regression. A second run on the same facts writes nothing.
 - `/dk-specify` — Write a feature specification (what and why, not how) from a brief or a description.
 - `/dk-stage` — Group a large tasks.md into PR-sized stages with entry and exit gates, and keep stage-status.md as the checkpoint a cold session resumes from. Modes init, status, next, defer, close, replan, resume.
