@@ -170,15 +170,25 @@ def unique(findings: list[dict]) -> list[dict]:
 
 
 def apply_plan(run: routine.Run, tracker: GitHub, plan: list[dict]) -> None:
-    """Record and (unless dry, refused or failed) do each planned action on `run`."""
+    """Record and (unless dry, refused or failed) do each planned action on `run`.
+
+    A cause's actions run in order (reopen, comment, then the fingerprint update last). After one fails, the rest of
+    that cause's are recorded `failed` and not attempted: the fingerprint only moves once everything before it
+    landed, so the next run retries what is missing. (If only the final update fails, the next run repeats one
+    comment: bounded, and it converges on the next success.)"""
+    broken: set[str] = set()
     for action in plan:
         target = str(action.get("number", "new"))
         if routine.check_action(run, action["kind"]) or run.dry_run:
             routine.append_action(run, action["kind"], target, action["cause"])
             continue
+        if action["cause"] in broken:
+            routine.append_action(run, action["kind"], target, action["cause"], "failed", "earlier-action-failed")
+            continue
         try:
             target = tracker.apply(action)
         except SourceDown as exc:
+            broken.add(action["cause"])
             routine.append_action(run, action["kind"], target, action["cause"], "failed", str(exc))
         else:
             routine.append_action(run, action["kind"], target, action["cause"])

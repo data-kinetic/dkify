@@ -26,8 +26,14 @@ class GitHub(routine_file.GitHub):
         if self.dir is not None:
             return self.fixture("runs.json")
         branch = self.gh("api", f"repos/{self.repo}", "--jq", ".default_branch").strip() or "main"
+        flows = self.lines("api", "--paginate", f"repos/{self.repo}/actions/workflows?per_page=100",
+                           "--jq", '.workflows[] | select(.state == "active") | {id}')
         jq = ".workflow_runs[] | {name, status, conclusion, head_sha, html_url}"
-        return self.lines("api", f"repos/{self.repo}/actions/runs?branch={branch}&per_page=50", "--jq", jq)
+        out: list[dict] = []
+        for flow in flows:  # each workflow's own latest completed run: one busy workflow cannot hide another
+            out += self.lines("api", f"repos/{self.repo}/actions/workflows/{flow['id']}/runs?branch={branch}"
+                              "&status=completed&per_page=1", "--jq", jq)
+        return out
 
     def incidents(self) -> list[dict]:
         if self.dir is not None:

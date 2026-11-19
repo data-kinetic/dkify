@@ -121,3 +121,40 @@ def test_the_cli_begins_refuses_and_shows(project, capsys):
     doc = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert doc["state"] == "finished" and doc["actions"][0]["outcome"] == "refused"
     assert cli.main(["routine", "marker", "triage", "a-b"]) == 0
+
+
+def test_a_stale_flight_is_replaced_only_under_its_claim(project):
+
+    first = routine.begin(project, "triage", repo="o/r")
+    routine.close(project, first, "finished")
+    d = routine.store(project) / "triage"
+    (d / "flight.lock").write_text("")  # another process is mid-claim
+    with pytest.raises(routine.RoutineError, match="being started by another process"):
+        routine.begin(project, "triage", repo="o/r")
+    (d / "flight.lock").unlink()
+    second = routine.begin(project, "triage", repo="o/r")
+    assert (d / "flight").read_text().strip() == second.run_id and not (d / "flight.lock").exists()
+
+
+def test_latest_breaks_a_same_second_tie_by_the_flight_pointer(project):
+    d = routine.store(project) / "triage"
+    first = routine.begin(project, "triage", repo="o/r")
+    routine.close(project, first, "finished")
+    second = routine.begin(project, "triage", repo="o/r")
+    stamp = first.run_id[:16]
+    for run, suffix in ((first, "ffffff"), (second, "000000")):  # the older run sorts last by suffix
+        old = d / f"{run.run_id}.json"
+        run.run_id = f"{stamp}-{suffix}"
+        old.rename(d / f"{run.run_id}.json")
+        routine.save(project, run)
+    (d / "flight").write_text(second.run_id + "\n")
+    assert routine.latest(project, "triage").run_id == second.run_id
+
+
+def test_begin_actions_and_close_are_events(project, monkeypatch):
+    seen = []
+    monkeypatch.setattr(routine.emit, "event", lambda event, /, *a, **k: seen.append(event))
+    run = routine.begin(project, "triage", repo="o/r")
+    routine.append_action(run, "issue.create", "new", "c")
+    routine.close(project, run, "finished")
+    assert seen == ["routine.begin", "routine.action", "routine.close"]

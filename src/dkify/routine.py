@@ -220,6 +220,7 @@ def begin(project: Path, name: str, tier: str | None = None, dry_run: bool = Fal
         tmp = d / f".flight.{os.getpid()}.tmp"
         tmp.write_text(run.run_id + "\n", encoding="utf-8")
         os.replace(tmp, pointer)
+        _began(run)
         return run
     held = open_run(project, name)
     if held is not None:
@@ -228,18 +229,41 @@ def begin(project: Path, name: str, tier: str | None = None, dry_run: bool = Fal
     _write(d / f"{run.run_id}.json", run)
     try:
         fd = os.open(pointer, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
-    except FileExistsError:  # a finished or abandoned run's pointer: replace it, unless a racer got here first
-        stale = pointer.read_text(encoding="utf-8").strip()
-        if open_run(project, name) is not None:
-            (d / f"{run.run_id}.json").unlink(missing_ok=True)
-            raise RoutineError(f"routine {name} already has an open run {stale}") from None
-        tmp = d / f".flight.{os.getpid()}.tmp"
-        tmp.write_text(run.run_id + "\n", encoding="utf-8")
-        os.replace(tmp, pointer)
+    except FileExistsError:  # a finished or abandoned run's pointer: replace it under an exclusive claim
+        _replace_stale(project, name, d, pointer, run)
     else:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(run.run_id + "\n")
+    _began(run)
     return run
+
+
+def _began(run: Run) -> None:
+    emit.event("routine.begin", f"{run.routine} {run.run_id} began [{run.tier}{', dry run' if run.dry_run else ''}]",
+               routine=run.routine, run_id=run.run_id, tier=run.tier, dry_run=run.dry_run)
+
+
+def _replace_stale(project: Path, name: str, d: Path, pointer: Path, run: Run) -> None:
+    """Point `flight` at `run` when the run it names is closed. The check and the replace happen under `flight.lock`
+    (O_EXCL), so two racers cannot both see the same stale pointer and both win."""
+    lock = d / "flight.lock"
+    try:
+        fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        (d / f"{run.run_id}.json").unlink(missing_ok=True)
+        raise RoutineError(f"routine {name} is being started by another process ({lock} exists; remove it if no "
+                           "begin is running)") from None
+    try:
+        os.close(fd)
+        held = open_run(project, name)
+        if held is not None:
+            (d / f"{run.run_id}.json").unlink(missing_ok=True)
+            raise RoutineError(f"routine {name} already has an open run {held.run_id}")
+        tmp = d / f".flight.{os.getpid()}.tmp"
+        tmp.write_text(run.run_id + "\n", encoding="utf-8")
+        os.replace(tmp, pointer)
+    finally:
+        lock.unlink(missing_ok=True)
 
 
 def record_source(project: Path, name: str, source: str, status: str, detail: str = "", dry_run: bool = False) -> Run:
@@ -277,6 +301,8 @@ def append_action(run: Run, kind: str, target: str, cause: str, outcome: str = "
         outcome = "would"
     action = {"kind": kind, "target": redact(target), "cause": cause, "outcome": outcome, "reason": redact(reason)}
     run.actions.append(action)
+    emit.event("routine.action", f"{run.routine}: {kind} {action['target']} {outcome}", routine=run.routine,
+               run_id=run.run_id, **action)
     return action
 
 
@@ -310,6 +336,8 @@ def close(project: Path, run: Run, state: str, reason: str | None = None) -> Run
     if reason is not None:
         run.abandon_reason = redact(reason)
     _write(_dir(project, run.routine, run.dry_run) / f"{run.run_id}.json", run)
+    emit.event("routine.close", f"{run.routine} {run.run_id} {state}", routine=run.routine, run_id=run.run_id,
+               state=state, dry_run=run.dry_run)
     return run
 
 
@@ -335,7 +363,16 @@ def latest(project: Path, name: str, dry_run: bool = False, run_id: str | None =
         path = d / f"{run_id}.json"
         return Run.load(path) if path.is_file() else None
     runs = sorted(p for p in d.glob("*.json") if not p.name.startswith("."))
-    return Run.load(runs[-1]) if runs else None
+    if not runs:
+        return None
+    # run ids sort by their second; within one second the random suffix says nothing, so the flight pointer
+    # (the run begun last) breaks the tie
+    second = runs[-1].name[:16]
+    tied = [p for p in runs if p.name[:16] == second]
+    pointer = d / "flight"
+    named = pointer.read_text(encoding="utf-8").strip() if pointer.is_file() else ""
+    pick = next((p for p in tied if p.stem == named), tied[-1])
+    return Run.load(pick)
 
 
 # --- CLI -------------------------------------------------------------------------------------------------------

@@ -40,3 +40,26 @@ def test_a_failed_write_is_recorded_and_the_run_still_finishes(project, tmp_path
 
     run = routine_file.run_routine(project, "ci", "o/r", work)
     assert run.state == "finished" and run.actions[0]["outcome"] == "failed" and routine_file.exit_code(run) == 1
+
+
+def test_after_a_failed_write_the_rest_of_that_cause_is_not_attempted(project, tmp_path):
+
+    class Flaky(routine_file.GitHub):
+        def __init__(self):
+            self.done = []
+
+        def apply(self, action):
+            if action["kind"] == "issue.comment":
+                raise routine_file.SourceDown("gh-failed")
+            self.done.append(action["kind"])
+            return str(action.get("number", 1))
+
+    plan = [{"kind": "issue.comment", "cause": "a", "number": 1, "body": "x"},
+            {"kind": "issue.update", "cause": "a", "number": 1, "body": "y"},
+            {"kind": "issue.update", "cause": "b", "number": 2, "body": "z"}]
+    run = routine.begin(project, "triage", repo="o/r")
+    tracker = Flaky()
+    routine_file.apply_plan(run, tracker, plan)
+    assert tracker.done == ["issue.update"]  # only b's: a's fingerprint must not move past its missing comment
+    assert [(a["cause"], a["outcome"], a["reason"]) for a in run.actions] == [
+        ("a", "failed", "gh-failed"), ("a", "failed", "earlier-action-failed"), ("b", "done", "")]
