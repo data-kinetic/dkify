@@ -454,8 +454,11 @@ def replay_runs(repo: str, start: datetime, end: datetime, notes: list[str] | No
         if job is not None:
             starts = [t for t in (when(j.get("started_at")) for j in current) if t is not None]
             row["seconds"] = seconds(min(starts) if starts else when(job.get("started_at")), when(job.get("completed_at")))
-            # The Turbo line is in whichever leg ran Turbo (`replay-js` today): read the legs until one carries it.
-            for leg in sorted(family, key=lambda j: (not str(j.get("name") or "").startswith("replay-js"), j is not job)):
+            # The Turbo line is in whichever leg ran Turbo (`replay-js` today): read the legs until one carries it. Every
+            # attempt counts, newest first: "re-run failed jobs" keeps a green `replay-js` from the earlier attempt.
+            legs = [j for j in jobs if str(j.get("name") or "").startswith(REPLAY_JOB)]
+            for leg in sorted(legs, key=lambda j: (not str(j.get("name") or "").startswith("replay-js"),
+                                                   -int(j.get("run_attempt") or 1), j is not job)):
                 log = job_log(repo, leg["id"])
                 if (m := CACHE_LINE.search(log)) is None:
                     continue

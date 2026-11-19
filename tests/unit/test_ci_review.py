@@ -190,6 +190,30 @@ def test_replay_timing_is_split_cold_and_warm_by_the_cache_line_and_the_hit_rate
     assert "unmeasured — the replay log carries only Turbo's total" in section(text, "### Cache hit rate by package")
 
 
+def test_split_legs_time_from_the_first_start_and_a_kept_js_leg_still_classifies_a_rerun(project: Project) -> None:
+    """The gate only waits on its legs, so a run's replay seconds run from its first job's start to the gate's end; and
+    "re-run failed jobs" keeps a green `replay-js` from attempt 1, whose log is the one with Turbo's `Cached:` line."""
+    scenario = json.loads(project.scenario.read_text())
+    scenario["calls"]["api repos/data-kinetic/dk/actions/runs/7001/jobs"] = {"total_count": 4, "jobs": [
+        {"id": 90011, "name": "replay-js (lint, typecheck, test)", "conclusion": "success", "run_attempt": 1,
+         "started_at": "2026-11-03T10:00:00Z", "completed_at": "2026-11-03T10:01:00Z"},
+        {"id": 90012, "name": "replay-py (dkify shard 1/3)", "conclusion": "failure", "run_attempt": 1,
+         "started_at": "2026-11-03T10:00:10Z", "completed_at": "2026-11-03T10:03:00Z"},
+        {"id": 90021, "name": "replay-py (dkify shard 1/3)", "conclusion": "success", "run_attempt": 2,
+         "started_at": "2026-11-03T10:10:00Z", "completed_at": "2026-11-03T10:13:00Z"},
+        {"id": 90022, "name": "replay (lint, typecheck, test, dkify check)", "conclusion": "success", "run_attempt": 2,
+         "started_at": "2026-11-03T10:13:05Z", "completed_at": "2026-11-03T10:13:10Z"}]}
+    scenario["calls"]["api repos/data-kinetic/dk/actions/jobs/90011/logs"] = {"__text__": "Cached:    7 cached, 21 total\n"}
+    for jid in (90012, 90021, 90022):
+        scenario["calls"][f"api repos/data-kinetic/dk/actions/jobs/{jid}/logs"] = {"__text__": "no turbo here\n"}
+    project.scenario.write_text(json.dumps(scenario))
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    assert 7001 in data["metrics"]["replay_p50_warm"]["inputs"], "the kept attempt-1 JS log classifies the rerun"
+    assert 7001 not in data["replay_unclassified"]
+    row = next(r for r in ci_review.replay_runs("data-kinetic/dk", NOW.replace(day=1), NOW) if r["id"] == 7001)
+    assert row["seconds"] == 190 and (row["cached"], row["total"]) == (7, 21), "attempt 2's first start to the gate's end"
+
+
 def test_deltas_stand_against_the_previous_dated_report_or_say_na(project: Project) -> None:
     first = ci_review.review(project.root, since="7d", now=NOW)
     assert first["previous"] is None and all(d["delta"] == "n/a" and d["previous"] == "n/a" for d in first["deltas"])
