@@ -16,9 +16,9 @@ hub). The review prompt below is the job and is the person's text; this section 
   the root cause, not the run (for example `os-api-repo-registration-cross-org`). Before filing, search open **and
   closed** issues for that marker and for the root cause; a match gets a comment with the new evidence and reviewed
   commit, or is reopened if a closed fix regressed. Never a second issue for one cause.
-- **One parent per run**: a `[Security audit] <owner/repo> at <short-sha> — confirmed findings` issue, label
-  `security-audit`, marker `<!-- dk-routine:security:run:<date> -->`, that lists the run's findings (new and
-  re-confirmed) as sub-issues, plus the coverage matrix and the open investigation items.
+- **A run is not an issue**: no per-run parent or summary issue. Issues exist only for confirmed, independently
+  actionable causes. The coverage matrix, the classification of every candidate and the open investigation items go
+  in the run's record and the final review, not the tracker.
 - **Labels**: the repository's existing ones only (`security-audit`, and `bug` / `pre-launch` where they already
   apply). Never create a label.
 - **Record**: write the run's record (reviewed commit, lanes run, coverage matrix, candidates and their
