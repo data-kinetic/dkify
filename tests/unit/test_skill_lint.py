@@ -14,6 +14,9 @@ from dkify.render import split_frontmatter
 COMMANDS = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share" / "commands"
 BODIES = sorted(COMMANDS.glob("*.md"))
 MAX_BYTES = 9 * 1024
+# A routine (`dk-routine-*`) carries a person-authored review prompt verbatim; it runs as a scheduled job, not
+# inside an interactive turn, so it gets a wider budget. Every other body keeps MAX_BYTES.
+ROUTINE_MAX_BYTES = 18 * 1024
 
 # plan-lazarus §4.3, plus `feature new`, `path` and `hook`. None = no subcommand grammar.
 CLI = {
@@ -97,7 +100,8 @@ def test_no_handlebars_no_narration_within_budget(path):
     assert "{{" not in text, "OMP renders bodies through Handlebars; `{{` is consumed"
     hits = NARRATION.findall(text)
     assert not hits, f"history narration: {hits}"
-    assert len(text.encode()) <= MAX_BYTES, f"{len(text.encode())} bytes > {MAX_BYTES}"
+    budget = ROUTINE_MAX_BYTES if path.stem.startswith("dk-routine-") else MAX_BYTES
+    assert len(text.encode()) <= budget, f"{len(text.encode())} bytes > {budget}"
 
 
 @pytest.mark.parametrize("path", BODIES, ids=_ids(BODIES))
