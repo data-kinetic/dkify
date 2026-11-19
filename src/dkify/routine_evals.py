@@ -2,10 +2,14 @@
 
 - **Due suites.** A suite with a `runner` whose `cadence` (hourly, daily, weekly) has passed since its last baseline
   row is run on its baseline (`evals.run_suite`). A suite with no runner is skipped and recorded, not run.
-- **Running experiments.** An experiment in state `running` whose variant has no rows yet is run on its suite. Then
-  `evals.compare(suite, rows, baseline, variant)` decides it: `better` with the deciding metric past its `margin` →
-  `graduated`; `worse` → `failed`; still `inconclusive` after its `deadline` → `failed` ("no effect by the deadline").
-  Every decision of one run goes out as **one PR** that edits the experiment files (state and reason), made in a
+- **Running experiments.** An experiment's own rows are the rows of its variant whose run id starts
+  `exp-<experiment file stem>-` (the routine runs it with that prefix; rows added by hand must use it too), so a
+  changed repeat of a failed experiment is decided on fresh rows, never on the old ones. A `running` experiment
+  with no rows of its own is run on its suite. Then `evals.compare(suite, rows, baseline, variant)` decides it:
+  `better` with the deciding metric past its `margin` → `graduated`, and the suite's `baseline` becomes the variant;
+  `worse` → `failed`; still `inconclusive` once its own rows have spent its `budget_usd`, or after its `deadline` →
+  `failed`. Every decision of one run goes out as **one PR** that edits the experiment files (state and reason) and
+  the suites whose baseline moved, made in a
   throwaway worktree of the default branch like hygiene's repair. While a `routine/evals-*` PR is open, no second one
   is opened. An experiment is never deleted.
 - **The cap.** `[routines.budget] evals` (USD per day) bounds what this routine spends: today's `cost_usd` across
@@ -22,6 +26,7 @@ from __future__ import annotations
 import argparse
 import calendar
 import datetime
+import json
 import shutil
 import tempfile
 import time
@@ -74,8 +79,28 @@ def _past(deadline: object, now: float) -> bool:
         return False
 
 
+def run_prefix(exp: dict) -> str:
+    """The run-id prefix of an experiment's own rows: `exp-<file stem>-`."""
+    return f"exp-{Path(str(exp['path'])).stem}-"
+
+
+def own_rows(exp: dict, suite: dict, rows: list[dict]) -> list[dict]:
+    """The suite's baseline rows plus only the rows this experiment's own runs wrote for its variant. Older rows of
+    the same variant (a failed experiment this one repeats with a change) never decide it."""
+    variant, baseline, prefix = str(exp.get("variant")), str(suite.get("baseline")), run_prefix(exp)
+    return [r for r in rows if r.get("variant") == baseline
+            or (r.get("variant") == variant and str(r.get("run", "")).startswith(prefix))]
+
+
+def spent_on(exp: dict, rows: list[dict]) -> float:
+    prefix = run_prefix(exp)
+    return sum(float(r["metrics"].get("cost_usd", 0.0)) for r in rows if str(r.get("run", "")).startswith(prefix))
+
+
 def decide(exp: dict, suite: dict, rows: list[dict], now: float) -> tuple[str, str] | None:
-    """(new state, reason) for a running experiment, or None while it is still undecided."""
+    """(new state, reason) for a running experiment, or None while it is still undecided. Only the experiment's own
+    rows count (`own_rows`); still inconclusive once its `budget_usd` is spent, it fails."""
+    rows = own_rows(exp, suite, rows)
     result = evals.compare(suite, rows, str(suite.get("baseline")), str(exp.get("variant")))
     metric = str(exp.get("metric") or result["primary"])
     m = result["metrics"].get(metric)
@@ -86,9 +111,23 @@ def decide(exp: dict, suite: dict, rows: list[dict], now: float) -> tuple[str, s
         if gain >= float(exp.get("margin") or 0):
             return "graduated", (f"{metric} {m['mean_a']} → {m['mean_b']} on {result['cases']} case(s) of "
                                  f"{suite['name']}, past the margin {exp.get('margin')}")
+    budget = float(exp.get("budget_usd") or 0)
+    spent = spent_on(exp, rows)
+    if budget > 0 and spent >= budget:
+        return "failed", f"budget ${budget:g} spent (${spent:.2f}) with no verdict: {result['why']}"
     if _past(exp.get("deadline"), now):
         return "failed", f"no effect by the deadline {exp.get('deadline')}: {result['why']}"
     return None
+
+
+def set_baseline(path: Path, variant: str) -> None:
+    """Rewrite a suite file's `baseline` line to `variant`, keeping every other line. Temp then replace."""
+    out = [f"baseline = {json.dumps(variant)}" if "=" in line and not line.lstrip().startswith("#")
+           and line.split("=", 1)[0].strip() == "baseline" else line
+           for line in path.read_text(encoding="utf-8").splitlines()]
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+    tmp.replace(path)
 
 
 def set_state(path: Path, state: str, reason: str) -> None:
@@ -173,7 +212,7 @@ def open_pr(project: Path, run: routine.Run, gh: GitHub, prefix: str, cause: str
 
 
 def _run(project: Path, run: routine.Run, name: str, variant: str | None, left: float, budget: float,
-         label: str) -> float:
+         label: str, prefix: str | None = None) -> float:
     """Run a suite inside what is left of the cap; record it as a source. Returns what it spent."""
     allowed = min(left, budget)
     if allowed <= 0:
@@ -183,7 +222,7 @@ def _run(project: Path, run: routine.Run, name: str, variant: str | None, left: 
         run.sources.append({"name": label, "status": "ok", "detail": f"would run (up to ${allowed:.2f})"})
         return 0.0
     try:
-        summary = evals.run_suite(project, name, variant, budget_usd=allowed)
+        summary = evals.run_suite(project, name, variant, budget_usd=allowed, run_prefix=prefix)
     except evals.EvalError as exc:
         run.sources.append({"name": label, "status": "unavailable", "detail": str(exc)})
         return 0.0
@@ -223,6 +262,7 @@ def run_evals(project: Path, repo: str, source_dir: Path | None = None, dry_run:
             else:
                 run.sources.append({"name": f"suite:{name}", "status": "ok", "detail": "not due"})
         decisions: dict[str, tuple[str, str]] = {}
+        graduations: dict[str, tuple[str, str]] = {}  # experiment path -> (suite path, the variant that won)
         for exp in evals.experiments(project):
             stem = Path(exp["path"]).stem
             problems = evals.check_experiment(exp)
@@ -237,13 +277,17 @@ def run_evals(project: Path, repo: str, source_dir: Path | None = None, dry_run:
                 run.sources.append({"name": f"experiment:{stem}", "status": "unavailable", "detail": "no-suite"})
                 continue
             variant = str(exp["variant"])
-            if suite.get("runner") and not any(r.get("variant") == variant
+            prefix = run_prefix(exp)
+            if suite.get("runner") and not any(r.get("variant") == variant and str(r.get("run", "")).startswith(prefix)
                                                for r in evals.read_rows(project, suite=suite["name"])):
                 left -= _run(project, run, suite["name"], variant, left, float(exp.get("budget_usd") or 0),
-                             f"experiment:{stem}")
+                             f"experiment:{stem}", prefix)
             decision = decide(exp, suite, evals.read_rows(project, suite=suite["name"]), now)
             if decision:
                 decisions[exp["path"]] = decision
+                if decision[0] == "graduated":
+                    graduations[exp["path"]] = (str(evals.suite_path(project, suite["name"]).relative_to(project)),
+                                                variant)
                 run.sources.append({"name": f"experiment:{stem}", "status": "ok", "detail": decision[0]})
         if decisions:
             def edit(tree: Path) -> list[str]:
@@ -253,7 +297,12 @@ def run_evals(project: Path, repo: str, source_dir: Path | None = None, dry_run:
                     if path.is_file():
                         set_state(path, state, reason)
                         changed.append(rel)
-                return changed
+                for suite_rel, variant in sorted(graduations.values()):
+                    path = tree / suite_rel
+                    if path.is_file():  # the winner becomes the suite's baseline in the same PR
+                        set_baseline(path, variant)
+                        changed.append(suite_rel)
+                return sorted(set(changed))
 
             listing = "\n".join(f"- `{Path(rel).stem}`: **{s}**. {why}" for rel, (s, why) in sorted(decisions.items()))
             open_pr(project, run, gh, BRANCH, "experiment-decided", edit,

@@ -1,6 +1,6 @@
 ---
 name: dk-routine-evals
-description: Routine (daily) — run the eval suites that are due and the running experiments inside the evals budget, and decide each experiment (graduated or failed) by one PR. Never edits a case or deletes an experiment.
+description: Routine (daily) — run due eval suites and running experiments inside the evals budget; decide each experiment by one PR.
 argument-hint: "[--repo owner/name] [--dry-run]"
 ---
 
@@ -14,8 +14,11 @@ hub), run through `dkify routine`. The eval design is `common/routines/evals.md`
   most one `routine/evals-*` PR per run. It never merges, never edits a case, never deletes an experiment.
 - **Budget**: `[routines.budget] evals` USD per day. Today's `cost_usd` across every row counts against it; each run
   gets at most what is left and at most its own `budget_usd`. At the cap the rest is skipped and recorded.
-- **Decisions**: `better` past the experiment's `margin` → `graduated`; `worse` → `failed`; still `inconclusive` at
-  its `deadline` → `failed`. Each comes with its reason, in the experiment file, in the PR.
+- **Decisions**: only an experiment's own rows decide it (variant rows whose run id starts `exp-<experiment file
+  stem>-`; the routine runs it that way, and hand-written rows must use the same prefix). `better` past its `margin`
+  → `graduated`, and the suite's `baseline` becomes the variant in the same PR; `worse` → `failed`; still
+  `inconclusive` once its own rows have spent its `budget_usd`, or at its `deadline` → `failed`. Each comes with its
+  reason, in the experiment file, in the PR.
 - **Record**: `dk.routine-run.v1` under `.dk/runs/routines/evals/`; never committed.
 
 ## Steps

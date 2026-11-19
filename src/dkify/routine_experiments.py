@@ -9,7 +9,8 @@ under `.dk/evals/experiments/`, all in one PR, the next free id each. It refuses
 - that fails `evals.check_experiment`, or names a suite that does not exist;
 - that repeats a failed or shelved experiment (same subject and variant) without a `change` saying what is different;
 - that duplicates a proposed or running experiment (same subject and variant);
-- past the cap: `[routines.budget] experiments` (USD per day) bounds the sum of the proposals' `budget_usd`.
+- past the cap: `[routines.budget] experiments` (USD per day) bounds the sum of the `budget_usd` of everything
+  proposed today: experiments already on the branch with `proposed = <today>` count first, then this run's.
 
 Each refusal is recorded as a `pr.open` action with outcome `refused` and its reason, so the digest shows it.
 `--from DIR` also reads `issues.json` and `heads.json` and records an opened PR in `opened.json`. [NSHLL] [NOLOG]
@@ -20,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import time
 from pathlib import Path
 
 from dkify import emit, evals, routine, routine_evals, routine_file
@@ -27,7 +29,8 @@ from dkify import emit, evals, routine, routine_evals, routine_file
 NAME = "experiments"
 BRANCH = "routine/experiments-"
 EVIDENCE = re.compile(r"(#\d+|https?://\S+|\b[0-9a-f]{7,40}\b|\.dk/\S+|run[ :-]\S+|finding[ :-]\S+)", re.I)
-FIELDS = ("hypothesis", "evidence", "subject", "variant", "suite", "metric", "margin", "budget_usd", "deadline")
+FIELDS = ("proposed", "hypothesis", "evidence", "subject", "variant", "suite", "metric", "margin", "budget_usd",
+          "deadline")
 
 
 def proposals(project: Path, source_dir: Path | None) -> list[dict]:
@@ -75,16 +78,31 @@ def render(exp: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def screen(project: Path, items: list[dict], cap: float) -> tuple[list[dict], list[tuple[dict, str]]]:
+def proposed_today(existing: list[dict], today: str) -> float:
+    """What experiments already proposed on `today` (their `proposed` date) took from the day's cap."""
+    total = 0.0
+    for e in existing:
+        if str(e.get("proposed", ""))[:10] == today:
+            try:
+                total += float(e.get("budget_usd") or 0)
+            except (TypeError, ValueError):
+                continue
+    return total
+
+
+def screen(project: Path, items: list[dict], cap: float,
+           today: str | None = None) -> tuple[list[dict], list[tuple[dict, str]]]:
     """(accepted proposals with their new id and path, [(refused proposal, why)])."""
+    today = today or time.strftime("%Y-%m-%d", time.gmtime())
     existing = evals.experiments(project)
     suites = set(evals.suites(project))
     by_key: dict[tuple[str, str], list[dict]] = {}
     for e in existing:
         by_key.setdefault(_key(e), []).append(e)
-    accepted, refused, spent, n = [], [], 0.0, next_id(existing)
+    accepted, refused, spent, n = [], [], proposed_today(existing, today), next_id(existing)
     for p in items:
         exp = {k: p.get(k) for k in (*FIELDS, "change")}
+        exp["proposed"] = today
         exp["id"], exp["state"] = f"{n:03d}", "proposed"
         if not EVIDENCE.search(str(exp.get("evidence") or "")):
             refused.append((p, "no-named-evidence"))

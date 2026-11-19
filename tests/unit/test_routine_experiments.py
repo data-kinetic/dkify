@@ -55,3 +55,13 @@ def test_a_proposal_with_a_bad_budget_is_refused_not_a_crash(project):
     bad = [proposal(budget_usd="lots"), proposal(budget_usd=-5), proposal(budget_usd=float("inf"))]
     accepted, refused = routine_experiments.screen(project, bad, 50)
     assert accepted == [] and all("budget_usd" in why for _, why in refused) and len(refused) == 3
+
+
+def test_the_cap_counts_what_was_already_proposed_today(estate):
+    project, _, _ = estate
+    commit_experiment(project, "001-earlier", variant="dk-mid", subject=("lane", "dk-mid"), budget_usd=46.0,
+                      proposed="2026-11-19")
+    accepted, refused = routine_experiments.screen(project, [proposal()], 50, today="2026-11-19")
+    assert accepted == [] and refused[0][1] == "budget-cap"  # 46 earlier today + 5 is past 50
+    accepted, _ = routine_experiments.screen(project, [proposal()], 50, today="2026-11-20")
+    assert len(accepted) == 1 and accepted[0]["proposed"] == "2026-11-20"

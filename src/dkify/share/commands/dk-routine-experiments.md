@@ -1,6 +1,6 @@
 ---
 name: dk-routine-experiments
-description: Routine (daily) — propose bounded eval experiments from named evidence (a revert, a red gate, a routine finding, a drifting eval) by one PR, refusing repeats of failed experiments and anything past the experiments budget.
+description: Routine (daily) — propose bounded eval experiments from named evidence by one PR, inside the experiments budget.
 argument-hint: "[--repo owner/name] [--dry-run]"
 ---
 
@@ -12,7 +12,8 @@ hub), run through `dkify routine`. The design is `common/routines/evals.md § Ex
 - **Cadence**: daily, after `dk-routine-evals`.
 - **Tier**: `pr`. It opens at most one `routine/experiments-*` PR per run that adds `state = "proposed"` experiment
   files under `.dk/evals/experiments/`. A person moves an experiment to `running`; `dk-routine-evals` decides it.
-- **Budget**: `[routines.budget] experiments` USD per day bounds the sum of the proposals' `budget_usd`.
+- **Budget**: `[routines.budget] experiments` USD per day bounds the sum of the `budget_usd` of everything proposed
+  that day: experiments already on the branch with `proposed = <today>` count first, then this run's proposals.
 - **Refused**: no named evidence (an issue or PR number, a URL, a sha, a run or finding id); a failing experiment
   check or an unknown suite; a duplicate of a proposed or running experiment; a repeat of a failed or shelved one
   (same subject and variant) without a `change` that says what is different; anything past the cap.

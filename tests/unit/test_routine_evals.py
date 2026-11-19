@@ -82,8 +82,9 @@ def test_decide_graduates_past_the_margin_and_fails_at_the_deadline(project):
     make_suite(project)
     suite = evals.load_suite(project, "golden")
     base = [row(f"c{i}", "base", 0.8) for i in range(3)]
-    better = [row(f"c{i}", "v2", 0.9, run="r2") for i in range(3)]
-    exp = {"variant": "v2", "metric": "accuracy", "margin": 0.05, "deadline": "2099-01-01"}
+    better = [row(f"c{i}", "v2", 0.9, run="exp-001-v2-r2") for i in range(3)]
+    exp = {"path": ".dk/evals/experiments/001-v2.toml", "variant": "v2", "metric": "accuracy", "margin": 0.05,
+           "deadline": "2099-01-01"}
     assert routine_evals.decide(exp, suite, base + better, time.time())[0] == "graduated"
     assert routine_evals.decide({**exp, "margin": 0.5}, suite, base + better, time.time()) is None
     late = {**exp, "margin": 0.5, "deadline": "2000-01-01"}
@@ -96,3 +97,39 @@ def test_a_suite_that_fails_its_check_is_filed(estate):
     routine_evals.run_evals(project, "o/r", facts)
     issues = json.loads((facts / "issues.json").read_text())
     assert any("eval-check-broken" in i["body"] for i in issues)
+
+
+def test_a_graduated_variant_becomes_the_suite_baseline_in_the_same_pr(estate):
+    project, origin, facts = estate
+    evals.append_rows(project, [row(f"c{i}", "base", 0.5, run="r1", cost=0.4) for i in range(3)])
+    commit_experiment(project, "001-better", state="running", variant="better", reason="", margin=0.1)
+    routine_evals.run_evals(project, "o/r", facts)  # the runner scores 0.9 on "better": past the margin
+    opened = json.loads((facts / "opened.json").read_text())
+    branch = opened[0]["head"]
+    assert tomllib.loads(git(origin, "show", f"{branch}:.dk/evals/experiments/001-better.toml"))["state"] == "graduated"
+    assert tomllib.loads(git(origin, "show", f"{branch}:.dk/evals/golden.toml"))["baseline"] == "better"
+
+
+def test_a_changed_repeat_is_decided_on_its_own_fresh_rows(project):
+    make_suite(project)
+    suite = evals.load_suite(project, "golden")
+    base = [row(f"c{i}", "base", 0.8) for i in range(3)]
+    stale = [row(f"c{i}", "v2", 0.1, run="exp-001-v2-r1") for i in range(3)]  # the failed first attempt
+    exp = {"path": ".dk/evals/experiments/002-v2-again.toml", "variant": "v2", "metric": "accuracy", "margin": 0.05,
+           "budget_usd": 5.0, "deadline": "2099-01-01"}
+    assert routine_evals.decide(exp, suite, base + stale, time.time()) is None  # no rows of its own yet
+    fresh = [row(f"c{i}", "v2", 0.9, run="exp-002-v2-again-r2") for i in range(3)]
+    assert routine_evals.decide(exp, suite, base + stale + fresh, time.time())[0] == "graduated"
+
+
+def test_an_inconclusive_experiment_fails_once_its_budget_is_spent(project):
+    make_suite(project)
+    suite = evals.load_suite(project, "golden")
+    base = [row(f"c{i}", "base", 0.8, cost=0.4) for i in range(3)]
+    same = [row(f"c{i}", "v2", 0.8, run="exp-001-v2-r1", cost=0.3) for i in range(3)]
+    exp = {"path": ".dk/evals/experiments/001-v2.toml", "variant": "v2", "metric": "accuracy", "margin": 0.05,
+           "budget_usd": 1.0, "deadline": "2099-01-01"}
+    assert routine_evals.decide(exp, suite, base + same, time.time()) is None  # $0.90 of $1
+    spent = [{**r, "metrics": {**r["metrics"], "cost_usd": 0.4}} for r in same]
+    decision = routine_evals.decide(exp, suite, base + spent, time.time())
+    assert decision[0] == "failed" and "budget" in decision[1]

@@ -1,6 +1,6 @@
 ---
 name: dk-routine-security
-description: Routine (weekly) — lead an adversarial security review of this repository, validate each finding by reproduction or a complete source trace, and file one reviewable GitHub issue per confirmed, independently actionable finding. Never edits application code.
+description: Routine (weekly) — adversarial security review; validate each finding by reproduction or source trace and file one issue per confirmed finding. Never edits code.
 argument-hint: "[--dry-run] [lane A-E to run alone]"
 ---
 

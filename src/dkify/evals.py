@@ -339,8 +339,9 @@ def _last_json(text: str) -> dict | None:
 
 
 def run_suite(project: Path, name: str, variant: str | None = None, dry_run: bool = False,
-              budget_usd: float | None = None, timeout: float = 1800) -> dict:
-    """Run every case of `name` on `variant` (default: the suite's baseline) and append its rows."""
+              budget_usd: float | None = None, timeout: float = 1800, run_prefix: str | None = None) -> dict:
+    """Run every case of `name` on `variant` (default: the suite's baseline) and append its rows. `run_prefix`
+    starts the run id (`exp-<experiment>-`), so an experiment's own rows can be told from older rows of its variant."""
     from dkify import proc
 
     suite = load_suite(project, name)
@@ -352,7 +353,7 @@ def run_suite(project: Path, name: str, variant: str | None = None, dry_run: boo
         raise EvalError(f"suite {name} has no runner: it can be checked and compared, not run", 2)
     variant = variant or str(suite["baseline"])
     budget = float(suite["budget_usd"] if budget_usd is None else min(budget_usd, float(suite["budget_usd"])))
-    run_id, head, spent = new_run_id(), _head(project), 0.0
+    run_id, head, spent = (run_prefix or "") + new_run_id(), _head(project), 0.0
     summary = {"suite": name, "run": run_id, "variant": variant, "dry_run": dry_run, "cases": 0, "passed": 0,
                "errors": [], "skipped": [], "spent_usd": 0.0, "budget_usd": budget, "written": 0, "mirror": None}
     rows: list[dict] = []
