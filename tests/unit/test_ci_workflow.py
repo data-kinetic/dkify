@@ -381,3 +381,37 @@ def test_the_review_workflow_installs_dkify_from_this_tree_with_the_pinned_uv(re
     install = next(s for s in steps if "uv tool install ./packages/py/dkify" in str(s.get("run", "")))
     assert "dkify --version" in install["run"]
     assert str(steps[1]["uses"]).startswith("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
+
+
+def probe_picks(tmp_path: Path, script: str, shards: str, runners: list[dict] | None, token: str = "t") -> str:
+    """Run the probe's own script with `gh` stubbed to print `runners` (None: the API refuses)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    body = "exit 1" if runners is None else f"cat <<'JSON'\n{json.dumps({'runners': runners})}\nJSON"
+    (bin_dir / "gh").write_text(f"#!/bin/bash\n{body}\n")
+    (bin_dir / "gh").chmod(0o755)
+    out = tmp_path / "out"
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "GH_TOKEN": token, "ORG": "o", "SHARDS": shards,
+           "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(tmp_path / "summary")}
+    subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True, text=True)
+    return dict(line.split("=", 1) for line in out.read_text().splitlines())["label"]
+
+
+def test_the_pool_is_chosen_only_when_every_shard_can_start_on_it(jobs, tmp_path):
+    """Waiting for a pool slot cost 6-8 minutes; a hosted runner starts at once, so a busy pool overflows to hosted."""
+    step = next(s for s in jobs["runner"]["steps"] if s.get("id") == "pick")
+    shards = str(len(jobs["replay-py"]["strategy"]["matrix"]["shard"]))
+    assert step["env"]["SHARDS"] == shards, "the probe must count the shards the matrix runs"
+    script = step["run"]
+
+    def runner(busy: bool, status: str = "online", label: str = "trinity") -> dict:
+        return {"status": status, "busy": busy, "labels": [{"name": "self-hosted"}, {"name": label}]}
+
+    pool, hosted = '["self-hosted","trinity"]', '["ubuntu-latest"]'
+    idle = [runner(False) for _ in range(int(shards))]
+    assert probe_picks(tmp_path / "a", script, shards, idle) == pool
+    assert probe_picks(tmp_path / "b", script, shards, [*idle[:-1], runner(True)]) == hosted, "one shard would queue"
+    assert probe_picks(tmp_path / "c", script, shards, [*idle[:-1], runner(False, "offline")]) == hosted
+    assert probe_picks(tmp_path / "d", script, shards, [*idle[:-1], runner(False, label="other")]) == hosted
+    assert probe_picks(tmp_path / "e", script, shards, None) == hosted, "an API refusal falls back to hosted"
+    assert probe_picks(tmp_path / "f", script, shards, idle, token="") == hosted
