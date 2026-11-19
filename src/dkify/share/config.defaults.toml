@@ -226,6 +226,19 @@ mode = "auto"
 # /dk-build in Codex: workspace-write (the default: .git stays read-only, so every `task verify`, `swarm prepare` and `swarm merge` asks you to approve it) or danger-full-access (unattended orchestration: the lead stops and asks you to relaunch Codex with `--sandbox danger-full-access`; workers inherit it, so nothing they run is sandboxed).
 codex_sandbox = "workspace-write"
 
+[routines]
+# The dk-routine-* skills this repo runs on a schedule (e.g. ["triage", "security"]). Empty: none is scheduled; a person may still run one by hand.
+enabled = []
+# Where `dkify routine` keeps each run's dk.routine-run.v1 record and its single-flight file. Keep it gitignored: a run record is an artifact, never a commit to main.
+store = ".dk/runs/routines"
+
+[routines.tiers]
+# A routine's tier ceiling (read, file, pr or sweep), by routine name, e.g. triage = "file". It overrides the built-in ceiling; a routine with neither is refused.
+
+[notify]
+# The channels routines may send messages to. Empty (the default) means none: a routine prints its message instead of sending it.
+channels = []
+
 [feedback]
 # Record dkify's own failures (crashes, hook errors, slow hooks, friction from `dkify feedback add`) in ~/.dk/feedback. Local only, nothing is sent; false records nothing.
 capture = true

@@ -19,7 +19,7 @@ from dkify import paths
 
 DEFAULTS = paths.PACKAGE_SHARE / "config.defaults.toml"
 # Tables whose keys are user-defined (not validated against the defaults).
-FREE_TABLES = ("tags", "gates.extra", "lanes", "harness", "plugins")
+FREE_TABLES = ("tags", "gates.extra", "lanes", "harness", "plugins", "routines.tiers")
 # Keys that take one of a fixed set of values (`agents`: a list of them). A value outside the set is never
 # read as one of them: `config set` and `config get` refuse it, `check` and `doctor` name it, and whatever
 # reads the key stops (`choice`). Each word is in the key's comment in the defaults (a test holds that).
