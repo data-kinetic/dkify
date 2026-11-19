@@ -50,6 +50,9 @@ ALLOWED: dict[str, frozenset[str]] = {
 CEILINGS = {"triage": "file", "security": "file", "prs": "pr", "sweep": "sweep", "hygiene": "pr", "ci": "file",
             "digest": "read"}
 
+#: Routines with a built-in runner: `dkify routine <name>` runs `dkify.routine_<name>.cmd`.
+RUNNERS = ("triage", "prs")
+
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 CAUSE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,119}$")
 MARKER = re.compile(r"<!-- dk-routine:([a-z][a-z0-9-]*):([a-z0-9][a-z0-9._-]{0,119}) -->")
@@ -408,10 +411,10 @@ def _dispatch(project: Path, args: argparse.Namespace) -> int:
             return 3
         emit.result(run.record(), _human(run))
         return 0
-    if a == "triage":
-        from dkify import routine_triage
+    if a in RUNNERS:
+        import importlib
 
-        return routine_triage.cmd(project, args)
+        return importlib.import_module(f"dkify.routine_{a}").cmd(project, args)
     raise RoutineError(f"unknown action {a!r}", 2)
 
 
@@ -419,11 +422,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("routine", help="the routine contract: run records, single flight, tiers, markers; "
                                        "triage runs dk-routine-triage")
     p.add_argument("action", choices=["begin", "source", "action", "finding", "finish", "abandon", "show", "marker",
-                                      "triage"],
+                                      *RUNNERS],
                    help="begin|finish|abandon a run; record a source, action or finding on the open run; show the "
-                        "latest record; print a marker; triage: run dk-routine-triage end to end")
+                        "latest record; print a marker; " + "|".join(RUNNERS) + ": run that dk-routine-* end to end")
     p.add_argument("name", nargs="?", default="triage",
-                   help="the routine (lowercase kebab, e.g. triage); triage ignores it")
+                   help="the routine (lowercase kebab, e.g. triage); a runner verb ignores it")
     p.add_argument("arg", nargs="?",
                    help="source: its name; action: its kind (e.g. issue.create); finding: its source; marker: the cause")
     p.add_argument("--tier", choices=TIERS, help="begin: the run's tier (default: the routine's ceiling)")
@@ -438,8 +441,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--detail", "--evidence", "--reason", dest="detail",
                    help="source: what it said; finding: the evidence; action: the reason; abandon: why")
     p.add_argument("--run", help="show: a run id instead of the latest")
-    p.add_argument("--repo", help="triage: owner/name (default: origin's)")
+    p.add_argument("--repo", help="a runner verb: owner/name (default: origin's)")
     p.add_argument("--from", dest="source_dir",
-                   help="triage: read issues.json, incidents.json and runs.json from this directory and write issues "
-                        "there instead of GitHub (fixtures)")
+                   help="a runner verb: read its JSON facts (issues.json, runs.json, prs.json, …) from this directory "
+                        "and write there instead of GitHub (fixtures)")
     p.set_defaults(fn=cmd_routine)
