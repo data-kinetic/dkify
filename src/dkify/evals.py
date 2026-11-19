@@ -158,11 +158,12 @@ def check_experiment(exp: dict) -> list[str]:
         problems.append(f"state is one of {', '.join(STATES)}")
     if exp.get("state") in ("failed", "shelved", "graduated") and not exp.get("reason"):
         problems.append(f"a {exp['state']} experiment carries its reason")
-    try:
-        if exp.get("margin") is not None and float(exp["margin"]) < 0:
-            problems.append("margin is not negative")
-    except (TypeError, ValueError):
-        problems.append("margin is a number")
+    for key in ("margin", "budget_usd"):
+        value = exp.get(key)
+        if value is None or value == "":
+            continue  # its absence is reported above
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or value < 0:
+            problems.append(f"{key} is a finite, non-negative number")
     return problems
 
 

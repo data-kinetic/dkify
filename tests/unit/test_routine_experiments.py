@@ -48,3 +48,10 @@ def test_the_experiments_cap_refuses_the_excess(project):
     accepted, refused = routine_experiments.screen(
         project, [proposal(), proposal(variant="dk-mid", subject={"kind": "lane", "name": "dk-mid"})], 7)
     assert len(accepted) == 1 and refused[0][1] == "budget-cap"
+
+
+def test_a_proposal_with_a_bad_budget_is_refused_not_a_crash(project):
+    make_suite(project)
+    bad = [proposal(budget_usd="lots"), proposal(budget_usd=-5), proposal(budget_usd=float("inf"))]
+    accepted, refused = routine_experiments.screen(project, bad, 50)
+    assert accepted == [] and all("budget_usd" in why for _, why in refused) and len(refused) == 3
