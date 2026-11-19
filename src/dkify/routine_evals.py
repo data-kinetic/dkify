@@ -1,0 +1,272 @@
+"""dk-routine-evals (dk#724): run the suites that are due and decide the experiments that are running.
+
+- **Due suites.** A suite with a `runner` whose `cadence` (hourly, daily, weekly) has passed since its last baseline
+  row is run on its baseline (`evals.run_suite`). A suite with no runner is skipped and recorded, not run.
+- **Running experiments.** An experiment in state `running` whose variant has no rows yet is run on its suite. Then
+  `evals.compare(suite, rows, baseline, variant)` decides it: `better` with the deciding metric past its `margin` →
+  `graduated`; `worse` → `failed`; still `inconclusive` after its `deadline` → `failed` ("no effect by the deadline").
+  Every decision of one run goes out as **one PR** that edits the experiment files (state and reason), made in a
+  throwaway worktree of the default branch like hygiene's repair. While a `routine/evals-*` PR is open, no second one
+  is opened. An experiment is never deleted.
+- **The cap.** `[routines.budget] evals` (USD per day) bounds what this routine spends: today's `cost_usd` across
+  every row already written counts against it, and each suite or experiment run gets at most what is left (and at
+  most its own `budget_usd`). At the cap, the rest is skipped and recorded.
+- A suite or experiment that fails its check is one `eval-check-<name>` finding, filed once per cause.
+
+`--from DIR` reads `issues.json` and `heads.json` and records an opened PR in `opened.json` (as hygiene). [NSHLL]
+[NOLOG] [IMMUT]
+"""
+
+from __future__ import annotations
+
+import argparse
+import calendar
+import datetime
+import shutil
+import tempfile
+import time
+from pathlib import Path
+
+from dkify import config, emit, evals, routine, routine_file, routine_hygiene
+
+NAME = "evals"
+BRANCH = "routine/evals-"
+CADENCE_S = {"hourly": 3600, "daily": 24 * 3600, "weekly": 7 * 24 * 3600}
+SourceDown = routine_file.SourceDown
+GitHub = routine_hygiene.GitHub
+
+
+def _epoch(stamp: str | None) -> float:
+    try:
+        return float(calendar.timegm(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S")))
+    except ValueError:
+        return 0.0
+
+
+def cap(project: Path, key: str) -> float:
+    value = config.get(config.load(project)[0], f"routines.budget.{key}", 0) or 0
+    return float(value)
+
+
+def spent_today(project: Path, now: float) -> float:
+    day = time.strftime("%Y-%m-%d", time.gmtime(now))
+    return sum(float(r["metrics"].get("cost_usd", 0.0)) for r in evals.read_rows(project)
+               if str(r.get("ts", "")).startswith(day))
+
+
+def due(project: Path, suite: dict, now: float) -> bool:
+    every = CADENCE_S.get(str(suite.get("cadence")))
+    if every is None:
+        return False
+    rows = [r for r in evals.read_rows(project, suite=suite["name"]) if r.get("variant") == suite.get("baseline")]
+    last = max((_epoch(r.get("ts")) for r in rows), default=0.0)
+    return now - last >= every
+
+
+def _past(deadline: object, now: float) -> bool:
+    if isinstance(deadline, datetime.datetime):
+        return deadline.timestamp() < now
+    if isinstance(deadline, datetime.date):
+        return calendar.timegm(deadline.timetuple()) + 24 * 3600 <= now
+    try:
+        return calendar.timegm(time.strptime(str(deadline)[:10], "%Y-%m-%d")) + 24 * 3600 <= now
+    except ValueError:
+        return False
+
+
+def decide(exp: dict, suite: dict, rows: list[dict], now: float) -> tuple[str, str] | None:
+    """(new state, reason) for a running experiment, or None while it is still undecided."""
+    result = evals.compare(suite, rows, str(suite.get("baseline")), str(exp.get("variant")))
+    metric = str(exp.get("metric") or result["primary"])
+    m = result["metrics"].get(metric)
+    if result["verdict"] == "worse":
+        return "failed", f"worse than {suite.get('baseline')} on {suite['name']}: {result['why']}"
+    if result["verdict"] == "better" and m is not None:
+        gain = m["delta"] if m["direction"] == "higher" else -m["delta"]
+        if gain >= float(exp.get("margin") or 0):
+            return "graduated", (f"{metric} {m['mean_a']} → {m['mean_b']} on {result['cases']} case(s) of "
+                                 f"{suite['name']}, past the margin {exp.get('margin')}")
+    if _past(exp.get("deadline"), now):
+        return "failed", f"no effect by the deadline {exp.get('deadline')}: {result['why']}"
+    return None
+
+
+def set_state(path: Path, state: str, reason: str) -> None:
+    """Rewrite one experiment file's `state` and `reason` lines, keeping every other line. Temp then replace."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    quoted = '"' + reason.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    out, seen = [], set()
+    for line in lines:
+        key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else ""
+        if key == "state":
+            out.append(f'state = "{state}"')
+            seen.add(key)
+        elif key == "reason":
+            out.append(f"reason = {quoted}")
+            seen.add(key)
+        else:
+            out.append(line)
+    if "state" not in seen:
+        out.append(f'state = "{state}"')
+    if "reason" not in seen:
+        out.append(f"reason = {quoted}")
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text("\n".join(out) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def _git(cwd: Path, *args: str, timeout: float = 120) -> int:
+    return routine_hygiene._git(cwd, *args, timeout=timeout)
+
+
+def open_pr(project: Path, run: routine.Run, gh: GitHub, prefix: str, cause: str, edit, title: str,
+            body: str) -> None:
+    """One PR from a throwaway worktree of the default branch: `edit(tree)` returns the relative paths it changed.
+    Nothing is opened when the default branch is unknown, a fetch fails, open PRs cannot be read, a `prefix` PR is
+    already open, or `edit` changed nothing."""
+    base = routine_hygiene.default_branch(project)
+    if base is None:
+        run.sources.append({"name": "origin", "status": "unavailable", "detail": "default-branch-unknown"})
+        return
+    if _git(project, "fetch", "--quiet", "origin", base, timeout=300) != 0:
+        run.sources.append({"name": "origin", "status": "unavailable", "detail": "git-fetch-failed"})
+        return
+    try:
+        heads = gh.open_heads()
+    except SourceDown as exc:
+        run.sources.append({"name": "open-prs", "status": "unavailable", "detail": str(exc)})
+        return
+    if any(h.startswith(prefix) for h in heads):
+        run.sources.append({"name": "open-prs", "status": "ok", "detail": f"a {prefix}* PR is already open"})
+        return
+    branch = prefix + run.run_id.lower()
+    if routine.check_action(run, "branch.push") or run.dry_run:
+        routine.append_action(run, "branch.push", branch, cause)
+        routine.append_action(run, "pr.open", branch, cause)
+        return
+    scratch = Path(tempfile.mkdtemp(prefix="dk-routine-"))
+    tree = scratch / "tree"
+    try:
+        if _git(project, "worktree", "add", "--quiet", "--detach", str(tree), f"refs/remotes/origin/{base}") != 0:
+            run.sources.append({"name": "worktree", "status": "unavailable", "detail": "git-worktree-failed"})
+            return
+        rel = edit(tree)
+        if not rel:
+            return
+        ok = (_git(tree, "switch", "--quiet", "-c", branch) == 0 and _git(tree, "add", "--", *rel) == 0
+              and _git(tree, "commit", "--quiet", "-m", f"{title}\n\n{body}\n") == 0
+              and _git(tree, "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}", timeout=300) == 0)
+        routine.append_action(run, "branch.push", branch, cause, "done" if ok else "failed",
+                              "" if ok else "git-push-failed")
+        if not ok:
+            return
+        try:
+            gh.open_pr(branch, base, title, body)
+        except SourceDown as exc:
+            routine.append_action(run, "pr.open", branch, cause, "failed", str(exc))
+        else:
+            routine.append_action(run, "pr.open", branch, cause)
+    finally:
+        _git(project, "worktree", "remove", "--force", str(tree))
+        shutil.rmtree(scratch, ignore_errors=True)
+        _git(project, "worktree", "prune")
+
+
+def _run(project: Path, run: routine.Run, name: str, variant: str | None, left: float, budget: float,
+         label: str) -> float:
+    """Run a suite inside what is left of the cap; record it as a source. Returns what it spent."""
+    allowed = min(left, budget)
+    if allowed <= 0:
+        run.sources.append({"name": label, "status": "unavailable", "detail": "budget-cap"})
+        return 0.0
+    if run.dry_run:
+        run.sources.append({"name": label, "status": "ok", "detail": f"would run (up to ${allowed:.2f})"})
+        return 0.0
+    try:
+        summary = evals.run_suite(project, name, variant, budget_usd=allowed)
+    except evals.EvalError as exc:
+        run.sources.append({"name": label, "status": "unavailable", "detail": str(exc)})
+        return 0.0
+    run.sources.append({"name": label, "status": "ok" if not summary["errors"] else "unavailable",
+                        "detail": f"run {summary['run']}: {summary['written']} row(s), {len(summary['errors'])} "
+                                  f"error(s), ${summary['spent_usd']:.2f}"})
+    return float(summary["spent_usd"])
+
+
+def run_evals(project: Path, repo: str, source_dir: Path | None = None, dry_run: bool = False,
+              now: float | None = None) -> routine.Run:
+    gh = GitHub(project, repo, source_dir)
+    now = time.time() if now is None else now
+
+    def work(run: routine.Run) -> None:
+        left = cap(project, "evals") - spent_today(project, now)
+        run.sources.append({"name": "budget", "status": "ok", "detail": f"${max(left, 0):.2f} left today"})
+        found: list[dict] = []
+        suites = {}
+        for name in evals.suites(project):
+            try:
+                suite = evals.load_suite(project, name)
+            except evals.EvalError as exc:
+                found.append(routine_file.finding(f"eval-check-{name}", "bug", f"suite {name} is unreadable",
+                                                  "evals", str(exc)))
+                continue
+            problems = evals.check_suite(project, suite)
+            if problems:
+                found.append(routine_file.finding(f"eval-check-{name}", "bug", f"suite {name} fails `eval check`",
+                                                  "evals", "\n".join(problems)))
+                continue
+            suites[name] = suite
+            if not suite.get("runner"):
+                run.sources.append({"name": f"suite:{name}", "status": "ok", "detail": "no runner: not run"})
+            elif due(project, suite, now):
+                left -= _run(project, run, name, None, left, float(suite["budget_usd"]), f"suite:{name}")
+            else:
+                run.sources.append({"name": f"suite:{name}", "status": "ok", "detail": "not due"})
+        decisions: dict[str, tuple[str, str]] = {}
+        for exp in evals.experiments(project):
+            stem = Path(exp["path"]).stem
+            problems = evals.check_experiment(exp)
+            if problems:
+                found.append(routine_file.finding(f"eval-check-{stem}", "bug", f"experiment {stem} fails its check",
+                                                  "evals", "\n".join(problems)))
+                continue
+            if exp.get("state") != "running":
+                continue
+            suite = suites.get(str(exp.get("suite")))
+            if suite is None:
+                run.sources.append({"name": f"experiment:{stem}", "status": "unavailable", "detail": "no-suite"})
+                continue
+            variant = str(exp["variant"])
+            if suite.get("runner") and not any(r.get("variant") == variant
+                                               for r in evals.read_rows(project, suite=suite["name"])):
+                left -= _run(project, run, suite["name"], variant, left, float(exp.get("budget_usd") or 0),
+                             f"experiment:{stem}")
+            decision = decide(exp, suite, evals.read_rows(project, suite=suite["name"]), now)
+            if decision:
+                decisions[exp["path"]] = decision
+                run.sources.append({"name": f"experiment:{stem}", "status": "ok", "detail": decision[0]})
+        if decisions:
+            def edit(tree: Path) -> list[str]:
+                changed = []
+                for rel, (state, reason) in sorted(decisions.items()):
+                    path = tree / rel
+                    if path.is_file():
+                        set_state(path, state, reason)
+                        changed.append(rel)
+                return changed
+
+            listing = "\n".join(f"- `{Path(rel).stem}`: **{s}**. {why}" for rel, (s, why) in sorted(decisions.items()))
+            open_pr(project, run, gh, BRANCH, "experiment-decided", edit,
+                    f"evals: decide {len(decisions)} experiment(s)",
+                    "`dk-routine-evals` compared each running experiment with its suite's baseline:\n\n" + listing)
+        routine_file.file_read(run, gh, found)
+
+    return routine_file.run_routine(project, NAME, repo, work, dry_run)
+
+
+def cmd(project: Path, args: argparse.Namespace) -> int:
+    source_dir = Path(args.source_dir).resolve() if args.source_dir else None
+    run = run_evals(project, args.repo or routine._repo(project), source_dir, args.dry_run)
+    emit.result(run.record(), routine._human(run))
+    return routine_file.exit_code(run)
+

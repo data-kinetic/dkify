@@ -42,6 +42,12 @@ NETWORK_MODULES: dict[str, tuple[str, str, str]] = {
     "routine_hygiene": ("outbound", "git fetch/push of one routine/hygiene-* branch to the checkout's origin; gh: open "
                                     "PR heads and pr create", "pushes only the intent appendix repair to that same "
                                     "repository; sends no other content"),
+    "routine_evals": ("outbound", "git fetch/push of one routine/evals-* branch to the checkout's origin; gh: open PR "
+                                  "heads and pr create", "pushes only experiment state and reason edits to that same "
+                                  "repository; the suite runner is the project's own command"),
+    "routine_experiments": ("outbound", "git fetch/push of one routine/experiments-* branch to the checkout's origin; "
+                                        "gh: open PR heads and pr create", "pushes only new experiment files to that "
+                                        "same repository; sends no other content"),
     "routine_triage": ("inbound", "gh api: the default branch's workflow runs", "n/a: reads only; files through routine_file"),
     "api": ("outbound", "a DK API at DK_API_URL or ~/.config/dkify/api.json: repositories, profiles, intents (dkify api, onboard, intent offload)",
             "sends the intent body and the repository name the operator names, to that origin only; the bearer key is sent as a header and never logged"),
