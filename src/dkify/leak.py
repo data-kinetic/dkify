@@ -30,9 +30,10 @@ NETWORK_MODULES: dict[str, tuple[str, str, str]] = {
                  "project names, paths or content; nothing is sent without --yes"),
     "report": ("outbound", "gh issue search with an error signature (report issue --dedupe)",
                "sends a hash, never content; issue drafts are printed, never filed"),
-    "routine_triage": ("outbound", "gh api against the repository dk-routine-triage runs in: its marked issues, the "
-                                   "default branch's workflow runs; issue create/comment/update/reopen",
-                       "writes only redacted findings to that same repository's tracker; --dry-run writes nothing"),
+    "routine_file": ("outbound", "gh api against the repository a dk-routine-* runs in: its marked issues; issue "
+                                 "create/comment/update/reopen (every routine files through it)",
+                     "writes only redacted findings to that same repository's tracker; --dry-run writes nothing"),
+    "routine_triage": ("inbound", "gh api: the default branch's workflow runs", "n/a: reads only; files through routine_file"),
     "api": ("outbound", "a DK API at DK_API_URL or ~/.config/dkify/api.json: repositories, profiles, intents (dkify api, onboard, intent offload)",
             "sends the intent body and the repository name the operator names, to that origin only; the bearer key is sent as a header and never logged"),
 }

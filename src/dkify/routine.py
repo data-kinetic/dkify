@@ -47,7 +47,8 @@ ALLOWED: dict[str, frozenset[str]] = {
     "sweep": _FILE | {"ref.delete", "worktree.prune"},
 }
 #: Built-in ceilings; `[routines.tiers]` overrides them. A routine in neither is refused.
-CEILINGS = {"triage": "file", "security": "file"}
+CEILINGS = {"triage": "file", "security": "file", "prs": "pr", "sweep": "sweep", "hygiene": "pr", "ci": "file",
+            "digest": "read"}
 
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 CAUSE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,119}$")
