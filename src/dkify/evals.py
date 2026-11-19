@@ -219,34 +219,39 @@ def row_problem(row: dict) -> str | None:
 
 
 def append_rows(project: Path, rows: list[dict]) -> tuple[list[dict], list[tuple[dict, str]]]:
-    """Append the rows not already written for their (run, case). Returns (written, [(refused row, why)])."""
+    """Append the rows not already written for their (run, case). Returns (written, [(refused row, why)]).
+    Reading the keys and appending happen under one exclusive lock, so concurrent writers never duplicate a row."""
+    import fcntl
+
     from dkify import gates
 
     path = results_path(project)
-    seen = {(r.get("run"), r.get("case")) for r in read_rows(project)}
-    written, refused = [], []
-    lines = []
-    for row in rows:
-        why = row_problem(row)
-        if why:
-            refused.append((row, why))
-            continue
-        key = (row["run"], row["case"])
-        if key in seen:
-            continue
-        seen.add(key)
-        clean = {"schema": SCHEMA, "ts": row.get("ts") or _now(), "suite": row["suite"], "run": row["run"],
-                 "case": row["case"], "subject": {"kind": row["subject"]["kind"], "name": row["subject"]["name"]},
-                 "variant": row["variant"], "head": row.get("head"), "metrics": row["metrics"], "pass": row["pass"],
-                 "evidence": {k: gates.redact(str(v)) for k, v in row["evidence"].items() if v}}
-        written.append(clean)
-        lines.append(json.dumps(clean, sort_keys=True))
-    if lines:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as f:  # append-only: an O_APPEND write per batch [IMMUT]
-            f.write("\n".join(lines) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        seen = {(r.get("run"), r.get("case")) for r in read_rows(project)}
+        written, refused = [], []
+        lines = []
+        for row in rows:
+            why = row_problem(row)
+            if why:
+                refused.append((row, why))
+                continue
+            key = (row["run"], row["case"])
+            if key in seen:
+                continue
+            seen.add(key)
+            clean = {"schema": SCHEMA, "ts": row.get("ts") or _now(), "suite": row["suite"], "run": row["run"],
+                     "case": row["case"], "subject": {"kind": row["subject"]["kind"], "name": row["subject"]["name"]},
+                     "variant": row["variant"], "head": row.get("head"), "metrics": row["metrics"],
+                     "pass": row["pass"], "evidence": {k: gates.redact(str(v)) for k, v in row["evidence"].items() if v}}
+            written.append(clean)
+            lines.append(json.dumps(clean, sort_keys=True))
+        if lines:
+            with path.open("a", encoding="utf-8") as f:  # append-only: an O_APPEND write per batch [IMMUT]
+                f.write("\n".join(lines) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
     return written, refused
 
 

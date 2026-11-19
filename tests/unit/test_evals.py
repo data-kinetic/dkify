@@ -117,6 +117,14 @@ def test_rows_are_written_once_per_run_and_case_and_need_evidence(project):
     assert len(evals.read_rows(project)) == 1
 
 
+def test_concurrent_writers_never_duplicate_a_row(project):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda _: evals.append_rows(project, [row(f"c{i}", "base", 0.8) for i in range(5)]), range(8)))
+    assert len(evals.read_rows(project)) == 5
+
+
 def test_evidence_is_redacted_before_it_is_written(project):
     leaky = row("c0", "base", 0.8)
     leaky["evidence"] = {"log": "api_key=sk-abcdefghijklmnop"}
