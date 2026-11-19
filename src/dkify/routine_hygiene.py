@@ -149,7 +149,7 @@ def findings(root: Path, broken: list[str]) -> list[dict]:
     return out + health_findings(root)
 
 
-def default_branch(project: Path) -> str:
+def default_branch(project: Path) -> str | None:
     from dkify import routine_sweep
 
     return routine_sweep.default_branch(project)
@@ -158,6 +158,9 @@ def default_branch(project: Path) -> str:
 def open_repair(project: Path, run: routine.Run, gh: GitHub) -> None:
     """Find missing appendices on the default branch; fix them on a branch and open one PR."""
     base = default_branch(project)
+    if base is None:  # origin/HEAD unset: the repair's base is unknown, so no repair PR
+        run.sources.append({"name": "origin", "status": "unavailable", "detail": "default-branch-unknown"})
+        return
     if _git(project, "fetch", "--quiet", "origin", base, timeout=300) != 0:
         run.sources.append({"name": "origin", "status": "unavailable", "detail": "git-fetch-failed"})
         return
