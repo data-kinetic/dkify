@@ -79,6 +79,7 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-ntfy` — Bridge agents over an ntfy topic — create or confirm the topic, subscribe to it, and publish bounded lifecycle messages so a supervisor and its workers see the same feedback loop.
 - `/dk-plan` — Turn a feature spec into a technical implementation plan — stack, structure, design, tests and decisions, with research where the answer is not known.
 - `/dk-routine-security` — Routine (weekly) — lead an adversarial security review of this repository, validate each finding by reproduction or a complete source trace, and file one reviewable GitHub issue per confirmed, independently actionable finding. Never edits application code.
+- `/dk-routine-triage` — Routine (daily) — file each finding from dkify's incidents, red workflows and unreadable sources as exactly one issue per cause, comment only when the evidence changes, and reopen a regression. A second run on the same facts writes nothing.
 - `/dk-specify` — Write a feature specification (what and why, not how) from a brief or a description.
 - `/dk-stage` — Group a large tasks.md into PR-sized stages with entry and exit gates, and keep stage-status.md as the checkpoint a cold session resumes from. Modes init, status, next, defer, close, replan, resume.
 - `/dk-swarm` — Lead a coordinated swarm — run a feature's tasks in parallel waves, one dk-worker subagent per task in its own git worktree, then merge each wave back in order. Conflicts are never auto-resolved.

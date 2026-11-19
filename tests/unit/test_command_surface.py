@@ -16,7 +16,7 @@ SURFACE = (
     "feature", "feedback", "gates", "graph", "ground", "harness", "heal", "health", "hook", "init", "intent", "land", "model",
     "nudge", "onboard", "ops",
     "path",
-    "plugin", "registry", "report", "setup", "stage", "swarm", "sync", "tag", "task", "tasks", "telemetry", "upgrade",
+    "plugin", "registry", "report", "routine", "setup", "stage", "swarm", "sync", "tag", "task", "tasks", "telemetry", "upgrade",
     "usage", "watch",
     "workflow",
 )
