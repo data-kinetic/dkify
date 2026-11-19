@@ -444,17 +444,27 @@ def replay_runs(repo: str, start: datetime, end: datetime, notes: list[str] | No
     for run in sorted(runs, key=lambda r: r["id"]):
         jobs = jobs_of(repo, run["id"])
         latest = max((int(j.get("run_attempt") or 1) for j in jobs), default=1)
-        job = next((j for j in jobs if str(j.get("name") or "").startswith(REPLAY_JOB) and int(j.get("run_attempt") or 1) == latest), None)
+        current = [j for j in jobs if int(j.get("run_attempt") or 1) == latest]
+        family = [j for j in current if str(j.get("name") or "").startswith(REPLAY_JOB)]
+        # The gate is the required `replay (…)` job; its legs (`replay-js`, `replay-py`, `replay-rest`) run beside it
+        # and it only waits on them, so the replay's seconds run from the first job's start to the gate's end.
+        job = next((j for j in family if str(j.get("name") or "").startswith(f"{REPLAY_JOB} (")), None)
+        job = job or next(iter(family), None)
         row = dict(run, seconds=None, cached=None, total=None, packages={}, attempts=attempts_of(jobs))
         if job is not None:
-            row["seconds"] = seconds(when(job.get("started_at")), when(job.get("completed_at")))
-            log = job_log(repo, job["id"])
-            if (m := CACHE_LINE.search(log)) is not None:
+            starts = [t for t in (when(j.get("started_at")) for j in current) if t is not None]
+            row["seconds"] = seconds(min(starts) if starts else when(job.get("started_at")), when(job.get("completed_at")))
+            # The Turbo line is in whichever leg ran Turbo (`replay-js` today): read the legs until one carries it.
+            for leg in sorted(family, key=lambda j: (not str(j.get("name") or "").startswith("replay-js"), j is not job)):
+                log = job_log(repo, leg["id"])
+                if (m := CACHE_LINE.search(log)) is None:
+                    continue
                 row["cached"], row["total"] = int(m.group(1)), int(m.group(2))
-            for package, _task, outcome in PACKAGE_CACHE.findall(log):
-                hits = row["packages"].setdefault(package, {"hit": 0, "total": 0})
-                hits["total"] += 1
-                hits["hit"] += outcome == "hit"
+                for package, _task, outcome in PACKAGE_CACHE.findall(log):
+                    hits = row["packages"].setdefault(package, {"hit": 0, "total": 0})
+                    hits["total"] += 1
+                    hits["hit"] += outcome == "hit"
+                break
         out.append(row)
     return out
 
@@ -797,7 +807,7 @@ def review(project: Path, *, since: str = "24h", now: datetime | None = None) ->
     for r in refused:
         by_reason.setdefault(r["refusal"], []).append(r["id"])
     landings = queued["metrics"]["landings_per_hour"]["inputs"] if queued else []
-    replay_method = "the replay job's started_at → completed_at on pull_request and push runs; cold = the log's `Cached: 0 cached`; nearest rank"
+    replay_method = "the run's first job started_at → the replay gate's completed_at on pull_request and push runs; cold = the log's `Cached: 0 cached`; nearest rank"
     rows = [
         metric("replay_p50_cold", percentile([r["seconds"] for r in cold], 0.5) if cold else "unmeasured", "s", since, [r["id"] for r in cold], replay_method),
         metric("replay_p95_cold", percentile([r["seconds"] for r in cold], 0.95) if cold else "unmeasured", "s", since, [r["id"] for r in cold], replay_method),
