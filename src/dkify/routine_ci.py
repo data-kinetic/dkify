@@ -41,7 +41,8 @@ class GitHub(routine_file.GitHub):
     def jobs(self, run_id: int, attempt: int) -> list[dict]:
         if self.dir is not None:
             return list(self.fixture("jobs.json").get(f"{run_id}/{attempt}", []))
-        return self.lines("api", f"repos/{self.repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100",
+        return self.lines("api", "--paginate",
+                          f"repos/{self.repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100",
                           "--jq", ".jobs[] | {name, conclusion}")
 
     def required(self) -> list[str]:
@@ -64,16 +65,21 @@ class GitHub(routine_file.GitHub):
 
 
 def flaky_attempts(runs: list[dict]) -> list[tuple[str, int, int]]:
-    """(workflow, run id, attempt) for every failed attempt the same workflow then passed on the same commit."""
+    """(workflow, run id, attempt) for every failed attempt the same workflow passed later on the same commit: a re-run
+    attempt that passed, or a later run (a higher id) that passed. A failure after the last pass is not flaky."""
     out: list[tuple[str, int, int]] = []
     done = [r for r in runs if r.get("status") == "completed"]
     for r in done:
         name, attempt = r.get("name") or "workflow", int(r.get("run_attempt") or 1)
         if r.get("conclusion") == "success" and attempt > 1:
             out.append((name, r["id"], attempt - 1))  # a re-run that passed: the attempt before it failed
-    passed = {(r.get("name"), r.get("head_sha")) for r in done if r.get("conclusion") == "success"}
+    last_pass: dict[tuple, int] = {}  # (workflow, sha) -> the latest successful run's id (ids grow with time)
     for r in done:
-        if r.get("conclusion") in FAILED and (r.get("name"), r.get("head_sha")) in passed:
+        if r.get("conclusion") == "success":
+            key = (r.get("name"), r.get("head_sha"))
+            last_pass[key] = max(last_pass.get(key, 0), int(r["id"]))
+    for r in done:
+        if r.get("conclusion") in FAILED and int(r["id"]) < last_pass.get((r.get("name"), r.get("head_sha")), 0):
             out.append((r.get("name") or "workflow", r["id"], int(r.get("run_attempt") or 1)))
     return sorted(set(out))
 

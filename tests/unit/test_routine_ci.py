@@ -35,6 +35,11 @@ def test_a_failed_run_then_a_passing_run_on_the_same_commit_is_flaky_and_another
     assert ci.flaky_attempts(rows) == [("ci", 1, 1)]
 
 
+def test_a_failure_after_the_last_pass_is_not_flaky():
+    rows = [run(1, sha="a"), run(2, sha="a", conclusion="failure")]  # passed, then genuinely broke
+    assert ci.flaky_attempts(rows) == []
+
+
 def test_one_flaky_finding_per_job_filed_once(project, tmp_path):
     d = facts(tmp_path, [run(7, attempt=2)],
               {"7/1": [{"name": "test", "conclusion": "failure"}, {"name": "lint", "conclusion": "success"}]})

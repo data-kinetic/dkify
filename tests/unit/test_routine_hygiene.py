@@ -76,6 +76,32 @@ def test_one_pr_repairs_the_appendix_and_duplicates_are_filed_not_renamed(estate
     assert git(project, "worktree", "list").count("\n") == 1  # the scratch worktree is gone
 
 
+def test_an_intent_a_live_lane_holds_is_left_alone(estate, monkeypatch):
+    project, origin, facts = estate
+    monkeypatch.setattr(hygiene, "held_paths", lambda p: {".dk/intents/007-ops.md"})
+    run = hygiene.run_hygiene(project, "o/r", facts)
+    assert not [a for a in run.actions if a["kind"] in ("branch.push", "pr.open")]
+    assert any("held by a live lane" in s["detail"] for s in run.sources)
+
+
+def test_held_paths_are_the_open_tasks_declared_files(project):
+    from dkify import taskrun
+
+    spec = project / ".dk" / "specs" / "001-x"
+    spec.mkdir(parents=True)
+    (spec / "tasks.md").write_text("# Tasks\n\n## Phase 1\n\n- [ ] T001 Do it — `.dk/intents/007-ops.md`\n")
+    taskrun.current_dir(project).mkdir(parents=True, exist_ok=True)
+    (taskrun.current_dir(project) / "T001.json").write_text(json.dumps({"task": "T001", "feature": "001-x"}))
+    assert ".dk/intents/007-ops.md" in hygiene.held_paths(project)
+
+
+def test_a_repo_other_than_origin_opens_nothing(estate):
+    project, origin, facts = estate
+    run = hygiene.run_hygiene(project, "someone/else", None)
+    assert run.actions == []
+    assert any(s["detail"] == "repo-mismatch" for s in run.sources)
+
+
 def test_a_second_run_while_the_pr_is_open_writes_nothing(estate):
     project, _, facts = estate
     first = hygiene.run_hygiene(project, "o/r", facts)

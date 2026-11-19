@@ -149,6 +149,20 @@ def findings(root: Path, broken: list[str]) -> list[dict]:
     return out + health_findings(root)
 
 
+def held_paths(project: Path) -> set[str]:
+    """The files every open task (`dkify task begin`, a live factory or swarm lane) declares. Hygiene leaves them."""
+    from dkify import taskrun
+
+    held: set[str] = set()
+    for task_id, pointer in taskrun.open_tasks(project).items():
+        try:
+            row = taskrun.load_row(project, pointer.get("feature"), task_id)[3]
+        except Exception:  # noqa: BLE001 - an unreadable lane holds nothing we can name; it is recorded as a source
+            continue
+        held |= {str(f).strip("`") for f in row.files}
+    return held
+
+
 def default_branch(project: Path) -> str | None:
     from dkify import routine_sweep
 
@@ -178,7 +192,11 @@ def open_repair(project: Path, run: routine.Run, gh: GitHub) -> None:
             run.sources.append({"name": "worktree", "status": "unavailable", "detail": "git-worktree-failed"})
             return
         missing, _ = survey(tree)
-        run.sources.append({"name": "appendices", "status": "ok", "detail": f"{len(missing)} missing on {base}"})
+        held = held_paths(project)
+        kept = [p for p in missing if str(p.relative_to(tree)) in held]
+        missing = [p for p in missing if p not in kept]
+        run.sources.append({"name": "appendices", "status": "ok", "detail": f"{len(missing)} missing on {base}"
+                            + (f"; {len(kept)} held by a live lane, left" if kept else "")})
         if not missing:
             return
         if any(h.startswith(BRANCH) for h in heads):
@@ -217,6 +235,10 @@ def run_hygiene(project: Path, repo: str, source_dir: Path | None = None, dry_ru
     gh = GitHub(project, repo, source_dir)
 
     def work(run: routine.Run) -> None:
+        if source_dir is None and routine._repo(project) != repo:
+            # the repair is pushed to origin and the PR opened in `repo`: they must be one repository (as sweep)
+            run.sources.append({"name": "origin", "status": "unavailable", "detail": "repo-mismatch"})
+            return
         open_repair(project, run, gh)
         _, broken = survey(project)
         routine_file.file_read(run, gh, findings(project, broken))
