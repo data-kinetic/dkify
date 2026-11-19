@@ -153,13 +153,21 @@ def held_paths(project: Path) -> set[str]:
     """The files every open task (`dkify task begin`, a live factory or swarm lane) declares. Hygiene leaves them."""
     from dkify import taskrun
 
+    from dkify import proc
+
+    roots = [project]
+    code, out, _, _ = proc.run(["git", "worktree", "list", "--porcelain"], cwd=project, timeout=30, watchdog=False)
+    if code == 0:  # a swarm task's pointer lives in its own worktree: read every live one
+        roots += [Path(line[9:]) for line in out.decode("utf-8", "replace").splitlines()
+                  if line.startswith("worktree ") and Path(line[9:]).resolve() != project.resolve()]
     held: set[str] = set()
-    for task_id, pointer in taskrun.open_tasks(project).items():
-        try:
-            row = taskrun.load_row(project, pointer.get("feature"), task_id)[3]
-        except Exception:  # noqa: BLE001 - an unreadable lane holds nothing we can name; it is recorded as a source
-            continue
-        held |= {str(f).strip("`") for f in row.files}
+    for root in roots:
+        for task_id, pointer in taskrun.open_tasks(root).items():
+            try:
+                row = taskrun.load_row(root, pointer.get("feature"), task_id)[3]
+            except Exception:  # noqa: BLE001 - an unreadable lane holds nothing we can name
+                continue
+            held |= {str(f).strip("`") for f in row.files}
     return held
 
 

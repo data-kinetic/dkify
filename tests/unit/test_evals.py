@@ -89,6 +89,16 @@ def test_better_needs_the_primary_to_improve_and_nothing_to_regress(project):
     assert evals.compare(suite, base + pricier, "base", "v3")["verdict"] == "worse"
 
 
+def test_a_verdict_needs_min_cases_measured_pairs_of_each_deciding_metric(project):
+    make_suite(project)
+    rows = [row(f"c{i}", "base", 0.8) for i in range(3)] + [row(f"c{i}", "v2", 0.9, run="r2") for i in range(3)]
+    for r in rows:
+        if r["case"] != "c0":
+            del r["metrics"]["accuracy"]  # only one case measured the primary metric
+    result = evals.compare(evals.load_suite(project, "golden"), rows, "base", "v2")
+    assert result["verdict"] == "inconclusive" and "accuracy" in result["why"]
+
+
 def test_too_few_paired_cases_is_inconclusive_even_when_worse(project):
     make_suite(project)
     rows = [row("c0", "base", 0.9), row("c0", "v2", 0.1, run="r2")]
@@ -129,6 +139,15 @@ def test_run_stops_at_the_budget(project):
     make_suite(project, runner=True, text=SUITE.replace("budget_usd = 1.0", "budget_usd = 0.5"))
     summary = evals.run_suite(project, "golden")
     assert summary["written"] == 2 and len(summary["skipped"]) == 1  # 0.4 + 0.4 crosses 0.5
+
+
+def test_a_missing_or_negative_cost_stops_the_run(project):
+    for bad in ('"cost_usd": -1.0', '"other": 0.4'):
+        make_suite(project, runner=True)
+        text = (project / "runner.py").read_text().replace('"cost_usd": 0.4', bad)
+        (project / "runner.py").write_text(text)
+        summary = evals.run_suite(project, "golden")
+        assert summary["written"] == 0 and len(summary["errors"]) == 1 and len(summary["skipped"]) == 2
 
 
 def test_a_suite_with_no_runner_cannot_run(project):

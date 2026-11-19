@@ -95,6 +95,20 @@ def test_held_paths_are_the_open_tasks_declared_files(project):
     assert ".dk/intents/007-ops.md" in hygiene.held_paths(project)
 
 
+def test_held_paths_read_a_task_open_in_another_worktree(estate, tmp_path):
+    from dkify import taskrun
+
+    project, _, _ = estate
+    wt = tmp_path / "lane"
+    git(project, "worktree", "add", "-q", "--detach", str(wt))
+    spec = wt / ".dk" / "specs" / "001-x"
+    spec.mkdir(parents=True)
+    (spec / "tasks.md").write_text("# Tasks\n\n## Phase 1\n\n- [ ] T001 Do it — `.dk/intents/007-ops.md`\n")
+    taskrun.current_dir(wt).mkdir(parents=True, exist_ok=True)
+    (taskrun.current_dir(wt) / "T001.json").write_text(json.dumps({"task": "T001", "feature": "001-x"}))
+    assert ".dk/intents/007-ops.md" in hygiene.held_paths(project)
+
+
 def test_a_repo_other_than_origin_opens_nothing(estate):
     project, origin, facts = estate
     run = hygiene.run_hygiene(project, "someone/else", None)

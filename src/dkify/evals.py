@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import secrets
@@ -285,8 +286,12 @@ def compare(suite: dict, rows: list[dict], a: str, b: str) -> dict:
         per_metric[metric] = {"n": len(pairs), "mean_a": round(mean_a, 6), "mean_b": round(mean_b, 6),
                               "delta": round(delta, 6), "direction": direction, "regressed": regressed}
     need = int(suite.get("min_cases") or 0)
+    deciding = [m for m in metrics if m == first or m in threshold]
+    short = [m for m in deciding if per_metric[m]["n"] < need]
     if len(cases) < need:
         verdict, why = "inconclusive", f"{len(cases)} paired case(s), fewer than min_cases {need}"
+    elif short:  # a verdict rests only on measured pairs of every metric that can decide it
+        verdict, why = "inconclusive", "fewer than min_cases measured pairs for: " + ", ".join(short)
     elif worse:
         verdict, why = "worse", "regressed past max_regression: " + ", ".join(worse)
     elif improved:
@@ -371,7 +376,13 @@ def run_suite(project: Path, name: str, variant: str | None = None, dry_run: boo
         if why:
             summary["errors"].append({"case": case_id, "why": why})
             continue
-        spent += float(row["metrics"].get("cost_usd", 0.0))
+        cost = row["metrics"].get("cost_usd")
+        if not isinstance(cost, (int, float)) or isinstance(cost, bool) or not math.isfinite(cost) or cost < 0:
+            # spend cannot be accounted: record the case as an error and run nothing more (fail closed on budget)
+            summary["errors"].append({"case": case_id, "why": "no finite, non-negative metrics.cost_usd"})
+            spent = budget
+            continue
+        spent += float(cost)
         rows.append(row)
     written, refused = append_rows(project, rows) if rows else ([], [])
     summary["errors"] += [{"case": r["case"], "why": why} for r, why in refused]
