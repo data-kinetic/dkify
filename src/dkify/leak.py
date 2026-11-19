@@ -37,6 +37,9 @@ NETWORK_MODULES: dict[str, tuple[str, str, str]] = {
                                 "update-branch on them", "sends PR numbers and head shas to that same repository only"),
     "routine_sweep": ("outbound", "git fetch/push --delete against the checkout's origin; gh api for the open PRs' heads",
                       "deletes only branches git proves the default branch contains; sends no content"),
+    "routine_hygiene": ("outbound", "git fetch/push of one routine/hygiene-* branch to the checkout's origin; gh: open "
+                                    "PR heads and pr create", "pushes only the intent appendix repair to that same "
+                                    "repository; sends no other content"),
     "routine_triage": ("inbound", "gh api: the default branch's workflow runs", "n/a: reads only; files through routine_file"),
     "api": ("outbound", "a DK API at DK_API_URL or ~/.config/dkify/api.json: repositories, profiles, intents (dkify api, onboard, intent offload)",
             "sends the intent body and the repository name the operator names, to that origin only; the bearer key is sent as a header and never logged"),

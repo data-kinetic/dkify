@@ -51,7 +51,7 @@ CEILINGS = {"triage": "file", "security": "file", "prs": "pr", "sweep": "sweep",
             "digest": "read"}
 
 #: Routines with a built-in runner: `dkify routine <name>` runs `dkify.routine_<name>.cmd`.
-RUNNERS = ("triage", "prs", "sweep")
+RUNNERS = ("triage", "prs", "sweep", "hygiene")
 
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 CAUSE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,119}$")

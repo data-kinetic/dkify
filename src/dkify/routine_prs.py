@@ -144,7 +144,7 @@ def run_prs(project: Path, repo: str, source_dir: Path | None = None, dry_run: b
             prs = gh.prs()
         except SourceDown as exc:
             run.sources.append({"name": "prs", "status": "unavailable", "detail": str(exc)})
-            routine_file.file(run, gh, [routine_file.unavailable(NAME, "prs", exc)], _issues(gh, run))
+            routine_file.file_read(run, gh, [routine_file.unavailable(NAME, "prs", exc)])
             return
         run.sources.append({"name": "prs", "status": "ok", "detail": f"{len(prs)} open"})
         queue, findings = {}, []
@@ -167,19 +167,9 @@ def run_prs(project: Path, repo: str, source_dir: Path | None = None, dry_run: b
                 routine.append_action(run, action["kind"], target, action["cause"], "failed", str(exc))
             else:
                 routine.append_action(run, action["kind"], target, action["cause"])
-        routine_file.file(run, gh, findings + found, _issues(gh, run))
+        routine_file.file_read(run, gh, findings + found)
 
     return routine_file.run_routine(project, NAME, repo, work, dry_run)
-
-
-def _issues(gh: GitHub, run: routine.Run) -> list[dict]:
-    try:
-        rows = gh.issues(NAME)
-    except SourceDown as exc:
-        run.sources.append({"name": "issues", "status": "unavailable", "detail": str(exc)})
-        return []
-    run.sources.append({"name": "issues", "status": "ok", "detail": f"{len(rows)} read"})
-    return rows
 
 
 def _carry(project: Path) -> set[str]:
