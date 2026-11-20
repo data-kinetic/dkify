@@ -188,7 +188,6 @@ def test_replay_reports_a_result_on_every_ref_the_queue_reads(jobs):
     )
 
 
-@pytest.mark.skipif(not __import__("shutil").which("jq"), reason="needs jq to run the workflow's own jq filter")
 def test_the_required_check_is_red_when_any_leg_is_not_green(jobs):
     """`replay` gates every leg and runs whatever they did: a job skipped because a need failed reports *skipped*, and
     GitHub counts a skipped required check as passing, so without `always()` a red shard would let the queue land."""
@@ -398,7 +397,6 @@ def probe_picks(tmp_path: Path, script: str, shards: str, runners: list[dict] | 
     return dict(line.split("=", 1) for line in out.read_text().splitlines())["label"]
 
 
-@pytest.mark.skipif(not __import__("shutil").which("jq"), reason="needs jq to run the workflow's own jq filter")
 def test_the_pool_is_chosen_only_when_every_shard_can_start_on_it(jobs, tmp_path):
     """Waiting for a pool slot cost 6-8 minutes; a hosted runner starts at once, so a busy pool overflows to hosted."""
     step = next(s for s in jobs["runner"]["steps"] if s.get("id") == "pick")
