@@ -8,7 +8,24 @@ import json
 import pytest
 
 from _entries import env, git, project  # noqa: F401
-from dkify import routine, routine_file
+from dkify import routine, routine_file, state
+
+
+def test_commits_in_answers_for_a_named_ref_and_head_delegates_to_it(project):
+    (project / "a.txt").write_text("a\n")
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "main commit")
+    main_sha = git(project, "rev-parse", "HEAD").strip()
+    git(project, "switch", "-qc", "side")
+    (project / "b.txt").write_text("b\n")
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "side commit")
+    side_sha = git(project, "rev-parse", "HEAD").strip()
+
+    assert state.commits_in(project, "main", [side_sha, main_sha]) == {main_sha}
+    assert state.commits_in(project, "main", [main_sha[:12]]) == {main_sha[:12]}
+    assert state.commits_in_head(project, [side_sha, main_sha]) == {side_sha, main_sha}
+    assert state.commits_in(project, "no-such-ref", [main_sha]) == set()
 
 
 def test_closeout_is_registered_at_the_file_ceiling(project):

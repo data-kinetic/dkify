@@ -105,20 +105,23 @@ def hold_reason(row: Row) -> str:
     return kind
 
 
-def commits_in_head(project: Path, commits: Iterable[str]) -> set[str]:
-    """Which of `commits` (full or abbreviated) are in HEAD's history. ONE git call."""
+def commits_in(project: Path, ref: str, commits: Iterable[str]) -> set[str]:
+    """Which of `commits` (full or abbreviated) are in `ref`'s history. ONE git call.
+
+    A ref that does not resolve yields the empty set, so the caller proves the ref exists where emptiness would be
+    dangerous (the closeout's default-branch oracle does)."""
     wanted = {c.strip().lower() for c in commits if c and c.strip()}
     if not wanted:
         return set()
     try:
-        out = subprocess.run(["git", "rev-list", "HEAD"], cwd=project, capture_output=True, text=True, timeout=60)
+        out = subprocess.run(["git", "rev-list", ref], cwd=project, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise StateError(f"git rev-list HEAD failed: {exc}") from exc
+        raise StateError(f"git rev-list {ref} failed: {exc}") from exc
     if out.returncode != 0:
         head = subprocess.run(["git", "rev-parse", "--git-dir"], cwd=project, capture_output=True, text=True)
         if head.returncode == 0:
             return set()  # a repo with no commits yet: nothing is in HEAD
-        raise StateError(f"git rev-list HEAD failed: {out.stderr.strip()}")
+        raise StateError(f"git rev-list {ref} failed: {out.stderr.strip()}")
     history = sorted(out.stdout.split())
     exact = set(history)
     found = set()
@@ -130,6 +133,11 @@ def commits_in_head(project: Path, commits: Iterable[str]) -> set[str]:
         if i < len(history) and history[i].startswith(commit):
             found.add(commit)
     return found
+
+
+def commits_in_head(project: Path, commits: Iterable[str]) -> set[str]:
+    """Which of `commits` (full or abbreviated) are in HEAD's history. ONE git call."""
+    return commits_in(project, "HEAD", commits)
 
 
 def commits_unreachable(project: Path, commits: Iterable[str]) -> set[str]:
