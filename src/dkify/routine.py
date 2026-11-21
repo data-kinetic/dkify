@@ -48,10 +48,10 @@ ALLOWED: dict[str, frozenset[str]] = {
 }
 #: Built-in ceilings; `[routines.tiers]` overrides them. A routine in neither is refused.
 CEILINGS = {"triage": "file", "security": "file", "prs": "pr", "sweep": "sweep", "hygiene": "pr", "ci": "file",
-            "digest": "read", "evals": "pr", "experiments": "pr"}
+            "digest": "read", "evals": "pr", "experiments": "pr", "closeout": "file"}
 
 #: Routines with a built-in runner: `dkify routine <name>` runs `dkify.routine_<name>.cmd`.
-RUNNERS = ("triage", "prs", "sweep", "hygiene", "ci", "digest", "evals", "experiments")
+RUNNERS = ("triage", "prs", "sweep", "hygiene", "ci", "digest", "evals", "experiments", "closeout")
 
 NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 CAUSE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,119}$")

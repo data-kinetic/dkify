@@ -216,9 +216,10 @@ def file_read(run: routine.Run, tracker: GitHub, findings: list[dict]) -> None:
     file(run, tracker, findings, issues)
 
 
-def run_routine(project: Path, name: str, repo: str, work, dry_run: bool = False) -> routine.Run:
+def run_routine(project: Path, name: str, repo: str, work, dry_run: bool = False,
+                tier: str | None = None) -> routine.Run:
     """Begin `name`, call `work(run)`, save; finish it, or abandon it if `work` raised."""
-    run = routine.begin(project, name, dry_run=dry_run, repo=repo)
+    run = routine.begin(project, name, tier=tier, dry_run=dry_run, repo=repo)
     try:
         work(run)
         routine.save(project, run)
