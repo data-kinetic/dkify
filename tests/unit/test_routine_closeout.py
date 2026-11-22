@@ -310,7 +310,7 @@ def _pins_estate(project, tmp_path, images, commit=None):
 
 
 def test_a_declared_pin_the_verdict_does_not_name_is_reported(project, tmp_path):
-    facts = _pins_estate(project, tmp_path, {"os-api": f"ghcr.io/o/a@{A}"})
+    facts = _pins_estate(project, tmp_path, {"a": f"ghcr.io/o/a@{A}"})
     run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
     assert {source["name"]: source["status"] for source in run.sources}["verdict"] == "ok"
     pins = [item for item in items if item.kind == "pin"]
@@ -319,7 +319,7 @@ def test_a_declared_pin_the_verdict_does_not_name_is_reported(project, tmp_path)
 
 
 def test_a_pin_every_verdict_image_names_is_accounted_for(project, tmp_path):
-    facts = _pins_estate(project, tmp_path, {"os-api": f"ghcr.io/o/a@{A}", "os-app": f"ghcr.io/o/b@{B}"})
+    facts = _pins_estate(project, tmp_path, {"a": f"ghcr.io/o/a@{A}", "b": f"ghcr.io/o/b@{B}"})
     _run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
     assert [item for item in items if item.kind == "pin"] == []
 
@@ -408,3 +408,10 @@ def test_a_verdict_without_a_commit_is_unavailable(project, tmp_path):
     (facts / "verdict.json").write_text(json.dumps({"images": {}}))
     run, _items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
     assert {s["name"]: s for s in run.sources}["verdict"]["detail"] == "verdict-commit-unknown"
+
+
+def test_a_pin_is_compared_with_its_own_component(project, tmp_path):
+    facts = _pins_estate(project, tmp_path, {"b": f"ghcr.io/o/a@{A}"})
+    _run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
+    pins = {item.unit: item.klass for item in items if item.kind == "pin"}
+    assert pins == {"ghcr.io/o/a": "ungraded", "ghcr.io/o/b": "ungraded"}

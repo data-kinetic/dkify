@@ -185,28 +185,30 @@ def open_issues(project: Path, tracker: routine_file.GitHub) -> tuple[list[Item]
 
 
 def pins(project: Path, images: dict[str, str]) -> list[Item]:
-    """Declared prd digests no published verdict for a default-branch ancestor names."""
-    known = {str(value).rsplit("@", 1)[-1] for value in images.values()}
+    """Declared prd digests no published verdict names *for that component* on a default-branch ancestor."""
     items: list[Item] = []
-    for name, digest in _declared_pins(project):
-        if digest not in known:
+    for name, component, digest in _declared_pins(project):
+        value = str(images.get(component) or "")
+        if not (value.startswith(name + "@") and value.endswith("@" + digest)):
             items.append(Item("pin", name, "ungraded",
-                              f"{digest[:19]}… is not named by any published verdict for origin's history"))
+                              f"{component}: {digest[:19]}… is not named by the verdict for origin's history"))
     return items
 
 
-def _declared_pins(project: Path) -> list[tuple[str, str]]:
+def _declared_pins(project: Path) -> list[tuple[str, str, str]]:
+    """`(repository, component, digest)` — the component is the verdict's key for that image."""
     path = project / "k8s" / "overlays" / "prd" / "kustomization.yaml"
     if not path.is_file():
         return []
     import yaml
 
     doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    out: list[tuple[str, str]] = []
+    out: list[tuple[str, str, str]] = []
     for row in doc.get("images") or []:
         digest = str(row.get("digest") or "")
+        name = str(row.get("name") or "image")
         if digest.startswith("sha256:"):
-            out.append((str(row.get("name") or "image"), digest))
+            out.append((name, str(row.get("newName") or name).rsplit("/", 1)[-1] or "image", digest))
     return out
 
 
