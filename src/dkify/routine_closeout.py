@@ -256,12 +256,23 @@ RISK = frozenset({"dirty", "stranded", "unnamed"})
 
 
 def file_items(run: routine.Run, tracker: routine_file.GitHub, items: list[Item]) -> None:
-    """Record each at-risk item, then reconcile under the routine's marker: one issue per cause, none on a rerun."""
+    """Reconcile the at-risk items under the routine's marker: one issue per cause, none on a rerun.
+
+    `record()` already appended every item once, so this reads the tracker and applies the plan; it never appends a
+    second copy (the record is append-only and one finding per cause is the contract)."""
     findings = [routine_file.finding(item.cause, item.finding_class, f"{item.kind} {item.unit}: {item.klass}",
                                      item.kind, f"unit: {item.unit}\nclass: {item.klass}\nproof: {item.proof}")
                 for item in items if item.klass in RISK]
-    if findings:
-        routine_file.file_read(run, tracker, findings)
+    if not findings:
+        return
+    try:
+        issues = tracker.issues(run.routine)
+    except routine_file.SourceDown as exc:
+        run.sources.append({"name": "issues", "status": "unavailable", "detail": str(exc)})
+        return
+    run.sources.append({"name": "issues", "status": "ok", "detail": f"{len(issues)} read"})
+    routine_file.apply_plan(run, tracker,
+                            routine_file.reconcile(run.routine, routine_file.unique(findings), issues))
 
 
 def _fetch(project: Path) -> str | None:

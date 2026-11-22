@@ -415,3 +415,11 @@ def test_a_pin_is_compared_with_its_own_component(project, tmp_path):
     _run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
     pins = {item.unit: item.klass for item in items if item.kind == "pin"}
     assert pins == {"ghcr.io/o/a": "ungraded", "ghcr.io/o/b": "ungraded"}
+
+
+def test_an_at_risk_unit_is_recorded_once(project, tmp_path):
+    facts, _wt, _origin = _refs_estate(project, tmp_path)
+    run, _items = closeout.run_closeout(project, "o/r", facts, dry_run=True)
+    causes = [finding["cause"] for finding in run.findings]
+    assert causes.count("worktree-dirty") == 1
+    assert causes.count("ref-unnamed") == 1
