@@ -335,3 +335,24 @@ def test_the_routine_parser_accepts_the_verdict_flag():
 
     args = cli.build_parser().parse_args(["routine", "closeout", "--verdict"])
     assert args.action == "closeout" and args.verdict is True
+
+
+def test_the_command_file_is_a_valid_skill_and_closeout_is_registered():
+    from pathlib import Path
+    import re
+
+    from dkify import cli
+    from dkify.render import split_frontmatter
+
+    path = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share" / "commands" / "dk-routine-closeout.md"
+    text = path.read_text(encoding="utf-8")
+    meta, body = split_frontmatter(text)
+    assert meta["name"] == "dk-routine-closeout"
+    assert "twice weekly" in meta["description"]
+    headings = re.findall(r"^## (.+)$", body, re.M)
+    assert headings[-1].strip().lower() == "user input" and body.rstrip().endswith("$ARGUMENTS")
+    assert "{{" not in text
+    routine_parser = cli.build_parser()._subparsers._group_actions[0].choices["routine"]
+    actions = next(action for action in routine_parser._actions if getattr(action, "choices", None))
+    assert "closeout" in actions.choices
+    assert "closeout" in routine.RUNNERS
