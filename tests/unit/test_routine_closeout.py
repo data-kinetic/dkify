@@ -423,3 +423,11 @@ def test_an_at_risk_unit_is_recorded_once(project, tmp_path):
     causes = [finding["cause"] for finding in run.findings]
     assert causes.count("worktree-dirty") == 1
     assert causes.count("ref-unnamed") == 1
+
+
+def test_a_rewritten_image_is_accounted_under_its_component(project, tmp_path):
+    facts = _pins_estate(project, tmp_path, {"api": f"ghcr.io/o/backend@{A}"})
+    prd = project / "k8s" / "overlays" / "prd" / "kustomization.yaml"
+    prd.write_text(f"images:\n  - name: api\n    newName: ghcr.io/o/backend\n    digest: {A}\n")
+    _run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
+    assert [item for item in items if item.kind == "pin"] == []

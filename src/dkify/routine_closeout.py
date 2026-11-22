@@ -208,7 +208,9 @@ def _declared_pins(project: Path) -> list[tuple[str, str, str]]:
         digest = str(row.get("digest") or "")
         name = str(row.get("name") or "image")
         if digest.startswith("sha256:"):
-            out.append((name, str(row.get("newName") or name).rsplit("/", 1)[-1] or "image", digest))
+            repository = str(row.get("newName") or name)
+            component = name if "/" not in name else (name.rsplit("/", 1)[-1] or "image")
+            out.append((repository, component, digest))
     return out
 
 
