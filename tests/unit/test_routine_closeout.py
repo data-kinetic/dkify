@@ -448,3 +448,13 @@ def test_a_failed_fetch_skips_the_ref_derived_intent_sweep(project, tmp_path, mo
     monkeypatch.setattr(closeout, "intents", lambda p: calls.append(p) or [])
     closeout.run_closeout(project, "o/r", facts, dry_run=True)
     assert calls == []
+
+
+def test_a_renamed_source_image_is_accounted_through_the_app_declaration(project, tmp_path):
+    facts = _pins_estate(project, tmp_path, {"backend": f"ghcr.io/o/backend@{A}"})
+    (project / ".dk").mkdir(exist_ok=True)
+    (project / ".dk" / "app.toml").write_text('[images]\nbackend = "ghcr.io/o/backend"\n')
+    prd = project / "k8s" / "overlays" / "prd" / "kustomization.yaml"
+    prd.write_text(f"images:\n  - name: ghcr.io/o/legacy\n    newName: ghcr.io/o/backend\n    digest: {A}\n")
+    _run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
+    assert [item for item in items if item.kind == "pin"] == []

@@ -203,15 +203,31 @@ def _declared_pins(project: Path) -> list[tuple[str, str, str]]:
     import yaml
 
     doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    by_repository = _app_images(project)
     out: list[tuple[str, str, str]] = []
     for row in doc.get("images") or []:
         digest = str(row.get("digest") or "")
         name = str(row.get("name") or "image")
         if digest.startswith("sha256:"):
             repository = str(row.get("newName") or name)
-            component = name if "/" not in name else (name.rsplit("/", 1)[-1] or "image")
+            component = (by_repository.get(repository)
+                         or (name if "/" not in name else name.rsplit("/", 1)[-1] or "image"))
             out.append((repository, component, digest))
     return out
+
+
+def _app_images(project: Path) -> dict[str, str]:
+    """`.dk/app.toml`'s `[images]` as repository -> component: the keys a verdict names an image by."""
+    path = project / ".dk" / "app.toml"
+    if not path.is_file():
+        return {}
+    import tomllib
+
+    try:
+        doc = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, OSError, UnicodeDecodeError):
+        return {}
+    return {str(repository): str(component) for component, repository in (doc.get("images") or {}).items()}
 
 
 def verdict_images(tracker: routine_file.GitHub) -> tuple[dict[str, str], str]:
