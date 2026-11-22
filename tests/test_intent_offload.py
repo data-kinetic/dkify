@@ -178,7 +178,30 @@ def test_a_missing_intent_route_says_what_is_missing(tmp_path, monkeypatch, caps
     path = write(tmp_path)
     install(monkeypatch, api.ApiError(404, "not_found", "The resource was not found."))
     assert offload(str(path), *DELIVER) == 1
-    assert "T005" in capsys.readouterr().out
+    assert "predates the intent routes" in capsys.readouterr().out
+
+
+def test_an_unonboarded_repository_names_the_onboard_command(tmp_path, monkeypatch, capsys) -> None:
+    path = write(tmp_path)
+    install(monkeypatch, api.ApiError(404, "repository_not_onboarded", "The repository is not onboarded."))
+    assert offload(str(path), *DELIVER) == 1
+    assert "dkify onboard --repo data-kinetic/dk" in capsys.readouterr().out
+
+
+def test_an_existing_intent_is_not_reported_as_a_missing_route(tmp_path, monkeypatch, capsys) -> None:
+    path = write(tmp_path)
+    install(monkeypatch, api.ApiError(404, "intent_not_found", "No intent with that identity."))
+    assert offload(str(path), *DELIVER) == 1
+    out = capsys.readouterr().out
+    assert "no intent with that identity exists" in out and "predates" not in out
+
+
+def test_the_offload_answer_does_not_invent_a_created_field(tmp_path, monkeypatch, capsys) -> None:
+    path = write(tmp_path)
+    install(monkeypatch, {"id": "abc-1", "state": "accepted", "created": "2026-11-12T00:00:00Z"})
+    assert cli.main(["--json", "intent", "offload", str(path), *DELIVER]) == 0
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert "created" not in payload
 
 
 def test_no_repository_to_deliver_against_is_a_usage_error(tmp_path, capsys) -> None:
@@ -218,7 +241,13 @@ def test_a_missing_intent_or_route_names_both_possibilities(monkeypatch, capsys)
     install(monkeypatch, api.ApiError(404, "not_found", "The resource was not found."))
     assert cli.main(["intent", "status", "abc"]) == 1
     out = capsys.readouterr().out
-    assert "no intent abc" in out and "not deployed yet" in out
+    assert "no intent abc" in out and "predates the intent routes" in out
+
+
+def test_status_prefers_the_deployed_pr_number_key(monkeypatch, capsys) -> None:
+    install(monkeypatch, {"state": "pr_open", "prNumber": 9, "pr_number": 1}, {"events": []})
+    assert cli.main(["intent", "status", "abc"]) == 0
+    assert "pr_number=9" in capsys.readouterr().out
 
 
 def test_an_id_that_is_not_one_is_refused_before_any_request(monkeypatch, capsys) -> None:

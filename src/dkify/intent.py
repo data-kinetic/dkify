@@ -969,8 +969,6 @@ def run_submit(args) -> int:
 
 # ----------------------------------------------------------------------------- offload and remote status
 
-#: what a 404 from an intent route most likely means while feature 047's T005 is unshipped
-NO_INTENT_ROUTES = "the intent routes ship with feature 047's T005, so the API has none yet and nothing was accepted"
 INTENT_ID = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
@@ -1066,7 +1064,13 @@ def offload(path, repo: str | None = None, base: str | None = None) -> int:
         emit.event("error", str(exc), log=False)
         return 2
     except api.ApiError as exc:
-        note = f" — {NO_INTENT_ROUTES}" if exc.status == 404 else ""
+        note = ""
+        if exc.status == 404:
+            note = (f" — the repository is not onboarded: run `dkify onboard --repo {repository_name}`"
+                    if exc.code == "repository_not_onboarded"
+                    else " — no intent with that identity exists"
+                    if exc.code == "intent_not_found"
+                    else " — the deployed API predates the intent routes (`POST /v1/intents`)")
         emit.event("error", f"{exc.describe()}{note}", log=False)
         return 1
     answer = answer if isinstance(answer, dict) else {}
@@ -1076,7 +1080,7 @@ def offload(path, repo: str | None = None, base: str | None = None) -> int:
                    log=False)
         return 1
     payload = {"id": intent_id, "state": answer.get("state"), "repository": repository_name, "base": base,
-               "sha256": key, "created": answer.get("created")}
+               "sha256": key}
     emit.result(payload, f"{intent_id} — {repository_name} at {base}\n  watch it: dkify intent status {intent_id}")
     return 0
 
@@ -1114,8 +1118,8 @@ def status(intent_id: str) -> int:
         return 2
     except api.ApiError as exc:
         if exc.status == 404:
-            emit.event("error", f"no intent {intent_id}: {exc.describe()} — it does not exist, or the intent routes "
-                                "are not deployed yet (feature 047's T005)", log=False)
+            emit.event("error", f"no intent {intent_id}: {exc.describe()} — it does not exist, or the deployed API "
+                                "predates the intent routes (`GET /v1/intents/{id}`)", log=False)
         else:
             emit.event("error", exc.describe(), log=False)
         return 1
@@ -1126,7 +1130,7 @@ def status(intent_id: str) -> int:
         latest = None
         emit.warn(f"the intent's event trail is not readable: {exc}")
     state = detail.get("state") or "?"
-    number = detail.get("pr_number", detail.get("prNumber"))
+    number = detail.get("prNumber", detail.get("pr_number"))
     payload = {"id": intent_id, "state": state, "pr_number": number, "latest": latest, "intent": detail}
     lines = [f"{intent_id}  state={state}  pr_number={number if number is not None else '-'}"]
     lines.append(f"latest event: {latest.get('at') or '?'} {latest.get('kind') or '?'}"
