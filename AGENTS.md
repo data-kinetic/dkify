@@ -53,11 +53,11 @@ This repo uses dkify: spec-driven development where **the agent does the work an
 
 ### Workflow
 
-`/dk-specify` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-stage` → `/dk-implement` (one task at a time) or `/dk-swarm` (parallel waves) → `/dk-checklist`. `/dk-auto` runs the planning half from a brief; `/dk-build` runs the rest — every stage implemented, reviewed and closed. Each feature lives in `.dk/specs/NNN-name/`.
+`/dk-specify` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-stage` → `/dk-implement` (one task at a time) or `/dk-swarm` (parallel waves) → `/dk-checklist`. Each feature lives in `.dk/specs/NNN-name/`.
 
-`dkify tasks`, `dkify graph waves`, `dkify stage status` and `dkify task verify` tell you what is true; add `--json` to read them as data.
+Add `--json` to any command to read its output as data.
 
-If dkify itself misbehaves, record it: `dkify feedback add "<what it did, what you expected>"`; it stays on this machine.
+If dkify itself misbehaves, record it: `dkify feedback add "<what it did, what you expected>"`.
 
 ### Commands
 
@@ -79,6 +79,7 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-ntfy` — Bridge agents over an ntfy topic — create or confirm the topic, subscribe to it, and publish bounded lifecycle messages so a supervisor and its workers see the same feedback loop.
 - `/dk-plan` — Turn a feature spec into a technical implementation plan — stack, structure, design, tests and decisions, with research where the answer is not known.
 - `/dk-routine-ci` — Routine (daily) — file each flaky job on the default branch and each required check with no run on its head as exactly one issue per cause. Reads CI; never re-runs or edits it.
+- `/dk-routine-closeout` — Routine (twice weekly) — name work sitting in a ref, worktree, issue or declared pin that the record does not account for, with its proof and owner verb; writes only marked issues.
 - `/dk-routine-digest` — Routine (daily) — turn the last 24 hours of routine records into one message (what each routine found and did, and what needs a person), print it, and send it only on configured channels.
 - `/dk-routine-evals` — Routine (daily) — run due eval suites and running experiments inside the evals budget; decide each experiment by one PR.
 - `/dk-routine-experiments` — Routine (daily) — propose bounded eval experiments from named evidence by one PR, inside the experiments budget.
