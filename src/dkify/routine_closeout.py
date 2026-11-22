@@ -11,7 +11,7 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
-from dkify import emit, routine, routine_file, routine_sweep, runlog, state, tasks
+from dkify import emit, intent_sweep, routine, routine_file, routine_sweep, runlog, state, tasks
 
 NAME = "closeout"
 
@@ -112,6 +112,13 @@ def rows(project: Path, default: str) -> list[Item]:
     return items
 
 
+def intents(project: Path) -> list[Item]:
+    """Every intent whose file lags what the tree and refs derive. The derive runs dry; the file is never written."""
+    report = intent_sweep.sweep(project, dry_run=True)
+    return [Item("intent", row.id, f"{row.status}-to-{row.derived}", "; ".join(row.evidence) or row.derived)
+            for row in report.changes]
+
+
 def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_run: bool = False,
                  tier: str | None = None) -> tuple[routine.Run, list[Item]]:
     """Begin the routine, gather, record; return the finished run and what it found."""
@@ -125,6 +132,7 @@ def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_r
         else:
             run.sources.append({"name": "origin", "status": "ok", "detail": default})
             items.extend(rows(project, default))
+        items.extend(intents(project))
         record(run, items)
 
     run = routine_file.run_routine(project, NAME, repo, work, dry_run, tier=tier or "read")

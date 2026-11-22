@@ -9,7 +9,7 @@ import json
 import pytest
 
 from _entries import env, git, project  # noqa: F401
-from dkify import routine, routine_file, runlog, state
+from dkify import intent_sweep, routine, routine_file, runlog, state
 from dkify import routine_closeout as closeout
 
 
@@ -148,3 +148,27 @@ def test_a_run_with_an_origin_records_it_and_exits_nonzero_for_unaccounted_rows(
     assert run.sources[0]["status"] == "ok"
     assert len(items) == 4
     assert closeout.exit_code(run, items) == 1
+
+
+def test_intent_changes_come_from_a_dry_derive_and_the_file_is_not_written(project, monkeypatch):
+    path = project / ".dk" / "intents" / "002-demo.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('---\nid: "002"\nstatus: "in-progress"\n---\n\n# Intent: demo\n')
+    before = path.read_bytes()
+    seen: dict[str, bool] = {}
+
+    def fake_sweep(project, dry_run=False):
+        seen["dry_run"] = dry_run
+        return intent_sweep.Report(dry_run=dry_run, sha="abc1234", date="2026-11-21", default_branch="origin/main",
+                                   states=[intent_sweep.State(id="002", path=path, status="in-progress",
+                                                              derived="complete",
+                                                              evidence=["002-demo: 4/4 ticked; merged on origin/main"]),
+                                           intent_sweep.State(id="003", path=path, status="ready",
+                                                              derived="ready", evidence=[])])
+
+    monkeypatch.setattr(closeout.intent_sweep, "sweep", fake_sweep)
+    items = closeout.intents(project)
+    assert seen == {"dry_run": True}
+    assert [(item.unit, item.klass) for item in items] == [("002", "in-progress-to-complete")]
+    assert "merged on origin/main" in items[0].proof
+    assert path.read_bytes() == before
