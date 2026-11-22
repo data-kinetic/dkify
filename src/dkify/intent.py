@@ -945,7 +945,6 @@ def run_submit(args) -> int:
                             "(`git config user.name \"…\"`, `git config user.email \"…\"`) — nothing was committed",
                    log=False)
         return 2
-    relative = str(doc.path.relative_to(project))
     original = doc.path.read_text(encoding="utf-8")
     try:
         set_status(doc, "ready")

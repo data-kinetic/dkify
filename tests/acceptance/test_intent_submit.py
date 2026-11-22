@@ -184,3 +184,14 @@ def test_a_failing_commit_leaves_the_intent_draft(repo):
     assert 'status: "draft"' in (root / ".dk" / "intents" / "001-small.md").read_text()
     assert "001-small" not in subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=root,
                                              capture_output=True, text=True).stdout
+
+
+def test_a_relative_target_path_is_accepted(repo):
+    """`submit .dk/intents/001-small.md` is the same intent as `submit 001`; a relative target raised before #893."""
+    root, run, log = repo
+
+    done = run("intent", "submit", ".dk/intents/001-small.md")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert len(log()) == 2 and log()[0].startswith("docs(001-small)")
+    assert 'status: "ready"' in (root / ".dk" / "intents" / "001-small.md").read_text()
