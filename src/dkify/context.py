@@ -41,11 +41,23 @@ def without_3x(text: str, place: bool = False) -> str:
     return MD_3X.sub("", text)
 
 
+ROUTINE_LINE_CHARS = 100  # a routine line is a pointer, not the manual: ten of them cost ~1 KB, not ~1.9 KB
+
+
+def _command_line(name: str, description: str) -> str:
+    """`- `/name` — <description>`. A dk-routine-* line keeps its name, cadence and first clause and ends in
+    ` ...` at ROUTINE_LINE_CHARS; the skill file carries the rest."""
+    line = f"- `/{name}` — {description.strip()}"
+    if not name.startswith("dk-routine-") or len(line) <= ROUTINE_LINE_CHARS:
+        return line
+    return line[: ROUTINE_LINE_CHARS - 4].rsplit(" ", 1)[0] + " ..."
+
+
 def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = None) -> str:
     layer, template = paths.resolve("templates/agents-block.md", project)
     agents = [a for a in cfg.get("agents", []) if a in render.AGENTS]
     commands = render.load_sources("commands", project)
-    command_lines = "\n".join(f"- `/{c.name}` — {c.meta.get('description', '').strip()}" for c in commands)
+    command_lines = "\n".join(_command_line(c.name, c.meta.get("description", "")) for c in commands)
     by_name = [name for name, key in (("Codex", "codex"), ("Antigravity", "agy")) if key in agents]
     if by_name:
         how = "Codex runs skills as `$name`" if "codex" in agents else "Antigravity runs skills by name"

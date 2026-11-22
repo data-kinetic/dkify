@@ -202,3 +202,16 @@ def test_a_3x_block_in_claude_md_leaves_and_the_import_stays(dk, make_repo):
     assert (repo / "CLAUDE.md").read_text() == "@AGENTS.md\n\n# Claude notes\n\n\n\nPrefer small diffs.\n"
     backups = list((repo / ".dk" / "runs" / "backup").rglob("CLAUDE.md"))
     assert backups and "old 3.x pointer" in backups[0].read_text()
+
+
+def test_routine_lines_are_pointers_and_other_lines_stay_verbatim(dk, make_repo):
+    """Ten routine skills cost ~1.9 KB of the 8 KiB block; each is capped at 100 chars, every other line verbatim."""
+    repo = make_repo("uv-workspace")
+    dk.init(repo)
+    block = agents_block(repo)
+    routine = [line for line in block.splitlines() if line.startswith("- `/dk-routine-")]
+    assert len(routine) == 10
+    assert max(len(line.encode()) for line in routine) <= 105
+    assert "Routine (twice weekly)" in next(line for line in routine if "dk-routine-closeout" in line)
+    specify = next(line for line in block.splitlines() if line.startswith("- `/dk-specify`"))
+    assert len(specify) > 100 and not specify.endswith(" ..."), specify
