@@ -2,6 +2,15 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## Unreleased
+
+- **`dk-routine-closeout` names work that sits outside the record, and proves the rest.** The sixth built-in runner
+  folds every feature's rows against `origin`'s default branch (`landed-but-unticked`, `stranded`, `awaiting-ref`,
+  `record-ahead-of-refs`), reports intent status lag from the existing dry derive, classifies refs and worktrees with
+  the sweep's own proof, lists open issues no intent or feature names, and compares the declared prd pins against a
+  published verdict's images behind `--verdict`. It ticks, deletes, merges and moves nothing; a run defaults to the
+  `read` tier and `--tier file` files one marked issue per at-risk cause, none on a rerun. Cadence: twice weekly.
+
 ## 3.24.1 (2026-11-16)
 
 - **A merged swarm run accounts for every lane worktree.** `swarm merge` keeps a run out of `merged` when a lane
