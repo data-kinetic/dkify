@@ -4,6 +4,14 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **`routine closeout` classifies only what origin proves, and files each cause once.** The runner fetches origin
+  `--prune` before reading refs and records `git-fetch-failed` instead of classifying stale refs; a verdict's artifact
+  must name a commit that is an ancestor of the default branch (`verdict-commit-not-an-ancestor`, or
+  `verdict-commit-unknown`) before any pin is compared; a declared pin matches only its own component's name and digest;
+  and one at-risk unit is recorded once - filing reconciles from the record instead of appending a second copy (#897).
+  `dkify intent offload` and `intent status` name the onboard command, an intent that does not exist, and a deployed API
+  without the intent routes instead of one stale 047 message, print no invented `created` field, and read the deployed
+  `prNumber` key first (#1171).
 - **`dk-routine-closeout` names work that sits outside the record, and proves the rest.** The sixth built-in runner
   folds every feature's rows against `origin`'s default branch (`landed-but-unticked`, `stranded`, `awaiting-ref`,
   `record-ahead-of-refs`), reports intent status lag from the existing dry derive, classifies refs and worktrees with
