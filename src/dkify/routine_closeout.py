@@ -166,6 +166,19 @@ def intents(project: Path) -> list[Item]:
             for row in report.changes]
 
 
+#: Classes whose work is at risk, so a marked issue is warranted. A sweepable branch or a lagging intent is not.
+RISK = frozenset({"dirty", "stranded", "unnamed"})
+
+
+def file_items(run: routine.Run, tracker: routine_file.GitHub, items: list[Item]) -> None:
+    """Record each at-risk item, then reconcile under the routine's marker: one issue per cause, none on a rerun."""
+    findings = [routine_file.finding(item.cause, item.finding_class, f"{item.kind} {item.unit}: {item.klass}",
+                                     item.kind, f"unit: {item.unit}\nclass: {item.klass}\nproof: {item.proof}")
+                for item in items if item.klass in RISK]
+    if findings:
+        routine_file.file_read(run, tracker, findings)
+
+
 def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_run: bool = False,
                  tier: str | None = None) -> tuple[routine.Run, list[Item]]:
     """Begin the routine, gather, record; return the finished run and what it found."""
@@ -191,6 +204,7 @@ def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_r
                 items.extend(refs(project, default, heads))
         items.extend(intents(project))
         record(run, items)
+        file_items(run, routine_file.GitHub(project, repo, source_dir), items)
 
     run = routine_file.run_routine(project, NAME, repo, work, dry_run, tier=tier or "read")
     return run, items

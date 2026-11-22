@@ -60,10 +60,11 @@ def test_a_second_run_is_refused_while_one_is_open(project):
         routine_file.run_routine(project, "closeout", "o/r", lambda run: None)
 
 
-def _facts(tmp_path, heads=()):
+def _facts(tmp_path, heads=(), issues=()):
     facts = tmp_path / "facts"
     facts.mkdir(exist_ok=True)
     (facts / "heads.json").write_text(json.dumps(list(heads)))
+    (facts / "issues.json").write_text(json.dumps(list(issues)))
     return facts
 
 
@@ -222,7 +223,8 @@ def test_refs_and_a_dirty_worktree_are_classified_and_nothing_is_deleted(project
 def test_a_run_reads_open_prs_from_the_fixture_and_records_both_sources(project, tmp_path):
     facts, wt, _origin = _refs_estate(project, tmp_path)
     run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True)
-    assert {source["name"]: source["status"] for source in run.sources} == {"origin": "ok", "open-prs": "ok"}
+    assert {source["name"]: source["status"] for source in run.sources} == {
+        "origin": "ok", "open-prs": "ok", "issues": "ok"}
     assert {item.unit: item.klass for item in items if item.kind == "ref"}["openpr"] == "open-pr"
     assert (wt / "dirty.txt").exists()
 
@@ -234,3 +236,25 @@ def test_an_unreadable_pr_source_is_named_and_no_branch_is_classified(project, t
     assert {source["name"]: source["status"] for source in run.sources}["open-prs"] == "unavailable"
     assert [item for item in items if item.kind == "ref"] == []
     assert closeout.exit_code(run, items) == 1
+
+
+def test_the_read_tier_records_findings_and_files_nothing(project, tmp_path):
+    facts, _wt, _origin = _refs_estate(project, tmp_path)
+    (facts / "issues.json").write_text("[]")
+    run, items = closeout.run_closeout(project, "o/r", facts)
+    assert [action for action in run.actions if action["outcome"] == "done"] == []
+    assert {action["reason"] for action in run.actions if action["kind"].startswith("issue.")} == {"tier"}
+    assert json.loads((facts / "issues.json").read_text()) == []
+    assert run.findings
+
+
+def test_the_file_tier_creates_one_marked_issue_per_cause_and_a_second_run_writes_nothing(project, tmp_path):
+    facts, _wt, _origin = _refs_estate(project, tmp_path)
+    (facts / "issues.json").write_text("[]")
+    first, items = closeout.run_closeout(project, "o/r", facts, tier="file")
+    created = [action for action in first.actions if action["kind"] == "issue.create"]
+    assert [action["cause"] for action in created] == ["ref-unnamed", "worktree-dirty"]
+    issues = json.loads((facts / "issues.json").read_text())
+    assert len(issues) == 2 and "<!-- dk-routine:closeout:worktree-dirty -->" in issues[1]["body"]
+    second, _ = closeout.run_closeout(project, "o/r", facts, tier="file")
+    assert [action for action in second.actions if action["kind"] == "issue.create"] == []
