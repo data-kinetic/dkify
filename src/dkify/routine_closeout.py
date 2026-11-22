@@ -22,7 +22,7 @@ OWNERS = {
     "intent": "dkify intent sweep",
     "ref": "dkify routine sweep",
     "worktree": "a person",
-    "issue": "/dk-land",
+    "issue": "a person",
     "pin": "the promoter",
 }
 
@@ -159,6 +159,31 @@ def refs(project: Path, default: str, heads: set[str]) -> list[Item]:
     return items
 
 
+def _named_issues(project: Path) -> set[int]:
+    """Issue numbers an intent or a feature already claims, by `#N` or `/issues/N`."""
+    named: set[int] = set()
+    for root in (project / ".dk" / "intents", project / ".dk" / "specs"):
+        for path in root.rglob("*.md") if root.is_dir() else []:
+            named |= {int(match) for match in re.findall(r"(?:#|/issues/)([0-9]{1,6})\b",
+                                                         path.read_text(encoding="utf-8", errors="replace"))}
+    return named
+
+
+def open_issues(project: Path, tracker: routine_file.GitHub) -> tuple[list[Item], int]:
+    """Open issues no intent or feature names and no routine already tracks: work whose only home is an issue."""
+    if tracker.dir is not None:
+        rows = tracker.fixture("open-issues.json")
+    else:
+        rows = tracker.lines("api", "--paginate", f"repos/{tracker.repo}/issues?state=open&per_page=100", "--jq",
+                             ".[] | select(.pull_request == null) | {number, title, body}")
+    named = _named_issues(project)
+    items = [Item("issue", f"#{row['number']}", "unnamed",
+                  f"open, {str(row.get('title') or '').strip()[:80]!r}; no intent or feature names it")
+             for row in rows
+             if row.get("number") not in named and "<!-- dk-routine:" not in (row.get("body") or "")]
+    return items, len(rows)
+
+
 def intents(project: Path) -> list[Item]:
     """Every intent whose file lags what the tree and refs derive. The derive runs dry; the file is never written."""
     report = intent_sweep.sweep(project, dry_run=True)
@@ -202,9 +227,17 @@ def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_r
             items.extend(rows(project, default))
             if heads is not None:
                 items.extend(refs(project, default, heads))
+        tracker = routine_file.GitHub(project, repo, source_dir)
+        try:
+            loose, total = open_issues(project, tracker)
+        except routine_file.SourceDown as exc:
+            run.sources.append({"name": "open-issues", "status": "unavailable", "detail": str(exc)})
+        else:
+            run.sources.append({"name": "open-issues", "status": "ok", "detail": f"{total} open"})
+            items.extend(loose)
         items.extend(intents(project))
         record(run, items)
-        file_items(run, routine_file.GitHub(project, repo, source_dir), items)
+        file_items(run, tracker, items)
 
     run = routine_file.run_routine(project, NAME, repo, work, dry_run, tier=tier or "read")
     return run, items

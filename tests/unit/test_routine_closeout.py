@@ -60,11 +60,12 @@ def test_a_second_run_is_refused_while_one_is_open(project):
         routine_file.run_routine(project, "closeout", "o/r", lambda run: None)
 
 
-def _facts(tmp_path, heads=(), issues=()):
+def _facts(tmp_path, heads=()):
     facts = tmp_path / "facts"
     facts.mkdir(exist_ok=True)
     (facts / "heads.json").write_text(json.dumps(list(heads)))
-    (facts / "issues.json").write_text(json.dumps(list(issues)))
+    (facts / "issues.json").write_text("[]")
+    (facts / "open-issues.json").write_text("[]")
     return facts
 
 
@@ -72,7 +73,8 @@ def test_an_unresolvable_origin_is_recorded_unavailable_and_exits_nonzero(projec
     run, items = closeout.run_closeout(project, "o/r", _facts(tmp_path), dry_run=True)
     assert run.state == "finished"
     assert run.sources == [{"name": "origin", "status": "unavailable", "detail": "default-branch-unknown"},
-                           {"name": "open-prs", "status": "ok", "detail": "0 open"}]
+                           {"name": "open-prs", "status": "ok", "detail": "0 open"},
+                           {"name": "open-issues", "status": "ok", "detail": "0 open"}]
     assert items == []
     assert closeout.exit_code(run, items) == 1
 
@@ -223,8 +225,8 @@ def test_refs_and_a_dirty_worktree_are_classified_and_nothing_is_deleted(project
 def test_a_run_reads_open_prs_from_the_fixture_and_records_both_sources(project, tmp_path):
     facts, wt, _origin = _refs_estate(project, tmp_path)
     run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True)
-    assert {source["name"]: source["status"] for source in run.sources} == {
-        "origin": "ok", "open-prs": "ok", "issues": "ok"}
+    statuses = {source["name"]: source["status"] for source in run.sources}
+    assert statuses["origin"] == statuses["open-prs"] == statuses["open-issues"] == "ok"
     assert {item.unit: item.klass for item in items if item.kind == "ref"}["openpr"] == "open-pr"
     assert (wt / "dirty.txt").exists()
 
@@ -258,3 +260,27 @@ def test_the_file_tier_creates_one_marked_issue_per_cause_and_a_second_run_write
     assert len(issues) == 2 and "<!-- dk-routine:closeout:worktree-dirty -->" in issues[1]["body"]
     second, _ = closeout.run_closeout(project, "o/r", facts, tier="file")
     assert [action for action in second.actions if action["kind"] == "issue.create"] == []
+
+
+def test_an_open_issue_no_intent_or_feature_names_is_the_only_one_reported(project, tmp_path):
+    facts = _facts(tmp_path)
+    (facts / "open-issues.json").write_text(json.dumps([
+        {"number": 7, "title": "named work", "body": ""},
+        {"number": 9, "title": "orphan work", "body": ""},
+        {"number": 11, "title": "already tracked", "body": "<!-- dk-routine:closeout:worktree-dirty -->"}]))
+    root = project / ".dk" / "intents"
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "007-x.md").write_text("Source: https://github.com/o/r/issues/7\n")
+    items, total = closeout.open_issues(project, routine_file.GitHub(project, "o/r", facts))
+    assert total == 3
+    assert [(item.unit, item.klass) for item in items] == [("#9", "unnamed")]
+    assert "orphan work" in items[0].proof
+
+
+def test_an_unreadable_open_issue_source_is_named_and_no_issue_is_reported(project, tmp_path):
+    facts = _facts(tmp_path)
+    (facts / "open-issues.json").unlink()
+    run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True)
+    assert {source["name"]: source["status"] for source in run.sources}["open-issues"] == "unavailable"
+    assert [item for item in items if item.kind == "issue"] == []
+    assert closeout.exit_code(run, items) == 1
