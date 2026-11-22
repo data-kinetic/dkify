@@ -48,7 +48,7 @@ CLI = {
     "feedback": {"add", "list", "show", "fix", "wontfix", "reopen", "send"},
     "eval": {"check", "run", "show", "compare", "history", "list"},
     "routine": {"begin", "source", "action", "finding", "finish", "abandon", "show", "marker", "triage", "prs", "sweep", "hygiene",
-                "ci", "digest", "evals", "experiments"},
+                "ci", "digest", "evals", "experiments", "closeout"},
 }
 
 # What `dkify init` scaffolds (or dkify itself writes) — anything else under .dk/ is invented.

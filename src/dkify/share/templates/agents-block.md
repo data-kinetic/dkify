@@ -8,11 +8,11 @@ This repo uses dkify: spec-driven development where **the agent does the work an
 
 ### Workflow
 
-`/dk-specify` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-stage` → `/dk-implement` (one task at a time) or `/dk-swarm` (parallel waves) → `/dk-checklist`. `/dk-auto` runs the planning half from a brief; `/dk-build` runs the rest — every stage implemented, reviewed and closed. Each feature lives in `.dk/specs/NNN-name/`.
+`/dk-specify` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-stage` → `/dk-implement` (one task at a time) or `/dk-swarm` (parallel waves) → `/dk-checklist`. Each feature lives in `.dk/specs/NNN-name/`.
 
-`dkify tasks`, `dkify graph waves`, `dkify stage status` and `dkify task verify` tell you what is true; add `--json` to read them as data.
+Add `--json` to any command to read its output as data.
 
-If dkify itself misbehaves, record it: `dkify feedback add "<what it did, what you expected>"`; it stays on this machine.
+If dkify itself misbehaves, record it: `dkify feedback add "<what it did, what you expected>"`.
 
 ### Commands
 
