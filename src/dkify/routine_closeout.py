@@ -339,7 +339,8 @@ def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_r
                 else:
                     run.sources.append({"name": "verdict", "status": "ok", "detail": f"{len(images)} image(s)"})
                     items.extend(pins(project, images))
-        items.extend(intents(project))
+        if default is not None:
+            items.extend(intents(project))
         record(run, items)
         file_items(run, tracker, items)
 

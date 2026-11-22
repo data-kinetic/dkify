@@ -431,3 +431,20 @@ def test_a_rewritten_image_is_accounted_under_its_component(project, tmp_path):
     prd.write_text(f"images:\n  - name: api\n    newName: ghcr.io/o/backend\n    digest: {A}\n")
     _run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
     assert [item for item in items if item.kind == "pin"] == []
+
+
+def test_a_proved_default_branch_runs_the_ref_derived_intent_sweep(project, tmp_path, monkeypatch):
+    facts, _wt, _origin = _refs_estate(project, tmp_path)
+    calls = []
+    monkeypatch.setattr(closeout, "intents", lambda p: calls.append(p) or [])
+    closeout.run_closeout(project, "o/r", facts, dry_run=True)
+    assert calls == [project]
+
+
+def test_a_failed_fetch_skips_the_ref_derived_intent_sweep(project, tmp_path, monkeypatch):
+    facts, _wt, _origin = _refs_estate(project, tmp_path)
+    git(project, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    calls = []
+    monkeypatch.setattr(closeout, "intents", lambda p: calls.append(p) or [])
+    closeout.run_closeout(project, "o/r", facts, dry_run=True)
+    assert calls == []
