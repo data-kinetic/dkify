@@ -184,6 +184,63 @@ def open_issues(project: Path, tracker: routine_file.GitHub) -> tuple[list[Item]
     return items, len(rows)
 
 
+def pins(project: Path, images: dict[str, str]) -> list[Item]:
+    """Declared prd digests no published verdict for a default-branch ancestor names."""
+    known = {str(value).rsplit("@", 1)[-1] for value in images.values()}
+    items: list[Item] = []
+    for name, digest in _declared_pins(project):
+        if digest not in known:
+            items.append(Item("pin", name, "ungraded",
+                              f"{digest[:19]}… is not named by any published verdict for origin's history"))
+    return items
+
+
+def _declared_pins(project: Path) -> list[tuple[str, str]]:
+    path = project / "k8s" / "overlays" / "prd" / "kustomization.yaml"
+    if not path.is_file():
+        return []
+    import yaml
+
+    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    out: list[tuple[str, str]] = []
+    for row in doc.get("images") or []:
+        digest = str(row.get("digest") or "")
+        if digest.startswith("sha256:"):
+            out.append((str(row.get("name") or "image"), digest))
+    return out
+
+
+def verdict_images(tracker: routine_file.GitHub) -> dict[str, str]:
+    """The `images` map of the newest published `verdict-<sha>` artifact; SourceDown when none answers."""
+    if tracker.dir is not None:
+        doc = tracker.fixture("verdict.json")
+        return dict(doc.get("images") or {})
+    import json
+    import subprocess
+    import tempfile
+    import zipfile
+
+    listing = json.loads(tracker.gh("api", f"repos/{tracker.repo}/actions/artifacts?per_page=100"))
+    artifacts = [a for a in listing.get("artifacts") or [] if str(a.get("name") or "").startswith("verdict-")]
+    if not artifacts:
+        raise routine_file.SourceDown("no-verdict-artifact")
+    newest = max(artifacts, key=lambda a: int(a.get("id") or 0))
+    with tempfile.TemporaryDirectory() as tmp:
+        bundle = Path(tmp) / "artifact.zip"
+        done = subprocess.run(["gh", "api", f"repos/{tracker.repo}/actions/artifacts/{newest['id']}/zip"],
+                              cwd=tracker.project, capture_output=True, timeout=120)
+        if done.returncode:
+            raise routine_file.SourceDown("verdict-download-failed")
+        bundle.write_bytes(done.stdout)
+        try:
+            with zipfile.ZipFile(bundle) as archive:
+                member = next(n for n in archive.namelist() if n.endswith("verdict.json"))
+                doc = json.loads(archive.read(member).decode("utf-8"))
+        except (zipfile.BadZipFile, StopIteration, ValueError) as exc:
+            raise routine_file.SourceDown("verdict-unreadable") from exc
+    return dict(doc.get("images") or {})
+
+
 def intents(project: Path) -> list[Item]:
     """Every intent whose file lags what the tree and refs derive. The derive runs dry; the file is never written."""
     report = intent_sweep.sweep(project, dry_run=True)
@@ -205,7 +262,7 @@ def file_items(run: routine.Run, tracker: routine_file.GitHub, items: list[Item]
 
 
 def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_run: bool = False,
-                 tier: str | None = None) -> tuple[routine.Run, list[Item]]:
+                 tier: str | None = None, verdict: bool = False) -> tuple[routine.Run, list[Item]]:
     """Begin the routine, gather, record; return the finished run and what it found."""
     items: list[Item] = []
 
@@ -235,6 +292,14 @@ def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_r
         else:
             run.sources.append({"name": "open-issues", "status": "ok", "detail": f"{total} open"})
             items.extend(loose)
+        if verdict:
+            try:
+                images = verdict_images(tracker)
+            except routine_file.SourceDown as exc:
+                run.sources.append({"name": "verdict", "status": "unavailable", "detail": str(exc)})
+            else:
+                run.sources.append({"name": "verdict", "status": "ok", "detail": f"{len(images)} image(s)"})
+                items.extend(pins(project, images))
         items.extend(intents(project))
         record(run, items)
         file_items(run, tracker, items)
@@ -246,6 +311,6 @@ def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_r
 def cmd(project: Path, args: argparse.Namespace) -> int:
     source_dir = Path(args.source_dir).resolve() if getattr(args, "source_dir", None) else None
     run, items = run_closeout(project, args.repo or routine._repo(project), source_dir, args.dry_run,
-                              tier=getattr(args, "tier", None))
+                              tier=getattr(args, "tier", None), verdict=getattr(args, "verdict", False))
     emit.result(run.record(), human(run, items))
     return exit_code(run, items)

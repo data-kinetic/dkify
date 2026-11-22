@@ -284,3 +284,54 @@ def test_an_unreadable_open_issue_source_is_named_and_no_issue_is_reported(proje
     assert {source["name"]: source["status"] for source in run.sources}["open-issues"] == "unavailable"
     assert [item for item in items if item.kind == "issue"] == []
     assert closeout.exit_code(run, items) == 1
+
+
+A = "sha256:" + "a" * 64
+B = "sha256:" + "b" * 64
+
+
+def _pins_estate(project, tmp_path, images):
+    facts = _facts(tmp_path)
+    prd = project / "k8s" / "overlays" / "prd" / "kustomization.yaml"
+    prd.parent.mkdir(parents=True, exist_ok=True)
+    prd.write_text(f"images:\n  - name: ghcr.io/o/a\n    digest: {A}\n"
+                   f"  - name: ghcr.io/o/b\n    digest: {B}\n")
+    (facts / "verdict.json").write_text(json.dumps({"images": images}))
+    return facts
+
+
+def test_a_declared_pin_the_verdict_does_not_name_is_reported(project, tmp_path):
+    facts = _pins_estate(project, tmp_path, {"os-api": f"ghcr.io/o/a@{A}"})
+    run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
+    assert {source["name"]: source["status"] for source in run.sources}["verdict"] == "ok"
+    pins = [item for item in items if item.kind == "pin"]
+    assert [(item.unit, item.klass) for item in pins] == [("ghcr.io/o/b", "ungraded")]
+    assert B[:19] in pins[0].proof
+
+
+def test_a_pin_every_verdict_image_names_is_accounted_for(project, tmp_path):
+    facts = _pins_estate(project, tmp_path, {"os-api": f"ghcr.io/o/a@{A}", "os-app": f"ghcr.io/o/b@{B}"})
+    _run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
+    assert [item for item in items if item.kind == "pin"] == []
+
+
+def test_without_the_flag_the_verdict_is_not_read(project, tmp_path):
+    facts, _wt, _origin = _refs_estate(project, tmp_path)
+    run, _items = closeout.run_closeout(project, "o/r", facts, dry_run=True)
+    assert "verdict" not in {source["name"] for source in run.sources}
+
+
+def test_an_unreadable_verdict_is_named_and_exits_nonzero(project, tmp_path):
+    facts = _pins_estate(project, tmp_path, {})
+    (facts / "verdict.json").unlink()
+    run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
+    assert {source["name"]: source["status"] for source in run.sources}["verdict"] == "unavailable"
+    assert [item for item in items if item.kind == "pin"] == []
+    assert closeout.exit_code(run, items) == 1
+
+
+def test_the_routine_parser_accepts_the_verdict_flag():
+    from dkify import cli
+
+    args = cli.build_parser().parse_args(["routine", "closeout", "--verdict"])
+    assert args.action == "closeout" and args.verdict is True

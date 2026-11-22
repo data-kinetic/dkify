@@ -482,4 +482,6 @@ def register(sub: argparse._SubParsersAction) -> None:
     p.add_argument("--from", dest="source_dir",
                    help="a runner verb: read its JSON facts (issues.json, runs.json, prs.json, …) from this directory "
                         "and write there instead of GitHub (fixtures)")
+    p.add_argument("--verdict", action="store_true",
+                   help="a runner verb that reads a published verdict: compare the declared pins against its images")
     p.set_defaults(fn=cmd_routine)
