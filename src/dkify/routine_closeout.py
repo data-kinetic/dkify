@@ -8,6 +8,7 @@ one finding per unaccounted unit. It writes nothing but marked issues, and only 
 from __future__ import annotations
 
 import argparse
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -112,6 +113,52 @@ def rows(project: Path, default: str) -> list[Item]:
     return items
 
 
+def _tree_names(project: Path) -> set[str]:
+    """Every branch or feature name an intent or a feature directory already claims."""
+    names = {path.name for path in (project / ".dk" / "specs").glob("*")}
+    root = project / ".dk" / "intents"
+    for path in sorted(root.glob("*.md")) if root.is_dir() else []:
+        names |= set(re.findall(r"\b[0-9]{3}-[a-z0-9][a-z0-9-]*\b",
+                                path.read_text(encoding="utf-8", errors="replace")))
+    return names
+
+
+def refs(project: Path, default: str, heads: set[str]) -> list[Item]:
+    """Remote branches and worktrees that hold work; nothing is deleted, pruned or reset here."""
+    items: list[Item] = []
+    named = _tree_names(project)
+    worktree_branches = routine_sweep.worktree_branches(project)
+    for branch in routine_sweep.remote_branches(project):
+        if branch == default or branch.startswith("gh-readonly-queue/"):
+            continue
+        if branch in heads:
+            items.append(Item("ref", branch, "open-pr", "an open pull request holds it"))
+        elif branch in worktree_branches:
+            items.append(Item("ref", branch, "worktree", "a worktree holds it"))
+        elif routine_sweep.contained(project, branch, default):
+            items.append(Item("ref", branch, "sweepable",
+                              f"merge-base says origin/{default} contains it; no pull request, no worktree"))
+        elif branch not in named:
+            items.append(Item("ref", branch, "unnamed", f"origin/{default} does not contain it, and nothing names it"))
+        else:
+            items.append(Item("ref", branch, "unmerged", f"origin/{default} does not contain it"))
+    code, out = routine_sweep._git(project, "worktree", "list", "--porcelain")
+    for block in out.split("\n\n") if code == 0 else []:
+        path = next((line.removeprefix("worktree ") for line in block.splitlines()
+                     if line.startswith("worktree ")), "")
+        branch = next((line.removeprefix("branch refs/heads/") for line in block.splitlines()
+                       if line.startswith("branch ")), "")
+        if not path or Path(path).resolve() == project.resolve():
+            continue
+        clean, status = routine_sweep._git(Path(path), "status", "--porcelain")
+        if clean == 0 and status.strip():
+            unclaimed = "" if branch and branch in named else "; no intent or feature names it"
+            items.append(Item("worktree", Path(path).name, "dirty",
+                              f"{len(status.splitlines())} uncommitted file(s) on {branch or 'a detached head'}"
+                              f"{unclaimed}"))
+    return items
+
+
 def intents(project: Path) -> list[Item]:
     """Every intent whose file lags what the tree and refs derive. The derive runs dry; the file is never written."""
     report = intent_sweep.sweep(project, dry_run=True)
@@ -131,7 +178,17 @@ def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_r
                                 "detail": "default-branch-unknown"})
         else:
             run.sources.append({"name": "origin", "status": "ok", "detail": default})
+        heads: set[str] | None = None
+        try:
+            heads = routine_sweep.open_heads(project, repo, source_dir)
+        except routine_file.SourceDown as exc:
+            run.sources.append({"name": "open-prs", "status": "unavailable", "detail": str(exc)})
+        else:
+            run.sources.append({"name": "open-prs", "status": "ok", "detail": f"{len(heads)} open"})
+        if default is not None:
             items.extend(rows(project, default))
+            if heads is not None:
+                items.extend(refs(project, default, heads))
         items.extend(intents(project))
         record(run, items)
 

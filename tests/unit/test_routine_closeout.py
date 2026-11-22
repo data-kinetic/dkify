@@ -60,10 +60,18 @@ def test_a_second_run_is_refused_while_one_is_open(project):
         routine_file.run_routine(project, "closeout", "o/r", lambda run: None)
 
 
-def test_an_unresolvable_origin_is_recorded_unavailable_and_exits_nonzero(project):
-    run, items = closeout.run_closeout(project, "o/r", dry_run=True)
+def _facts(tmp_path, heads=()):
+    facts = tmp_path / "facts"
+    facts.mkdir(exist_ok=True)
+    (facts / "heads.json").write_text(json.dumps(list(heads)))
+    return facts
+
+
+def test_an_unresolvable_origin_is_recorded_unavailable_and_exits_nonzero(project, tmp_path):
+    run, items = closeout.run_closeout(project, "o/r", _facts(tmp_path), dry_run=True)
     assert run.state == "finished"
-    assert run.sources == [{"name": "origin", "status": "unavailable", "detail": "default-branch-unknown"}]
+    assert run.sources == [{"name": "origin", "status": "unavailable", "detail": "default-branch-unknown"},
+                           {"name": "open-prs", "status": "ok", "detail": "0 open"}]
     assert items == []
     assert closeout.exit_code(run, items) == 1
 
@@ -87,8 +95,8 @@ def test_a_clean_run_exits_zero_and_an_unaccounted_unit_does_not(project):
     assert closeout.exit_code(run, [closeout.Item("ref", "leftover", "unnamed", "no feature names it")]) == 1
 
 
-def test_cmd_runs_the_routine_at_the_read_tier_and_returns_its_code(project):
-    args = argparse.Namespace(repo="o/r", source_dir=None, dry_run=True, tier=None)
+def test_cmd_runs_the_routine_at_the_read_tier_and_returns_its_code(project, tmp_path):
+    args = argparse.Namespace(repo="o/r", source_dir=str(_facts(tmp_path)), dry_run=True, tier=None)
     assert closeout.cmd(project, args) == 1
     records = sorted((routine.store(project) / "closeout" / "dry-run").glob("*.json"))
     record = json.loads(records[-1].read_text(encoding="utf-8"))
@@ -142,9 +150,9 @@ def test_rows_are_classified_against_the_default_branch_with_their_proofs(projec
     assert "unreachable" in items[1].proof
 
 
-def test_a_run_with_an_origin_records_it_and_exits_nonzero_for_unaccounted_rows(project):
+def test_a_run_with_an_origin_records_it_and_exits_nonzero_for_unaccounted_rows(project, tmp_path):
     _rows_estate(project)
-    run, items = closeout.run_closeout(project, "o/r", dry_run=True)
+    run, items = closeout.run_closeout(project, "o/r", _facts(tmp_path), dry_run=True)
     assert run.sources[0]["status"] == "ok"
     assert len(items) == 4
     assert closeout.exit_code(run, items) == 1
@@ -172,3 +180,57 @@ def test_intent_changes_come_from_a_dry_derive_and_the_file_is_not_written(proje
     assert [(item.unit, item.klass) for item in items] == [("002", "in-progress-to-complete")]
     assert "merged on origin/main" in items[0].proof
     assert path.read_bytes() == before
+
+
+def _refs_estate(project, tmp_path):
+    """origin with four branches: merged, held by a PR, held by a worktree (dirty), and unmerged."""
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "init")
+    git(project, "branch", "-M", "main")
+    git(project, "remote", "add", "origin", str(origin))
+    for name in ("merged", "openpr", "wt", "unmerged"):
+        git(project, "switch", "-qc", name, "main")
+        (project / f"{name}.txt").write_text(name)
+        git(project, "add", "-A")
+        git(project, "commit", "-qm", name)
+        if name != "unmerged":
+            git(project, "switch", "-q", "main")
+            git(project, "merge", "-q", "--no-ff", "-m", f"merge {name}", name)
+    git(project, "switch", "-q", "main")
+    git(project, "push", "-q", "origin", "--all")
+    git(project, "remote", "set-head", "origin", "main")
+    wt = tmp_path / "wt"
+    git(project, "worktree", "add", "-q", str(wt), "wt")
+    (wt / "dirty.txt").write_text("x\n")
+    return _facts(tmp_path, ["openpr"]), wt, origin
+
+
+def test_refs_and_a_dirty_worktree_are_classified_and_nothing_is_deleted(project, tmp_path):
+    facts, wt, origin = _refs_estate(project, tmp_path)
+    items = closeout.refs(project, "main", {"openpr"})
+    assert {item.unit: item.klass for item in items if item.kind == "ref"} == {
+        "merged": "sweepable", "openpr": "open-pr", "wt": "worktree", "unmerged": "unnamed"}
+    assert [item.klass for item in items if item.kind == "worktree"] == ["dirty"]
+    assert "no intent or feature names it" in items[-1].proof
+    assert set(git(origin, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads").split()) == {
+        "main", "merged", "openpr", "wt", "unmerged"}
+    assert (wt / "dirty.txt").exists()
+
+
+def test_a_run_reads_open_prs_from_the_fixture_and_records_both_sources(project, tmp_path):
+    facts, wt, _origin = _refs_estate(project, tmp_path)
+    run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True)
+    assert {source["name"]: source["status"] for source in run.sources} == {"origin": "ok", "open-prs": "ok"}
+    assert {item.unit: item.klass for item in items if item.kind == "ref"}["openpr"] == "open-pr"
+    assert (wt / "dirty.txt").exists()
+
+
+def test_an_unreadable_pr_source_is_named_and_no_branch_is_classified(project, tmp_path):
+    facts, _wt, _origin = _refs_estate(project, tmp_path)
+    (facts / "heads.json").unlink()
+    run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True)
+    assert {source["name"]: source["status"] for source in run.sources}["open-prs"] == "unavailable"
+    assert [item for item in items if item.kind == "ref"] == []
+    assert closeout.exit_code(run, items) == 1
