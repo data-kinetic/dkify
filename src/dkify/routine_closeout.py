@@ -261,14 +261,26 @@ def file_items(run: routine.Run, tracker: routine_file.GitHub, items: list[Item]
         routine_file.file_read(run, tracker, findings)
 
 
+def _fetch(project: Path) -> str | None:
+    """`None` when origin answered a fetch, else the stable reason no row may be classified from its refs."""
+    code, _ = routine_sweep._git(project, "remote", "get-url", "origin")
+    if code != 0:
+        return "default-branch-unknown"
+    code, _ = routine_sweep._git(project, "fetch", "--quiet", "--prune", "origin", timeout=300)
+    return None if code == 0 else "git-fetch-failed"
+
+
 def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_run: bool = False,
                  tier: str | None = None, verdict: bool = False) -> tuple[routine.Run, list[Item]]:
     """Begin the routine, gather, record; return the finished run and what it found."""
     items: list[Item] = []
 
     def work(run: routine.Run) -> None:
-        default = routine_sweep.default_branch(project)
-        if default is None:
+        fetched = _fetch(project)
+        default = None if fetched else routine_sweep.default_branch(project)
+        if fetched is not None:
+            run.sources.append({"name": "origin", "status": "unavailable", "detail": fetched})
+        elif default is None:
             run.sources.append({"name": "origin", "status": "unavailable",
                                 "detail": "default-branch-unknown"})
         else:

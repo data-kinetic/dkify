@@ -356,3 +356,21 @@ def test_the_command_file_is_a_valid_skill_and_closeout_is_registered():
     actions = next(action for action in routine_parser._actions if getattr(action, "choices", None))
     assert "closeout" in actions.choices
     assert "closeout" in routine.RUNNERS
+
+
+def test_origin_is_fetched_before_a_branch_is_classified(project, tmp_path):
+    facts, _wt, origin = _refs_estate(project, tmp_path)
+    git(origin, "branch", "-D", "merged")  # the remote moved; the local tracking ref is now stale
+    run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True)
+    assert {s["name"]: s["status"] for s in run.sources}["origin"] == "ok"
+    assert "merged" not in {item.unit for item in items if item.kind == "ref"}
+
+
+def test_a_failed_fetch_is_unavailable_and_classifies_no_branch(project, tmp_path):
+    facts, _wt, _origin = _refs_estate(project, tmp_path)
+    git(project, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True)
+    assert {s["name"]: s["status"] for s in run.sources}["origin"] == "unavailable"
+    assert run.sources[0]["detail"] == "git-fetch-failed"
+    assert [item for item in items if item.kind == "ref"] == []
+    assert closeout.exit_code(run, items) == 1
