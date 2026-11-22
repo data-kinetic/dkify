@@ -290,13 +290,22 @@ A = "sha256:" + "a" * 64
 B = "sha256:" + "b" * 64
 
 
-def _pins_estate(project, tmp_path, images):
+def _pins_estate(project, tmp_path, images, commit=None):
     facts = _facts(tmp_path)
+    origin = tmp_path / "pins-origin.git"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "init")
+    git(project, "branch", "-M", "main")
+    git(project, "remote", "add", "origin", str(origin))
+    git(project, "push", "-q", "origin", "main")
+    git(project, "remote", "set-head", "origin", "main")
+    head = git(project, "rev-parse", "HEAD").strip()
     prd = project / "k8s" / "overlays" / "prd" / "kustomization.yaml"
     prd.parent.mkdir(parents=True, exist_ok=True)
     prd.write_text(f"images:\n  - name: ghcr.io/o/a\n    digest: {A}\n"
                    f"  - name: ghcr.io/o/b\n    digest: {B}\n")
-    (facts / "verdict.json").write_text(json.dumps({"images": images}))
+    (facts / "verdict.json").write_text(json.dumps({"images": images, "commit": commit or head}))
     return facts
 
 
@@ -374,3 +383,28 @@ def test_a_failed_fetch_is_unavailable_and_classifies_no_branch(project, tmp_pat
     assert run.sources[0]["detail"] == "git-fetch-failed"
     assert [item for item in items if item.kind == "ref"] == []
     assert closeout.exit_code(run, items) == 1
+
+
+def test_a_verdict_from_a_non_ancestor_commit_is_unavailable(project, tmp_path):
+    facts = _pins_estate(project, tmp_path, {})
+    git(project, "switch", "-qc", "side")
+    (project / "side.txt").write_text("side\n")
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "side")
+    side = git(project, "rev-parse", "HEAD").strip()
+    git(project, "switch", "-q", "main")
+    (facts / "verdict.json").write_text(json.dumps({"images": {}, "commit": side}))
+
+    run, items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
+
+    source = {s["name"]: s for s in run.sources}["verdict"]
+    assert source["status"] == "unavailable" and source["detail"].startswith("verdict-commit-not-an-ancestor")
+    assert [item for item in items if item.kind == "pin"] == []
+    assert closeout.exit_code(run, items) == 1
+
+
+def test_a_verdict_without_a_commit_is_unavailable(project, tmp_path):
+    facts = _pins_estate(project, tmp_path, {})
+    (facts / "verdict.json").write_text(json.dumps({"images": {}}))
+    run, _items = closeout.run_closeout(project, "o/r", facts, dry_run=True, verdict=True)
+    assert {s["name"]: s for s in run.sources}["verdict"]["detail"] == "verdict-commit-unknown"

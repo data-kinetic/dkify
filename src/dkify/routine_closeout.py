@@ -210,11 +210,11 @@ def _declared_pins(project: Path) -> list[tuple[str, str]]:
     return out
 
 
-def verdict_images(tracker: routine_file.GitHub) -> dict[str, str]:
-    """The `images` map of the newest published `verdict-<sha>` artifact; SourceDown when none answers."""
+def verdict_images(tracker: routine_file.GitHub) -> tuple[dict[str, str], str]:
+    """The `images` map of the newest published `verdict-<sha>` artifact and its commit; SourceDown when none answers."""
     if tracker.dir is not None:
         doc = tracker.fixture("verdict.json")
-        return dict(doc.get("images") or {})
+        return dict(doc.get("images") or {}), str(doc.get("commit") or "")
     import json
     import subprocess
     import tempfile
@@ -225,6 +225,7 @@ def verdict_images(tracker: routine_file.GitHub) -> dict[str, str]:
     if not artifacts:
         raise routine_file.SourceDown("no-verdict-artifact")
     newest = max(artifacts, key=lambda a: int(a.get("id") or 0))
+    commit = str((newest.get("workflow_run") or {}).get("head_sha") or "")
     with tempfile.TemporaryDirectory() as tmp:
         bundle = Path(tmp) / "artifact.zip"
         done = subprocess.run(["gh", "api", f"repos/{tracker.repo}/actions/artifacts/{newest['id']}/zip"],
@@ -238,7 +239,7 @@ def verdict_images(tracker: routine_file.GitHub) -> dict[str, str]:
                 doc = json.loads(archive.read(member).decode("utf-8"))
         except (zipfile.BadZipFile, StopIteration, ValueError) as exc:
             raise routine_file.SourceDown("verdict-unreadable") from exc
-    return dict(doc.get("images") or {})
+    return dict(doc.get("images") or {}), commit
 
 
 def intents(project: Path) -> list[Item]:
@@ -306,12 +307,23 @@ def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_r
             items.extend(loose)
         if verdict:
             try:
-                images = verdict_images(tracker)
+                images, commit = verdict_images(tracker)
             except routine_file.SourceDown as exc:
                 run.sources.append({"name": "verdict", "status": "unavailable", "detail": str(exc)})
             else:
-                run.sources.append({"name": "verdict", "status": "ok", "detail": f"{len(images)} image(s)"})
-                items.extend(pins(project, images))
+                if default is None:
+                    detail = "default-branch-unknown"
+                elif not commit:
+                    detail = "verdict-commit-unknown"
+                elif not state.commits_in(project, f"origin/{default}", [commit]):
+                    detail = f"verdict-commit-not-an-ancestor:{commit[:12]}"
+                else:
+                    detail = ""
+                if detail:
+                    run.sources.append({"name": "verdict", "status": "unavailable", "detail": detail})
+                else:
+                    run.sources.append({"name": "verdict", "status": "ok", "detail": f"{len(images)} image(s)"})
+                    items.extend(pins(project, images))
         items.extend(intents(project))
         record(run, items)
         file_items(run, tracker, items)
