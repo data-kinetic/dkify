@@ -9,7 +9,7 @@ import json
 import pytest
 
 from _entries import env, git, project  # noqa: F401
-from dkify import routine, routine_file, state
+from dkify import routine, routine_file, runlog, state
 from dkify import routine_closeout as closeout
 
 
@@ -93,3 +93,58 @@ def test_cmd_runs_the_routine_at_the_read_tier_and_returns_its_code(project):
     records = sorted((routine.store(project) / "closeout" / "dry-run").glob("*.json"))
     record = json.loads(records[-1].read_text(encoding="utf-8"))
     assert record["routine"] == "closeout" and record["tier"] == "read" and record["state"] == "finished"
+
+
+def _rows_estate(project) -> None:
+    """origin/main plus four kinds of stray row: one merged, one stranded, one on a held branch, one over-ticked."""
+    origin = project.parent / "origin.git"
+    git(project.parent, "init", "-q", "--bare", "-b", "main", str(origin))
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "init")
+    git(project, "branch", "-M", "main")
+    git(project, "remote", "add", "origin", str(origin))
+    merged = git(project, "rev-parse", "HEAD").strip()
+    git(project, "push", "-q", "origin", "main")
+    git(project, "remote", "set-head", "origin", "main")
+
+    def commit_on(branch: str) -> str:
+        git(project, "switch", "-qc", branch, "main")
+        (project / f"{branch}.txt").write_text(branch)
+        git(project, "add", "-A")
+        git(project, "commit", "-qm", branch)
+        sha = git(project, "rev-parse", "HEAD").strip()
+        git(project, "switch", "-q", "main")
+        return sha
+
+    stranded = commit_on("throwaway")
+    git(project, "branch", "-D", "throwaway")
+    held = commit_on("keep")
+    ahead = commit_on("ahead")
+    spec = project / ".dk" / "specs" / "001-demo"
+    spec.mkdir(parents=True)
+    (spec / "tasks.md").write_text("## Phase 1 — Setup\n\n"
+                                   "- [ ] T001 a\n- [ ] T002 b\n- [ ] T003 c\n- [x] T004 d\n- [x] T005 e\n")
+    for task, outcome, commit in (("T001", "done", merged), ("T002", "done", stranded),
+                                  ("T003", "done", held), ("T004", "done", ahead), ("T005", "merged", None)):
+        runlog.record_attempt(project, feature="001-demo", task=task, outcome=outcome, commit=commit, attempt=1)
+
+
+def test_rows_are_classified_against_the_default_branch_with_their_proofs(project):
+    _rows_estate(project)
+    items = closeout.rows(project, "main")
+    assert [(item.unit, item.klass) for item in items] == [
+        ("001-demo/T001", "landed-but-unticked"),
+        ("001-demo/T002", "stranded"),
+        ("001-demo/T003", "awaiting-ref"),
+        ("001-demo/T004", "record-ahead-of-refs"),
+    ]
+    assert "origin/main" in items[0].proof
+    assert "unreachable" in items[1].proof
+
+
+def test_a_run_with_an_origin_records_it_and_exits_nonzero_for_unaccounted_rows(project):
+    _rows_estate(project)
+    run, items = closeout.run_closeout(project, "o/r", dry_run=True)
+    assert run.sources[0]["status"] == "ok"
+    assert len(items) == 4
+    assert closeout.exit_code(run, items) == 1

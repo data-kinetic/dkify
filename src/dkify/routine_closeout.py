@@ -11,7 +11,7 @@ import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
-from dkify import emit, routine, routine_file, routine_sweep
+from dkify import emit, routine, routine_file, routine_sweep, runlog, state, tasks
 
 NAME = "closeout"
 
@@ -70,6 +70,48 @@ def exit_code(run: routine.Run, items: list[Item]) -> int:
     return 1 if items else 0
 
 
+def rows(project: Path, default: str) -> list[Item]:
+    """Every row the default branch does not account for, in four classes, each with its proof.
+
+    A tick is checked against the branch too: a ticked row whose attempt commit is known and absent from the branch is
+    the record running ahead of the refs, which the fold alone cannot say (a tick wins over git)."""
+    ref = f"origin/{default}"
+    items: list[Item] = []
+    root = project / ".dk" / "specs"
+    if not root.is_dir():
+        return items
+    for feature_dir in sorted(p for p in root.glob("*") if (p / "tasks.md").is_file()):
+        feature = feature_dir.name
+        taskfile = tasks.parse(feature_dir / "tasks.md")
+        latest = runlog.latest_by_task(project, feature)
+        view = state.fold(feature, taskfile, latest,
+                          lambda commits: state.commits_in(project, ref, commits),
+                          lambda commits: state.commits_unreachable(project, commits))
+        ticked: dict[str, str] = {}
+        for row in taskfile.rows:
+            commit = str((latest.get(row.id) or {}).get("commit") or "").strip()
+            if row.done and commit:
+                ticked[row.id] = commit
+        in_ref = state.commits_in(project, ref, ticked.values()) if ticked else set()
+        for tid, ts in view.tasks.items():
+            unit = f"{feature}/{tid}"
+            sha = str((ts.attempt or {}).get("commit") or "").strip()
+            if ts.row.done:
+                if tid in ticked and sha not in in_ref:
+                    items.append(Item("row", unit, "record-ahead-of-refs",
+                                      f"ticked, but commit {sha[:12]} is not in {ref}"))
+                continue
+            if ts.state == state.LANDED:
+                proof = f"commit {sha[:12]} is in {ref}" if sha else (ts.reasons or ["recorded merged"])[0]
+                items.append(Item("row", unit, "landed-but-unticked", proof))
+            elif any("unreachable" in reason for reason in ts.reasons):
+                items.append(Item("row", unit, "stranded", "; ".join(ts.reasons)))
+            elif ts.state == state.AWAITING:
+                items.append(Item("row", unit, "awaiting-ref",
+                                  f"commit {sha[:12] or '?'} is not in {ref}; waiting to merge"))
+    return items
+
+
 def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_run: bool = False,
                  tier: str | None = None) -> tuple[routine.Run, list[Item]]:
     """Begin the routine, gather, record; return the finished run and what it found."""
@@ -82,6 +124,7 @@ def run_closeout(project: Path, repo: str, source_dir: Path | None = None, dry_r
                                 "detail": "default-branch-unknown"})
         else:
             run.sources.append({"name": "origin", "status": "ok", "detail": default})
+            items.extend(rows(project, default))
         record(run, items)
 
     run = routine_file.run_routine(project, NAME, repo, work, dry_run, tier=tier or "read")
