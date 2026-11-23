@@ -4,6 +4,13 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **A hook that cannot run, a peer that will not sync, and a gate that timed out under load all say so.** `doctor`
+  resolves every rendered hook's program and warns when it is gone (`doctor.hook-binary`), and a sync under a
+  temporary `DKIFY_HOME` renders the portable `PATH="${DKIFY_HOME:-$HOME/.dk}/bin:$PATH" dkify` form instead of a path
+  that dies with the temp directory (#921). `dkify setup --sync-all` reports a per-project summary and exits 0 when a
+  registered peer refuses, naming it; `--strict` (and `DKIFY_STRICT_SYNC=1` in `install.sh`) makes that a failure
+  (#920). A gate timeout's reason carries the machine's gate budget — `gate budget: 3 of 4 held by pid …` — so a
+  timeout under load is not read as a slow gate (#785).
 - **A prepared lane verifies what the lead approved, and a lane on a node stack can run the gates at all.** Each
   worktree gets the lead's effective `[gates] lane`, `budget`, `budget_timeout_s`, `plugins` and `plugin_timeout_s` in
   its own gitignored `.dk/config.local.toml`, so a lane no longer runs the full suite with the packaged slot budget

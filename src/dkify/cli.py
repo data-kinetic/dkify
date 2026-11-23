@@ -17,7 +17,7 @@ from dkify import __version__, build_sha, emit, paths
 def cmd_setup(args: argparse.Namespace) -> int:
     from dkify import scaffold
 
-    return scaffold.setup(sync_all=args.sync_all)
+    return scaffold.setup(sync_all=args.sync_all, strict=getattr(args, "strict", False))
 
 
 def cmd_clean(args: argparse.Namespace) -> int:
@@ -322,6 +322,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("setup", help="write the central share (~/.dk/share); install.sh runs this")
     p.add_argument("--sync-all", action="store_true", help="then re-sync every registered project")
+    p.add_argument("--strict", action="store_true",
+                   help="with --sync-all: exit 1 when a registered project refused to sync (default: warn and exit 0)")
     p.set_defaults(fn=cmd_setup)
 
     p = sub.add_parser("clean", help="delete dkify 3.0 leftovers from DKIFY_HOME (setup does this too)")

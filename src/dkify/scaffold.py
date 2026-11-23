@@ -259,7 +259,7 @@ def publish_share(staging: Path, target: Path, backup: Path, *, expected_digest:
                path=str(target), version=prepared["version"])
 
 
-def setup(sync_all: bool = False) -> int:
+def setup(sync_all: bool = False, strict: bool = False) -> int:
     from dkify import build_receipt
 
     build = build_receipt()
@@ -291,7 +291,7 @@ def setup(sync_all: bool = False) -> int:
         emit.event("setup.constitution", f"constitution: {own}", path=str(own))
     purge_legacy(home)
     if sync_all:
-        return sync_registered()
+        return sync_registered(strict=strict)
     return 0
 
 
@@ -368,8 +368,9 @@ def register(project: Path, quiet: bool = False) -> None:
                 fh.write(f"{project}\n")
 
 
-def sync_registered() -> int:
-    """Re-render every registered project. An entry is dropped only when it is certainly no project: its directory
+def sync_registered(strict: bool = False) -> int:
+    """Re-render every registered project, and say what each outcome was (#920). A project that refuses keeps its last
+    renders and does not fail the run: `strict` makes it the exit code. An entry is dropped only when it is certainly no project: its directory
     is there without a .dk/, or it is a temp directory. One that cannot be reached (an unmounted volume, a share)
     or whose config.toml is missing for now is kept, said, and skipped. `dkify sync` there registers it again. A 3.x
     install is kept and named but not synced, and it does not fail the run."""
@@ -399,6 +400,7 @@ def sync_registered() -> int:
     if legacy:
         emit.event("registry.legacy", f"{len(legacy)} registered project(s) still on dkify 3.x, not synced (see "
                    "UPGRADING.md to migrate):" + "".join(f"\n  {p}" for p in legacy), legacy=[str(p) for p in legacy])
+    refused: list[tuple[Path, int]] = []
     for project in live:
         open_tasks = sorted(p.stem for p in (project / ".dk" / "runs" / "current").glob("*.json"))
         if open_tasks:  # never re-render under an agent mid-task: its verify would see the change
@@ -406,8 +408,19 @@ def sync_registered() -> int:
                        "run `dkify sync` there when it is verified", project=str(project), tasks=open_tasks)
             continue
         emit.say(f"— {project}")
-        worst = max(worst, sync(project))
-    return worst
+        code = sync(project)
+        if code:
+            refused.append((project, code))
+        worst = max(worst, code)
+    if refused:  # a peer's state is its own: one bad project never turns a good install into "setup failed" (#920)
+        emit.warn(f"{len(refused)} registered project(s) did not sync and keep their last renders: "
+                  + "; ".join(f"{p} (exit {c})" for p, c in refused)
+                  + ". `dkify sync` in each names the fix; `dkify setup --sync-all --strict` fails on them")
+    emit.result({"synced": len(live) - len(refused), "refused": [str(p) for p, _ in refused], "held": len(held),
+                 "legacy": len(legacy), "dropped": len(dropped), "strict": strict},
+                f"setup: {len(live) - len(refused)} project(s) synced, {len(refused)} need attention"
+                + (f"; {len(held)} unreachable, {len(legacy)} on dkify 3.x" if held or legacy else ""))
+    return worst if strict else 0
 
 
 # --------------------------------------------------------------------------- init

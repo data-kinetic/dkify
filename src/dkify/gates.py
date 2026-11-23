@@ -507,9 +507,14 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
         err += f"\nTIMEOUT after {gate.timeout_s}s"
     log = _write_log(project, run_id, gate, command, code, ms, out, err, cfg)
     tail = redact(ANSI.sub("", combined))[-1500:]
-    if timed_out:
+    if timed_out:  # #785: say what the machine was doing, so a timeout under load is not read as a slow gate
+        try:
+            note = budget.state(cfg)
+        except Exception:  # the reason must never cost the record
+            note = ""
         return GateResult(gate.name, "timeout", -1, ms, log, command=command, tail=tail,
-                          reason=f"{gate.name} timed out after {gate.timeout_s}s (ran {ms / 1000:.1f}s)")
+                          reason=f"{gate.name} timed out after {gate.timeout_s}s (ran {ms / 1000:.1f}s)"
+                                 + (f"; {note}" if note else ""))
     if code != gate.must_exit:
         env_fault = environment_signature(combined, code)
         if env_fault:

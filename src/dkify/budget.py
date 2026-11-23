@@ -134,6 +134,33 @@ class Grant(int):
         return self
 
 
+def state(cfg: dict) -> str:
+    """One line on the machine's gate budget right now (#785): how many slots there are, and who holds the rest. A gate
+    that times out under load can then say whether the machine was busy, instead of leaving the reader to guess. Takes
+    the turnstile only long enough to look, and gives every slot it touches straight back."""
+    directory = paths.dk_home() / "gate-budget"
+    total = size(cfg)
+    if not directory.is_dir():
+        return f"gate budget: 0 of {total} held"
+    holders: list[str] = []
+    try:
+        with _turnstile(directory, "state", time.monotonic() + 5, "the gate budget's turnstile"):
+            for path in sorted(directory.glob("slot-*.lock")):
+                try:
+                    with path.open("a+") as fh:
+                        if _lock(fh):
+                            fcntl.flock(fh, fcntl.LOCK_UN)
+                        else:
+                            fh.seek(0)
+                            holders.append(fh.read())
+                except OSError:
+                    continue
+    except TimeoutError:
+        return f"gate budget: {total} slot(s), the turnstile is held by another process"
+    held = len(holders)
+    return f"gate budget: {held} of {total} held" + (f" by {_who(holders)}" if held else "")
+
+
 def _who(busy: list[str]) -> str:
     names = []
     for raw in busy:

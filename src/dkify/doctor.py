@@ -301,6 +301,53 @@ def stale_worktree_findings(project: Path) -> list[Finding]:
     return out
 
 
+HOOK_FILES = (".claude/settings.local.json", ".claude/settings.json", ".codex/hooks.json", ".agents/hooks.json")
+
+
+def hook_binary_findings(project: Path) -> list[Finding]:
+    """#921: a rendered hook whose program is gone fails every tool call it covers, and nothing said so. Each command's
+    program is resolved the way the agent runs it: `$HOME` expanded, a bare name left to PATH (the `PATH=… dkify` form
+    is evaluated at run time, so doctor does not second-guess it)."""
+    import json
+    import shlex
+
+    def commands(node: object) -> list[str]:
+        found: list[str] = []
+        if isinstance(node, dict):
+            for key, value in node.items():
+                found += [value] if key == "command" and isinstance(value, str) else commands(value)
+        elif isinstance(node, list):
+            for item in node:
+                found += commands(item)
+        return found
+
+    out: list[Finding] = []
+    for rel in HOOK_FILES:
+        path = project / rel
+        if not path.is_file():
+            continue
+        try:
+            doc = json.loads(path.read_text())
+        except (OSError, ValueError) as exc:
+            out.append(Finding("doctor.hook-file", "warn", f"{rel} does not parse ({exc}): its hooks cannot run",
+                               "fix or re-render it: `dkify sync --force`"))
+            continue
+        for command in commands(doc):
+            try:
+                words = shlex.split(command)
+            except ValueError:
+                continue
+            program = next((w for w in words if "=" not in w and w not in ("||", "true")), "")
+            if not program.startswith(("/", "$HOME")):
+                continue  # a bare name is PATH's business, and a `PATH=…` prefix is evaluated at run time
+            resolved = Path(program.replace("$HOME", str(Path.home())))
+            if not resolved.is_file():
+                out.append(Finding("doctor.hook-binary", "warn",
+                                   f"{rel}: a hook runs {program}, which does not exist, so every tool call it covers "
+                                   "fails", "run `dkify setup`, then `dkify sync --force` re-renders the hooks onto the shim"))
+    return out
+
+
 def _collect(project: Path | None, *, include_sync: bool) -> list[Finding]:
     findings: list[Finding] = []
     scope = "machine"
@@ -338,6 +385,8 @@ def _collect(project: Path | None, *, include_sync: bool) -> list[Finding]:
         mine = f"dkify {__version__}" + (f" ({sha[:12]})" if sha else "")
         check("doctor.shim-mismatch", hooked.startswith(mine), "warn", f"agent hooks run {hooked or 'an unreadable dkify'} "
               f"(~/.dk/bin/dkify), not {mine}", "run `dkify setup` (or re-run install.sh)")
+    if project is not None:
+        findings += hook_binary_findings(project)
     share_version = paths.central_share() / "VERSION"
     check("doctor.share-mismatch", share_version.is_file(), "warn", "central share missing (~/.dk/share)", "run `dkify setup`")
     if share_version.is_file():

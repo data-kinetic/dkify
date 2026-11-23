@@ -184,8 +184,9 @@ def test_a_hooks_file_git_may_track_never_carries_a_machine_path(dk, make_repo, 
     dk.setup()
     assert str(dk.home) not in (repo / ".codex/hooks.json").read_text()
     assert all(c.startswith(f"{SHIM_FIRST} dkify hook ") for c in _commands(repo / ".codex/hooks.json"))
-    # settings.local.json is this machine's own, always gitignored: it keeps the plain path of its shim
-    assert all(c.startswith(f"{dk.home}/bin/dkify hook ") for c in _commands(repo / ".claude/settings.local.json"))
+    # settings.local.json is this machine's own and always gitignored, but a temporary home's shim is gone tomorrow:
+    # it gets the portable spelling too, so a later session is not left with a hook that cannot run (#921)
+    assert all(c.startswith(f"{SHIM_FIRST} dkify hook ") for c in _commands(repo / ".claude/settings.local.json"))
     dk.ok("config", "set", "commit_renders", "true", cwd=repo)
     dk.ok("sync", cwd=repo)
     assert str(dk.home) not in (repo / ".claude/settings.json").read_text()

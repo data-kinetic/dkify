@@ -52,7 +52,12 @@ PYTHON
 
   local bin
   bin="$(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin")"
-  "$bin/dkify" setup --sync-all || die "dkify setup failed"
+  if ! "$bin/dkify" setup --sync-all; then  # #920: a registered peer's state is not this install's failure
+    if [ "${DKIFY_STRICT_SYNC:-0}" = "1" ]; then
+      die "dkify setup failed; a registered project refused to sync (DKIFY_STRICT_SYNC=1)"
+    fi
+    echo "dkify install: done, with project(s) needing attention (above); re-run with DKIFY_STRICT_SYNC=1 to fail on them." >&2
+  fi
 
   local found
   found="$(command -v dkify 2>/dev/null || true)"

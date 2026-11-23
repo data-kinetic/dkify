@@ -293,3 +293,17 @@ def test_a_stale_slot_pid_never_bypasses_the_budget(holder) -> None:
     for pid in (gone.pid, os.getpid(), other.pid, "", "x1"):
         with pytest.raises(TimeoutError), budget.hold(cfg(1), "verify", None, {"DK_GATE_SLOT_PID": str(pid)}):
             pass
+
+
+def test_the_budget_state_names_its_holders(tmp_path, monkeypatch):
+    """#785: a gate that timed out under load could not say the machine was busy."""
+    import os
+
+    from dkify import budget, paths
+
+    monkeypatch.setattr(paths, "dk_home", lambda: tmp_path)
+    cfg = {"gates": {"budget": 2, "budget_timeout_s": 5}}
+    assert "0 of 2 held" in budget.state(cfg)
+    with budget.hold(cfg, "pytest", 1, {"DK_TASK_ID": "T068"}):
+        said = budget.state(cfg)
+    assert "1 of 2 held" in said and f"pid {os.getpid()}" in said and "T068" in said

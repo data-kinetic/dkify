@@ -165,10 +165,20 @@ def hook_bin(shared: bool = False, existing: str = "") -> str:
     shim (what .omp/extensions/dkify.ts does). A default-home machine keeps that spelling where it
     finds it, so two machines never rewrite each other's file. The $HOME spelling itself must not
     change: Codex trusts a hook by its hash."""
+    import tempfile
+
     home = paths.dk_home()
     if shared and (home != Path.home() / ".dk" or SHIM_DIR in existing):
         return f'PATH="{SHIM_DIR}:$PATH" dkify'
-    return '"$HOME/.dk/bin/dkify"' if home == Path.home() / ".dk" else shlex.quote(str(home / "bin" / "dkify"))
+    if home == Path.home() / ".dk":  # the default spelling, to the byte: Codex trusts a hook by its hash (#582)
+        return '"$HOME/.dk/bin/dkify"'
+    try:  # #921: a temporary home (a test, CI, a feature's scratch) is gone tomorrow; its path must never be rendered
+        unstable = Path(tempfile.gettempdir()).resolve() in home.resolve().parents
+    except OSError:
+        unstable = False
+    if unstable:
+        return f'PATH="{SHIM_DIR}:$PATH" dkify'
+    return shlex.quote(str(home / "bin" / "dkify"))
 
 
 HOOK_TIMEOUT_S = 30  # seconds an agent gives each rendered hook; the Stop hook's nudge stays under it
