@@ -4,6 +4,9 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **`stage close` holds the stage's own exit gate.** When the recorded `**Exit gate**` names a merge, closing needs the
+  merge sha; when it names a pull request, it needs the PR. A placeholder (`PR: not opened`, `Merge sha: —`) is not
+  evidence, and `--no-evidence` still closes it as a claim (#876).
 - **The merge verdict carries the principle tags, and a quoted `;` no longer splits a shell command.** `gates run` and
   `swarm merge` append a `tags` leg to the full-gates verdict, so an `IMMUT`/`SECRT`/`NOGRN` breach fails the last
   check before the default branch instead of surfacing a wave later (#939); the legacy shell-target reader — and its

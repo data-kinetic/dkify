@@ -376,6 +376,21 @@ def cmd_close(args) -> int:
                               + [f"  {i}: {r}" for i, r in problems]))
         return 1
 
+    gate_text = (stage.fields.get("exit_gate") or "").strip()
+    pr_now = pr_value(args.pr, stage.fields.get("pr"), project)
+
+    def recorded(value: str | None) -> bool:  # a placeholder is not evidence (`PR: not opened`, `Merge sha: —`)
+        return (value or "").strip().lower() not in ("", "—", "-", "none", "n/a", "not opened")
+
+    if not args.no_evidence and gate_text:  # #876: a ✅ is only as good as the gate the stage wrote for itself
+        merged = re.search(r"(?i)\bmerg", gate_text)
+        wants_pr = merged or re.search(r"(?i)\bpull request\b|\bpr\b", gate_text)
+        if wants_pr and not ((recorded(args.merge_sha) or recorded(stage.fields.get("merge_sha"))) if merged
+                             else recorded(pr_now)):
+            need = "--merge-sha <sha>" if merged else "--pr <#|url>"
+            emit.event("error", f"Stage {stage.number}'s exit gate is {gate_text!r}: pass {need} so the Closed by line "
+                                "carries it, or --no-evidence to close it as a claim", log=False)
+            return 2
     if not (args.no_evidence or re.match(r"[0-9a-f]{40} · CI https://\S+ · success · recorded ", stage.fields.get("closed_by", ""))):
         emit.event("error", f"Stage {stage.number} has no **Closed by** line with CI success (/dk-stage close records it); "
                             "a ✅ without it is a claim: pass --no-evidence to close it as one", log=False)

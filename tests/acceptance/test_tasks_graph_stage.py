@@ -298,3 +298,12 @@ def test_stage_status_without_notes_or_plan_is_unchanged(project):
     human = project("stage", "status", "--feature", FEATURE).stdout
     assert "Due:" not in human and "build-plan.md" not in human and "not in any stage" not in human
     assert human.rstrip().splitlines()[-1] == "Next action: Run `/dk-implement` for Stage 1."
+
+
+def test_an_exit_gate_that_names_a_merge_is_not_satisfied_by_a_pr_alone(project):
+    """#876: 'tests pass + PR merged' is the gate; `PR: not opened` is not evidence, and neither is a bare --pr."""
+    refused = project("stage", "close", "--feature", FEATURE, "--next-action", "x", "--pr", "#7", code=2)
+    assert "--merge-sha" in refused.stdout + refused.stderr
+    closed = result(project("stage", "close", "--feature", FEATURE, "--json", "--merge-sha", "abc123",
+                            "--no-evidence", "--next-action", "Run `/dk-swarm` for Stage 2."))
+    assert closed["closed"] and closed["pointer"] == 2
