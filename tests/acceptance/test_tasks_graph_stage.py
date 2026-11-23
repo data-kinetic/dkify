@@ -307,3 +307,11 @@ def test_an_exit_gate_that_names_a_merge_is_not_satisfied_by_a_pr_alone(project)
     closed = result(project("stage", "close", "--feature", FEATURE, "--json", "--merge-sha", "abc123",
                             "--no-evidence", "--next-action", "Run `/dk-swarm` for Stage 2."))
     assert closed["closed"] and closed["pointer"] == 2
+
+
+def test_a_stage_all_landed_but_still_open_is_flagged(project):
+    """#824: a ⏳ over all-✅ rows is a close waiting to happen, not a stage in flight."""
+    status = result(project("stage", "status", "--feature", FEATURE, "--json"))
+    assert status["stale_glyphs"] == [1]
+    human = project("stage", "status", "--feature", FEATURE)
+    assert "shows ⏳ but every row is landed" in human.stdout

@@ -280,6 +280,10 @@ def cmd_status(args) -> int:
         "counts": counts, "next_action": sf.next_action or None, "next_action_ok": sf.next_action_last,
         "due": due_items(feature_dir, time.time()), "build_plan_missing": None,
         "unstaged": [t for t in ids if not any(x.contains(t) for x in sf.stages)],
+        # #824: a stage still ⏳ over rows that are all landed is waiting on a close, not on work: say which, so a cold
+        # session does not read it as a stage in flight.
+        "stale_glyphs": [x.number for x in sf.stages
+                         if not x.closed and (rs := _stage_tasks(x, view)) and all(r.state == "landed" for r in rs)],
     }
     if (plan := feature_dir / "build-plan.md").is_file():
         named = parse_range(plan.read_text(encoding="utf-8", errors="replace"))
@@ -292,6 +296,8 @@ def cmd_status(args) -> int:
               f" — {d['what']}" for d in payload["due"]]
     lines += [f"build-plan.md does not name {t}: re-run /dk-analyze --for-build" for t in payload["build_plan_missing"] or []]
     lines += [f"not in any stage: {t} — /dk-stage replan" for t in payload["unstaged"]]
+    lines += [f"Stage {n} shows ⏳ but every row is landed — `dkify stage close --stage {n}` records the close, or the "
+              f"exit gate is unmet" for n in payload["stale_glyphs"]]
     lines.append(f"Next action: {sf.next_action or '(missing)'}")
     emit.result(payload, "\n".join(lines))
     if not sf.next_action_last:

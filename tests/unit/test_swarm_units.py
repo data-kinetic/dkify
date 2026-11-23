@@ -175,3 +175,31 @@ def test_a_lane_that_expanded_only_its_own_row_is_adopted(tmp_path: Path) -> Non
     run("merge", "--no-commit", "--no-ff", "lane2")
     assert swarm._lane_row_text(repo, base, "tasks.md", "T001") is None  # it touched another row: the target wins
     run("merge", "--abort")
+
+
+def test_a_lane_inherits_the_leads_gate_policy(tmp_path: Path) -> None:
+    """#832/#846: prepared lanes read `gates.lane = []` and the packaged budget, so they ran gates the lead did not
+    approve and timed out on one shared slot."""
+    import tomllib
+
+    from dkify import config
+
+    project, wt = tmp_path / "lead", tmp_path / "lane"
+    (project / ".dk").mkdir(parents=True)
+    (wt / ".dk").mkdir(parents=True)
+    (project / ".dk" / "config.toml").write_text('[gates]\nlane = ["typecheck", "test:changed"]\nbudget = 14\n')
+    cfg, _ = config.load(project)
+    swarm._lane_config(project, wt, cfg)
+    written = tomllib.loads((wt / ".dk" / "config.local.toml").read_text())["gates"]
+    assert written["lane"] == ["typecheck", "test:changed"] and written["budget"] == 14
+
+
+def test_a_lane_without_a_setup_command_gets_the_leads_node_modules(tmp_path: Path) -> None:
+    """#841: `tsc: command not found` env-failed every lane on a node stack."""
+    project, wt = tmp_path / "lead", tmp_path / "lane"
+    (project / "node_modules" / "pkg").mkdir(parents=True)
+    wt.mkdir()
+    note = swarm._link_node_modules(project, wt)
+    assert note and (wt / "node_modules").is_symlink() and (wt / "node_modules" / "pkg").is_dir()
+    assert swarm._link_node_modules(project, wt) is None  # already linked: nothing to do
+    assert swarm._link_node_modules(tmp_path / "empty", wt) is None  # the lead has none to lend

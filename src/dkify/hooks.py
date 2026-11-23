@@ -767,6 +767,33 @@ def session_end(root: Path, payload: dict) -> int:
     return 0
 
 
+def _swarm_head_moved(root: Path) -> str | None:
+    """A `prepared` swarm run whose lead branch has moved since the wave was cut (#787): a lead commit mid-wave moves
+    HEAD under the lanes, and a worker that picks it up folds the wave into its own task. Cheap enough for a hook: one
+    glob over `.dk/runs/*/swarm.json` and one `git rev-parse`, and nothing is imported for it."""
+    import json
+
+    try:
+        manifests = sorted((root / ".dk" / "runs").glob("*/swarm.json"))
+    except OSError:
+        return None
+    for path in reversed(manifests):
+        try:
+            m = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if m.get("status") != "prepared":
+            continue
+        head, base = (paths.git(root, "rev-parse", "HEAD") or "").strip(), str(m.get("base") or "")
+        if head and base and head != base:
+            return (f"swarm {m.get('run')} (wave {m.get('wave')}) is still prepared and {m.get('lead_branch')} has "
+                    f"moved since it was cut: its lanes merge onto {base[:12]}, so a commit made here now is carried "
+                    "twice or folds a lane into this branch. Merge the wave first (`dkify swarm merge --run "
+                    f"{m.get('run')}`), or record why it is held.")
+        return None
+    return None
+
+
 def brief(root: Path, payload: dict) -> int:
     if AGENT == "codex":
         note_codex_hooks(root)
@@ -783,6 +810,8 @@ def brief(root: Path, payload: dict) -> int:
     else:
         lines.append(f"dkify: no active feature on this branch. {cmd('dk-specify')} starts one.")
     lines.append("Read .dk/memory/principles.md and lessons.md before non-trivial work.")
+    if moved := _swarm_head_moved(root):
+        lines.append(moved)
     if quoted := ops_brief(root):
         lines.append(quoted)
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}}))

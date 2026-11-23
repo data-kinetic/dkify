@@ -57,3 +57,32 @@ def test_own_hook_matches_json_escaped_shim_commands():
     raw = json.dumps({"command": '"$HOME/.dk/bin/dkify" hook plan-gate'})
     assert context.OWN_HOOK.search(raw)
     assert context.OWN_HOOK.search("dkify hook stop") and not context.OWN_HOOK.search("mydkify hooks")
+
+
+def test_a_prepared_wave_whose_branch_moved_is_named_in_the_brief(tmp_path):
+    """#787: a lead commit mid-wave moves HEAD under the lanes, and a worker that picks it up folds the wave in."""
+    import json
+    import subprocess
+
+    root = tmp_path / "p"
+    root.mkdir()
+
+    def run(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout
+
+    run("init", "-q", "-b", "main")
+    (root / "f.txt").write_text("x\n")
+    run("add", "-A")
+    run("-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "base")
+    base = run("rev-parse", "HEAD").strip()
+    manifest = root / ".dk" / "runs" / "r1" / "swarm.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"run": "r1", "status": "prepared", "base": base, "wave": 1, "lead_branch": "main"}))
+    assert hooks._swarm_head_moved(root) is None  # HEAD is still the base
+
+    (root / "f.txt").write_text("y\n")
+    run("-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qam", "lead moved")
+    moved = hooks._swarm_head_moved(root)
+    assert moved and "still prepared" in moved and base[:12] in moved
+    manifest.write_text(json.dumps({"run": "r1", "status": "merged", "base": base, "wave": 1}))
+    assert hooks._swarm_head_moved(root) is None

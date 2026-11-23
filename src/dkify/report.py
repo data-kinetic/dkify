@@ -476,6 +476,9 @@ def review(project: Path, feature: str | None = None, since: datetime | None = N
             "not_judged": not_judged(attempts),
         },
         "lanes": lane_rows,
+        # #795: an attempt records the lane it was dispatched to; a fallback it ran on is not in the record, so every
+        # lane number here is the declared one and the report says so rather than implying it measured dispatch.
+        "lane_source": "declared",
         "median_task_ms": _median(task_ms) if task_ms else None,
         "nudges": {"sent": len(nudges), "delivered": sum(1 for n in nudges if n.get("delivered")),
                    "progress_followed": sum(1 for p in progress if p), "held": held,
@@ -554,7 +557,8 @@ def review_markdown(data: dict) -> str:
         out.append("\nDid not judge: " + ", ".join(
             f"{r['task']} (#{r['attempt'] or '?'}, {r['gate']}: {r['verdict']}" + (f", {r['why']}" if r["why"] else "")
             + ")" for r in j["not_judged"]))
-    out += ["", "### Lanes", "", "| lane | attempts | succeeded | rate | median |", "|---|---|---|---|---|"]
+    out += ["", "### Lanes (declared: the lane each attempt was dispatched to, not a fallback it ran on)", "",
+            "| lane | attempts | succeeded | rate | median |", "|---|---|---|---|---|"]
     out += [f"| {l['lane']} | {l['attempts']} | {l['succeeded']} | {_pct(l['success_rate'])} | {_ms(l['median_ms'])} |"
             for l in data["lanes"]] or ["| — | 0 | 0 | — | — |"]
     n = data["nudges"]

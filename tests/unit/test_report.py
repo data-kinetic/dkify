@@ -70,6 +70,9 @@ def test_review_since_window_and_markdown(project: Path) -> None:
     assert data["tasks"] == 1
     assert report.since_cutoff("24h") < report.now() and report.parse_duration("45m") == 2700
     md = report.review_markdown(report.review(project, FEATURE))
+    # #795: the lane numbers are the declared lanes; a fallback is not in the record, and the report says which it is
+    assert data["lane_source"] == "declared"
+    assert "### Lanes (declared" in md
     for heading in ("First-pass rate", "### Gate failures", "### Jev vs gates", "### Lanes", "### Nudges", "### Open blockers"):
         assert heading in md
 

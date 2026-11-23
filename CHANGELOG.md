@@ -4,6 +4,13 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **A prepared lane verifies what the lead approved, and a lane on a node stack can run the gates at all.** Each
+  worktree gets the lead's effective `[gates] lane`, `budget`, `budget_timeout_s`, `plugins` and `plugin_timeout_s` in
+  its own gitignored `.dk/config.local.toml`, so a lane no longer runs the full suite with the packaged slot budget
+  (#832, #846); with no `[execution] worktree_setup`, a lane links the lead's `node_modules` in, so `tsc` resolves
+  without a network install (#841). The SessionStart brief names a `prepared` wave whose branch has moved since it was
+  cut, which is a lead commit mid-wave (#787); `report review` labels its lane table as **declared** lanes, since a
+  fallback is not in the record (#795); and `stage status` flags a stage still ⏳ over rows that are all landed (#824).
 - **A merge run says `merged` only when every lane it lists is.** The manifest's status follows the lanes, not the
   invocation's row list, so a retry that merged nothing cannot report a success while a verified lane stays
   `merge_failed`; a run that lists no lane is refused rather than merged (#943). A lane that expanded only its own

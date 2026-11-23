@@ -71,6 +71,46 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
 
 
+LANE_CONFIG_KEYS = ("lane", "budget", "budget_timeout_s", "plugins", "plugin_timeout_s")
+
+
+def _toml_value(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+    return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _lane_config(project: Path, wt: Path, cfg: dict) -> None:
+    """The lead's effective gate policy into the lane's `.dk/config.local.toml` (#832, #846): a lane that verified with
+    other gates, or with the packaged slot budget instead of the lead's, verified something the lead did not ask for.
+    The machine-local layer is gitignored, so nothing of it reaches the repository."""
+    from dkify import config
+
+    lines = ["# dkify swarm lane: the lead's effective gate policy, written by `dkify swarm prepare` (#832, #846).",
+             "# Gitignored, like every config.local.toml.", "[gates]"]
+    lines += [f"{key} = {_toml_value(config.get(cfg, f'gates.{key}'))}" for key in LANE_CONFIG_KEYS]
+    (wt / ".dk").mkdir(parents=True, exist_ok=True)
+    (wt / ".dk" / "config.local.toml").write_text("\n".join(lines) + "\n")
+
+
+def _link_node_modules(project: Path, wt: Path) -> str | None:
+    """A lane with no `[execution] worktree_setup` gets the lead's installed dependencies linked in (#841): `tsc` and
+    its neighbours are then on the lane's PATH without a network install. A lead without one writes nothing, and a
+    lane that already has one keeps it."""
+    lead, lane = project / "node_modules", wt / "node_modules"
+    if not lead.is_dir() or lane.exists() or lane.is_symlink():
+        return None
+    try:
+        lane.symlink_to(lead, target_is_directory=True)
+    except OSError as exc:
+        return f"no node_modules link ({exc}); set [execution] worktree_setup to install this lane's dependencies"
+    return f"node_modules linked from the lead checkout ({_rel(project, lead)})"
+
+
 def _write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
@@ -506,6 +546,9 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
         br = f"dkify/wt/{run}-{tid}"
         started = time.time()
         git(project, "worktree", "add", "-q", "-b", br, str(wt), base)
+        _lane_config(project, wt, cfg)
+        if not commands and (note := _link_node_modules(project, wt)):
+            emit.event("swarm.lane_deps", f"  {tid}: {note}", run=run, task=tid)
         brief = rdir / tid / "brief.md"
         _write_text(brief, brief_text(m, feature_dir, row, lane, wt, verify_ms, over))
         board_append(project, run, task=tid, lane=lane, worktree=str(wt), branch=br, brief=str(brief),
