@@ -4,6 +4,12 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **The merge verdict carries the principle tags, and a quoted `;` no longer splits a shell command.** `gates run` and
+  `swarm merge` append a `tags` leg to the full-gates verdict, so an `IMMUT`/`SECRT`/`NOGRN` breach fails the last
+  check before the default branch instead of surfacing a wave later (#939); the legacy shell-target reader — and its
+  mirror in the OMP extension — split only outside quotes, so `sed -i 's/a;b/c/' f` no longer reads as a write to
+  `push)/` (#919); and a task row whose declaration clause sits on the next line keeps it instead of parsing
+  `declared: []` (#884).
 - **A task's commit covers what the gates changed, and a rollback puts the sync record back.** A declared file a gate
   rewrites (a lockfile) lands with the task instead of being left uncommitted (#962); a declared path dkify does not
   own (a gitignored render) is named and left out, so `git add` can never fail a commit after the gates passed (#960);

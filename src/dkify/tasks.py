@@ -176,7 +176,8 @@ def parse_text(text: str, path: Path | None = None) -> TaskFile:
     # fold indented continuation lines that carry the declaration clause
     folded: list[tuple[int, str]] = []
     for number, line in enumerate(lines, 1):
-        if folded and TASK_LINE.match(folded[-1][1]) and line.startswith((" ", "\t")) and line.strip().startswith(("—", "–", "--")):
+        continues = line.strip().startswith(("—", "–", "--")) or DECLARATION.search(line)  # a rule on the next line
+        if folded and TASK_LINE.match(folded[-1][1]) and line.startswith((" ", "\t")) and continues:
             folded[-1] = (folded[-1][0], folded[-1][1].rstrip() + " " + line.strip())
         else:
             folded.append((number, line))

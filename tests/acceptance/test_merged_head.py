@@ -60,7 +60,7 @@ def test_merging_main_is_not_verified_until_the_full_gates_pass_on_that_head(tmp
     assert repo.dk("gates", "run", expect=1)  # red: the record names the failing gate
     record = json.loads((repo.root / ".dk/runs/full-gates.json").read_text())
     assert record["verdict"] == "fail" and record["failed"] == "suite" and record["head"] == merge
-    assert [g["name"] for g in record["gates"]] == ["ok", "suite"]
+    assert [g["name"] for g in record["gates"]] == ["ok", "suite", "tags"]  # the tag leg runs last (#939)
     assert "are not green (fail): suite" in repo.dk("tasks").stdout
 
     repo.git("rm", "-q", "broken")  # fixed on the branch, then a green full run on that head clears it
@@ -74,3 +74,27 @@ def test_merging_main_is_not_verified_until_the_full_gates_pass_on_that_head(tmp
 
     _merge_main(repo, "more.txt")  # a newer merge of main needs its own green run
     assert "NOT VERIFIED: HEAD merges main" in repo.dk("tasks").stdout
+
+
+TAG = '''
+[tags.NOLOG]
+title = "no secret is printed"
+severity = "error"
+enforce = [{ grep = "print\\\\(.*password", message = "a secret is printed" }]
+'''
+
+
+def test_a_tag_violation_fails_the_full_gates_verdict(tmp_path: Path) -> None:
+    """#939: the merge verdict is the last word before the default branch, so a tag breach fails it there."""
+    repo = _merged_repo(tmp_path)
+    cfg = repo.root / ".dk/config.toml"
+    cfg.write_text(cfg.read_text() + TAG)
+    repo.write("src/a.py", "def show(password):\n    print(password)\n")
+    repo.git("add", "-A")
+    repo.git("commit", "-q", "-m", "a tag violation")
+    out = repo.dk("--json", "gates", "run", expect=1)
+    doc = [json.loads(line) for line in out.stdout.splitlines() if line.strip().startswith("{")][-1]
+    doc = doc.get("result", doc)
+    assert doc["verdict"] == "fail"
+    tags_leg = next(g for g in doc["gates"] if g["name"] == "tags")
+    assert tags_leg["passed"] is False and "tag violation" in tags_leg["reason"]

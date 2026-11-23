@@ -699,6 +699,10 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
         failed = next((r for r in results if not r.passed), None)
         verdict.update(verdict=gates.verdict(results), failed=failed and failed.name, reason=failed and failed.reason,
                        exit=failed and failed.exit, gates=[r.record() for r in results])
+        tags_run = gates.tag_gate(project, cfg)  # #939: a tag breach must not ride a merge onto the default branch
+        verdict["gates"].append(tags_run)
+        if not tags_run["passed"] and verdict["verdict"] == "pass":
+            verdict.update(verdict="fail", failed="tags", reason=tags_run["reason"], exit=1)
     except proc.Signalled:
         verdict["verdict"] = "interrupted"
         raise

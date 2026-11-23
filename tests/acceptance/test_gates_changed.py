@@ -81,5 +81,5 @@ def test_a_code_change_runs_both_gates(tmp_path):
     assert done.returncode == 0, done.stdout + done.stderr
     payload = next(json.loads(line) for line in done.stdout.splitlines()
                    if line.startswith("{") and '"event": "result"' in line)
-    assert {gate["name"]: gate["outcome"] for gate in payload["gates"]} == {"py-only": "pass", "always": "pass"}
+    assert {gate["name"]: gate["outcome"] for gate in payload["gates"]} == {"py-only": "pass", "always": "pass", "tags": "pass"}
     assert (root / "PY_RAN").exists()

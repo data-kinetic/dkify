@@ -391,7 +391,7 @@ def test_lane_gates_in_the_lane_then_the_full_set_on_the_merged_head(tmp_path: P
     merged = repo.result("swarm", "merge", "--run", prepared["run"], expect=1)  # the full set, on the merged head
     assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T001", "merged")]
     assert merged["full_gates"]["verdict"] == "fail" and merged["full_gates"]["failed"] == "full"
-    assert [g["name"] for g in merged["full_gates"]["gates"]] == ["ok", "full"]
+    assert [g["name"] for g in merged["full_gates"]["gates"]] == ["ok", "full", "tags"]
     out = repo.dk("swarm", "status", "--run", prepared["run"]).stdout
     assert "(unverified)" in out and "NOT VERIFIED: the full gates on the merged head: full" in out
     manifest = json.loads((repo.root / ".dk/runs" / prepared["run"] / "swarm.json").read_text())

@@ -450,10 +450,31 @@ export function shellCode(s: string, depth = 0): Code {
   return result;
 }
 
+function splitUnquoted(command: string): string[] { // #919: a `;` inside a quote is not a statement boundary
+  const parts: string[] = [];
+  let buf = "";
+  let quote = "";
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote) {
+      buf += c;
+      if (c === "\\" && quote === '"' && i + 1 < command.length) buf += command[++i];
+      else if (c === quote) quote = "";
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; buf += c; continue; }
+    if (command.startsWith("&&", i) || command.startsWith("||", i)) { parts.push(buf); buf = ""; i++; continue; }
+    if (c === ";" || c === "\n") { parts.push(buf); buf = ""; continue; }
+    buf += c;
+  }
+  parts.push(buf);
+  return parts;
+}
+
 function legacyTargets(command: string): string[] { // the 3.8.0 word reader, the floor: it fails closed
   const found: string[] = [];
   let here: string | null = "";
-  for (const part of command.split(/&&|\|\||[;\n]/)) {
+  for (const part of splitUnquoted(command)) {
     const first = part.replace(/\(/g, " ").trim().split(/\s+/).filter(Boolean);
     if (first[0] === "cd" || first[0] === "pushd") {
       const to = first.length === 2 && here !== null && !/["'`$~]/.test(first[1]) ? first[1] : "-";

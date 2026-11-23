@@ -597,6 +597,20 @@ def verdict(results: list[GateResult]) -> str:
 FULL_RECORD = "full-gates.json"  # in .dk/runs/: the last run of every configured gate, #666's `full_gates` shape
 
 
+def tag_gate(project: Path, cfg: dict) -> dict:
+    """The principle-tag check as a gate-shaped record (#939): the full-gates verdict is the last word before the
+    default branch, so a tag violation fails it there rather than surfacing a wave later."""
+    from dkify import tags
+
+    hits = tags.check(project, cfg, severity="error")
+    reason = None
+    if hits:
+        shown = "; ".join(f"{h['tag']} {h['path']}:{h.get('line') or 0} {h['message']}" for h in hits[:3])
+        reason = f"{len(hits)} tag violation(s): {shown}" + (" …" if len(hits) > 3 else "")
+    return {"name": "tags", "exit": 1 if hits else 0, "passed": not hits, "ms": 0, "log": None,
+            "outcome": "fail" if hits else "pass", "command": "dkify tag check", "reason": reason}
+
+
 def save_full(project: Path, record: dict) -> None:
     from dkify import runlog
 
@@ -708,12 +722,20 @@ def cmd_run(args) -> int:
             raise
         stopped = exc
     outcome = verdict(results)
+    tags_run = None if args.only else tag_gate(project, cfg)  # #939: the last word before the default branch
+    if tags_run is not None and not tags_run["passed"]:
+        outcome = "fail"
     if not args.only:  # every configured gate: the full-gates record for this head (#708)
         failed = next((r for r in results if not r.passed), None)
-        save_full(project, {"verdict": outcome, "failed": failed and failed.name, "reason": failed and failed.reason,
-                            "exit": failed and failed.exit, "gates": [r.record() for r in results], "head": head})
+        save_full(project, {"verdict": outcome,
+                            "failed": "tags" if tags_run and not tags_run["passed"] else (failed and failed.name),
+                            "reason": (tags_run["reason"] if tags_run and not tags_run["passed"] else None)
+                            or (failed and failed.reason),
+                            "exit": 1 if tags_run and not tags_run["passed"] else (failed and failed.exit),
+                            "gates": [r.record() for r in results] + ([tags_run] if tags_run else []), "head": head})
     skipped = sum(1 for r in results if r.outcome == "skipped")
-    emit.result({"verdict": outcome, "run_id": run_id, "skipped": skipped, "gates": [r.record() for r in results]},
+    emit.result({"verdict": outcome, "run_id": run_id, "skipped": skipped,
+                 "gates": [r.record() for r in results] + ([tags_run] if tags_run else [])},
                 f"gates: {outcome}" + (f" ({skipped} skipped)" if skipped else "")
                 + ("" if outcome == "pass" else f" — logs in .dk/runs/{run_id}/gates/"))
     if outcome == "interrupted" or stopped:

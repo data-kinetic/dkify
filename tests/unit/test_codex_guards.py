@@ -53,6 +53,9 @@ SHELL_CASES = [
     ("gh issue view 1 --jq '.body | capture(\"> (?<q>x)\")'", []), ("gh api x -q '.a > 1 | .b'", []),
     ("gh pr list --template '{{.n}} > y {{.m}}'", []), ("gh api x --jq '.a' > out.json", ["out.json"]),
     ("git log -q 'a > b c'", ["b"]),
+    # #919: a `;` inside a quote is not a statement boundary; the sed it belongs to still writes its file
+    ("sed -i '' 's/a (x; y)/z/; s/b/c/' notes.txt", ["notes.txt"]),
+    ("sed -i '' 's/… (granted: comment and label, no push)/…/; s/…/…/' $M", []),
 ] + [(row["command"], row["targets"]) for row in SHELL_JSON]
 
 

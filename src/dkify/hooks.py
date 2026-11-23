@@ -380,9 +380,40 @@ def shell_code(s: str, depth: int = 0) -> tuple[str, list, list]:
     return code, subs, [] if bad[0] or not all(ok.values()) else data
 
 
+def _split_unquoted(command: str) -> list[str]:
+    """Split a command at `&&`, `||`, `;` and newlines that are NOT inside a quote (#919): a `sed -i 's/a;b/c/'`
+    is one command, and its `;` never becomes a statement boundary."""
+    parts, buf, quote = [], [], ""
+    i = 0
+    while i < len(command):
+        c = command[i]
+        if quote:
+            buf.append(c)
+            if c == "\\" and quote == '"' and i + 1 < len(command):
+                i += 1
+                buf.append(command[i])
+            elif c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+            buf.append(c)
+        elif command.startswith(("&&", "||"), i):
+            parts.append("".join(buf))
+            buf = []
+            i += 1
+        elif c in ";\n":
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(c)
+        i += 1
+    parts.append("".join(buf))
+    return parts
+
+
 def _legacy_targets(command: str) -> list[str]:  # main's word reader (3.8.0), the floor: it fails closed
     found, here = [], ""
-    for part in re.split(r"&&|\|\||[;\n]", command):
+    for part in _split_unquoted(command):
         words = part.replace("(", " ").split()
         if words[:1] in (["cd"], ["pushd"]):
             to = words[1] if len(words) == 2 and here is not None and not re.search(r"[\"'`$~]", words[1]) else "-"
