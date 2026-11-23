@@ -667,3 +667,58 @@ def test_plugin_logs_are_not_task_work_and_survive_a_rollback(tmp_path: Path) ->
     repo.dk("task", "verify", "T001", expect=1)
     assert (repo.root / ".dk/plugins/jev/jev.jsonl").exists() and not (repo.root / "c.txt").exists()
     assert repo.attempts()[-1]["files"] == ["c.txt"]
+
+
+NONE = '[gates]\npreset = "none"\n'
+
+
+def test_a_declared_gitignored_render_is_left_out_with_a_warning(tmp_path: Path) -> None:
+    """#960: `git add` refuses a gitignored path; a dkify-owned render is the scaffold's, not the task's."""
+    tasks = "# Tasks\n\n## Phase 1 — Core\n\n- [ ] T001 Render and code — `renders/out.md`, `calc.py`\n"
+    repo = make_repo(tmp_path, tasks, config=NONE, files={".gitignore": "renders/\n"})
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("renders/out.md", "generated\n")
+    repo.write("calc.py", "x = 1\n")
+    out = repo.dk("task", "verify", "T001", expect=0)
+    assert "declared output(s) not touched: renders/out.md" in out.stderr  # gitignored: never the task's to commit
+    committed = repo.git("show", "--name-only", "--format=", "HEAD").split()
+    assert sorted(committed) == sorted(["calc.py", TASKS_REL]), committed
+    assert (repo.root / "renders/out.md").is_file()
+
+
+def test_a_file_a_gate_writes_lands_with_the_declared_task(tmp_path: Path) -> None:
+    """#962: a gate may rewrite a declared file after the change set was taken; it is still the task's."""
+    tasks = "# Tasks\n\n## Phase 1 — Core\n\n- [ ] T001 Fill the lock — `lock.txt`, `calc.py`\n"
+    repo = make_repo(tmp_path, tasks, config=NONE + '\n[[gates.extra]]\nname = "lock"\nrun = "echo more >> lock.txt"\n')
+    repo.write("lock.txt", "one\n")
+    repo.commit_all("lock")
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    repo.write("calc.py", "x = 1\n")
+    out = repo.dk("task", "verify", "T001", expect=0)
+    assert "changed while the gates ran and land with the task: lock.txt" in out.stderr
+    assert "lock.txt" in repo.git("show", "--name-only", "--format=", "HEAD")
+    assert "lock.txt" not in repo.git("status", "--porcelain")
+
+
+def test_red_puts_the_sync_record_back_with_the_tree(tmp_path: Path) -> None:
+    """#964: a rollback that restores the renders must restore the record that describes them."""
+    tasks = "# Tasks\n\n## Phase 1 — Core\n\n- [ ] T001 Break it — `calc.py`\n"
+    repo = make_repo(tmp_path, tasks, config=NONE + '\n[[gates.extra]]\nname = "red"\nrun = "false"\n')
+    repo.dk("sync", expect=0)
+    record = repo.root / ".dk/.sync.json"
+    before = record.read_bytes()
+    repo.dk("task", "begin", "T001", "--feature", FEATURE, expect=0)
+    record.write_text('{"entries": {}, "schema": "dk.sync.v1"}\n')  # what a sync mid-task leaves behind
+    repo.write("calc.py", "x = 1\n")
+    repo.dk("task", "verify", "T001", expect=1)
+    assert record.read_bytes() == before
+
+
+def test_a_gitignored_declared_path_is_named_before_git_can_refuse_it(tmp_path: Path) -> None:
+    """#960: the filter that keeps `git add` from failing on a declared path dkify does not own."""
+    from dkify import taskrun
+
+    repo = make_repo(tmp_path, PY_TASKS, files={".gitignore": "renders/\n"})
+    repo.write("renders/out.md", "generated\n")
+    assert taskrun._ignored(repo.root, ["renders/out.md", "calc.py"]) == {"renders/out.md"}
+    assert taskrun._ignored(repo.root, []) == set()

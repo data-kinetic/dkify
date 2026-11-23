@@ -27,6 +27,7 @@ You are the **technical architect** for one feature. Produce a plan specific eno
 6. Write `plan.md` in the feature dir from the template (`dkify path templates/plan.md` prints where it is). Fill every section; delete a section only by writing "N/A — <why>".
    - **Principles check**: each principle and active tag that applies, and how the plan honours it. An exception needs a justification.
    - **Project structure**: the real paths this feature creates or changes. `/dk-tasks` declares its files from this tree, so be exact.
+   - **Evidence, not just work**: where the spec asks for something that may already exist (an intent a PR delivered, a requirement an earlier stage satisfied), run the check before planning a row for it. A check that already passes becomes a line here, not a `[intent:verify]` task with an empty diff.
    - **Testing strategy**: which tests prove which FR/SC ids, and which gate runs them. Gates come from the stack preset (`dkify gates list`); a new project shows `preset: none` until its manifest (pyproject.toml, package.json, go.mod…) exists, so the setup task that creates it is what switches the gates on.
 7. **Memory.**
    - Append each significant decision to `.dk/memory/decisions.md` (id `D-YYYYMMDD-<slug>`: today's date and a short kebab slug, so parallel branches never collide; an existing `D###` keeps its id, never renumber it).

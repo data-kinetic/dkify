@@ -79,6 +79,18 @@ def _z(text: str) -> list[str]:
     return [p for p in text.split("\0") if p]
 
 
+SYNC_RECORD = ".dk/.sync.json"
+
+
+def _ignored(project: Path, paths: list[str]) -> set[str]:
+    """The declared paths git refuses to add without `-f` (#960): a dkify-owned render is the scaffold's, and
+    `commit_renders` decides whether it is committed, never a task row."""
+    if not paths:
+        return set()
+    out = str(git(project, "check-ignore", "-z", "--stdin", input=("\0".join(paths) + "\0").encode(), check=False))
+    return set(_z(out))
+
+
 def head(project: Path) -> str:
     return str(git(project, "rev-parse", "HEAD")).strip()
 
@@ -466,6 +478,14 @@ def apply_rollback(project: Path, snap: dict, plan: RollbackPlan) -> None:
         target = project / rel
         if target.is_symlink() or target.is_file():
             target.unlink()
+    if "sync_record" in snap:  # #964: the record must describe the tree the rollback put back, or the next sync refuses
+        blob = snap["sync_record"]
+        record = project / SYNC_RECORD
+        if blob is None:
+            record.unlink(missing_ok=True)
+        else:
+            record.parent.mkdir(parents=True, exist_ok=True)
+            record.write_bytes(git(project, "cat-file", "blob", blob, binary=True))
 
 
 def _stage(project: Path, rels: list[str], env: dict | None = None) -> None:
@@ -563,6 +583,8 @@ def begin(project: Path, task_id: str, feature: str | None) -> int:
     now = time.time()
     snap = {"schema": "dk.task-snapshot.v1", "run_id": run_id, "feature": feature_name, "task": task_id,
             "pre_sha": pre, "untracked": untracked(project), "dirty": dirty, "begun": now, "attempt_started": now,
+            "sync_record": (str(git(project, "hash-object", "-w", "--", SYNC_RECORD)).strip()
+                            if (project / SYNC_RECORD).is_file() else None),
             "lane": lane_for(row), "agent": detect_agent()}
     runlog.write_json(runlog.run_dir(project, run_id) / "snapshot.json", snap)
     runlog.write_json(current_dir(project) / f"{task_id}.json",
@@ -939,6 +961,16 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         for old, new in renumber_blockers(project / rel, task_id, str(git(project, "show", f"{snap['pre_sha']}:{rel}", check=False))):
             emit.warn(f"{rel}: blocker {old} renumbered to {new} (ids are task-scoped; never allocate them by hand)")
     commit_paths = sorted({r for r in ch.files if r not in kept} | spec_changes | ({tasks_rel} if ticked else set()))
+    late_files = [r for r in changes(project, snap, row.files, scope).files
+                  if r not in commit_paths and not (is_protected(r, protected) and not is_pipeline(r))]
+    if late_files:  # a gate wrote a declared file after the change set was taken (a lockfile, #962)
+        emit.warn(f"{len(late_files)} declared file(s) changed while the gates ran and land with the task: "
+                  f"{', '.join(late_files[:5])}{' …' if len(late_files) > 5 else ''}")
+        commit_paths = sorted(set(commit_paths) | set(late_files))
+    if ignored := _ignored(project, commit_paths):  # #960: a gitignored render is the scaffold's, not the task's
+        emit.warn(f"{len(ignored)} declared path(s) are gitignored and stay out of the commit: "
+                  f"{', '.join(sorted(ignored)[:5])}{' …' if len(ignored) > 5 else ''}")
+        commit_paths = [r for r in commit_paths if r not in ignored]
     attrib = attribution(project, cfg)
     message = commit_message(task_id, row.description, run_id, attrib)
     try:

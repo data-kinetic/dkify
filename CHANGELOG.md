@@ -4,6 +4,12 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **A task's commit covers what the gates changed, and a rollback puts the sync record back.** A declared file a gate
+  rewrites (a lockfile) lands with the task instead of being left uncommitted (#962); a declared path dkify does not
+  own (a gitignored render) is named and left out, so `git add` can never fail a commit after the gates passed (#960);
+  a red verify restores `.dk/.sync.json` with the renders it puts back, so the next `sync` does not refuse the tree as
+  hand-edited (#964); and a `[intent:verify]` row is documented in `/dk-tasks` with the evidence pre-check in
+  `/dk-plan` (#833).
 - **The routine set is complete: `dk-routine-factory`, `dk-routine-system` and `dk-routine-reliability` ship, and
   `.dk/docs/dkify.md` names all of them.** The three are skill-driven routines with a ceiling in `CEILINGS` and no
   built-in runner, like `dk-routine-security`: the skill drives `dkify routine begin|source|finding|action|finish`
