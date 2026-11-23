@@ -1031,9 +1031,12 @@ def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interva
             f"enqueue with the repository's merge method (attempt {attempt} of {MAX_ATTEMPTS})",
             f"wait until it merges (timeout {timeout_s or 'none'} s), then read the PR and its run back"]
     emit.event("land.plan", "plan: " + "; ".join(plan), plan=plan, attempt=attempt, head=head)
+    title = f"{feature}: {_spec_title(fdir)}"[:120]
+    # #987: a repository without a review template is refused *before* the push, not after it: the branch was moved
+    # and nothing could be opened, which left a landing half-done for a reason that was knowable up front.
+    body = _pr_body(project, fdir, base, head, attempt) if (view is None or dry_run) else None
     if dry_run:
-        title = f"{feature}: {_spec_title(fdir)}"[:120]
-        return {"dry_run": True, "title": title, "body": _pr_body(project, fdir, base, head, attempt),
+        return {"dry_run": True, "title": title, "body": body,
                 "base": base, "head": head, "attempt": attempt, "needs_push": needs_push,
                 "pr": (view or {}).get("number")}
     if not yes:
@@ -1050,9 +1053,7 @@ def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interva
             raise Refused(f"git push -u origin {branch} failed (exit {code}): {err.strip()[-800:]}")
         emit.event("land.push", f"pushed {branch} at {head[:7]}", branch=branch, head=head)
     if view is None:
-        title = f"{feature}: {_spec_title(fdir)}"[:120]
-        body = _pr_body(project, fdir, base, head, attempt)
-        url = str(_gh("pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body) or "")
+        url = str(_gh("pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body or "") or "")
         number = int(m[1]) if (m := re.search(r"/pull/(\d+)", url)) else None
         if number is None:
             raise Refused(f"gh pr create did not name the new PR (got {url!r})")

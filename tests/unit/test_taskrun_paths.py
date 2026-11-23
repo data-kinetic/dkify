@@ -54,3 +54,13 @@ def test_a_lane_names_what_the_lead_checkout_already_changed(tmp_path: Path, mon
     assert taskrun.lead_edits(lane, ["src/a.py", "src/b.py"]) == ["src/a.py"]
     monkeypatch.delenv("DKIFY_SWARM_RUN")
     assert taskrun.lead_edits(lane, ["src/a.py"]) == []  # outside a swarm lane there is no lead to compare with
+
+
+def test_an_omp_session_that_also_carries_claudecode_is_recorded_as_omp(monkeypatch) -> None:
+    """#974: an attempt run by omp was attributed to claude because the shell carried both agents' variables."""
+    monkeypatch.delenv("DKIFY_AGENT", raising=False)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    monkeypatch.setenv("OMP_SESSION_ID", "01a1b380")
+    assert taskrun.detect_agent() == "omp"
+    monkeypatch.delenv("OMP_SESSION_ID")
+    assert taskrun.detect_agent() == "claude"

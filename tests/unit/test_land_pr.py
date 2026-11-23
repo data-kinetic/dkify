@@ -489,3 +489,15 @@ def test_a_missing_template_refuses_rather_than_inventing_a_body(repo, fake_gh) 
     assert land.cmd_pr(argparse.Namespace(feature="019", yes=True, timeout="45m", dry_run=True)) == 2
 
     assert pushed(origin) is None, "a refusal pushes nothing"
+
+
+def test_a_missing_template_refuses_before_the_push(repo, fake_gh, monkeypatch) -> None:
+    """#987: the branch was pushed and only then refused for the template the repository did not have."""
+    import argparse
+
+    root, fdir, origin = repo
+    (root / ".github" / "pull_request_template.md").unlink()
+    fake_gh(scenario(root, views=[], checks=[], runs=[]))
+    monkeypatch.chdir(root)
+    assert land.cmd_pr(argparse.Namespace(feature="019", yes=True, timeout="45m", dry_run=False)) == 2
+    assert pushed(origin) is None, "a refusal pushes nothing"

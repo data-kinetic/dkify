@@ -148,12 +148,14 @@ def settings(cfg: dict) -> dict:
 def detect_agent() -> str:
     if explicit := os.environ.get("DKIFY_AGENT"):
         return explicit
+    # #974: OMP sets its own variables and Claude Code cannot set OMP's, so an OMP session that also carries
+    # CLAUDECODE (a wrapper, an inherited shell) is recorded as omp — the outermost agent owns the attempt.
+    if os.environ.get("OMP") or os.environ.get("OMP_SESSION_ID"):
+        return "omp"
     if os.environ.get("CLAUDECODE") or os.environ.get("CLAUDE_CODE_ENTRYPOINT"):
         return "claude"
     if any(k.startswith("CODEX_") for k in os.environ):
         return "codex"
-    if os.environ.get("OMP") or os.environ.get("OMP_SESSION_ID"):
-        return "omp"
     return "unknown"
 
 

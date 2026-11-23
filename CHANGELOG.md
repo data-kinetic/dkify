@@ -4,6 +4,10 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **A landing refuses before it pushes, and an OMP session is attributed to OMP.** `land pr` renders the review body
+  before any push, so a repository without `.github/pull_request_template.md` is stopped with nothing moved (#987); and
+  `detect_agent` prefers OMP's own variables over `CLAUDECODE`, which a wrapper or an inherited shell can carry into
+  an OMP session (#974).
 - **Six reports that could not be believed, from a replayed gate to an unpinned action.** `platform-compat.yml` pins
   every action by SHA, reads `.github/dkify-tools.json` before `.github/dkify.pin`, and waits on the boot process so its
   exit is evidence rather than a timeout (#859); `app check` says when the packaged schema is not the tag the app pins
