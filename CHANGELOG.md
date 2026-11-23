@@ -4,6 +4,12 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **One identity for an intent and its feature, and an allocator that sees every worktree.** `feature new --brief`
+  carries the brief's own number when that number is free, so an intent 026 no longer creates feature 024 (#975, #988);
+  a branch whose name merely contains a number — `docs/062-log-contract` — no longer holds 062 forever (#986); a
+  sibling worktree's uncommitted intent owns its number, so `intent create` cannot reallocate it (#976); and a
+  project-owned `dk-` alias is accepted under the same `[marketplace] dk_names = true` the `dk-` name already honoured
+  (#951).
 - **A proven-landed row is reconciled, and two parallel verifies stop colliding.** `dkify task tick <T>` ticks a row
   whose latest attempt records a done or merged commit that the default branch contains, and refuses anything less —
   the verb the closeout routine's `landed-but-unticked` finding names (#941). `tasks.md` joins the union-merge set, so

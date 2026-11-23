@@ -383,8 +383,26 @@ def numbers(project: Path) -> int | None:
             refs.append(sha)
     for ref in dict.fromkeys(refs):
         seen += (paths.git(project, "ls-tree", "--name-only", f"{ref}:.dk/intents") or "").split()
+    for other in other_worktrees(project):  # #976: an intent sat untracked in a sibling worktree and was reallocated
+        tree_there = other / ".dk" / "intents"
+        if tree_there.is_dir():
+            seen += [path.name for path in tree_there.glob("*.md")]
     found = [int(match[1]) for name in [*seen, *names] if (match := NUMBER.match(name))]
     return max(found) if found else None
+
+
+def other_worktrees(project: Path) -> list[Path]:
+    """Every worktree of this clone except `project` itself: a sibling's uncommitted intent still owns its number."""
+    listed = paths.git(project, "worktree", "list", "--porcelain")
+    here = project.resolve()
+    out: list[Path] = []
+    for line in (listed or "").splitlines():
+        if not line.startswith("worktree "):
+            continue
+        path = Path(line[len("worktree "):].strip())
+        if path.resolve() != here:
+            out.append(path)
+    return out
 
 
 def next_number(project: Path) -> int:

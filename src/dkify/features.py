@@ -94,7 +94,24 @@ def slugify(text: str) -> str:
     return re.sub(r"-{2,}", "-", slug)[:48].strip("-")
 
 
-FEATURE_REF = re.compile(r"(?:^|/)(\d{3})-[a-z0-9]")
+# #986: a name is a feature's own only when the WHOLE name is one — `docs/062-log-contract` merely contains a number,
+# and counting it held 062 forever after the branch merged.
+FEATURE_REF = re.compile(r"^(\d{3,})-[a-z0-9][a-z0-9-]*$")
+
+
+def brief_number(brief: Path | None) -> int | None:
+    """The intent's own number from its frontmatter (#975, #986, #988): one identity for the brief and its feature."""
+    if brief is None:
+        return None
+    try:
+        text = brief.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    head = text.split("---", 2)
+    if len(head) < 3:
+        return None
+    found = re.search(r"(?m)^id:\s*\"?(\d{3,})\"?\s*$", head[1])
+    return int(found.group(1)) if found else None
 
 
 def check_brief(brief: Path) -> None:
@@ -130,7 +147,7 @@ def taken_numbers(project: Path) -> list[int]:
             refs.append(sha)
     for ref in dict.fromkeys(refs):
         names += (paths.git(project, "ls-tree", "--name-only", f"{ref}:.dk/specs") or "").split()
-    return [int(m[1]) for n in names if (m := FEATURE_REF.search(n))]
+    return [int(m[1]) for n in names if (m := FEATURE_REF.match(n))]
 
 
 def create(project: Path, short_name: str, *, branch: bool = True, brief: Path | None = None) -> dict:
@@ -145,7 +162,14 @@ def create(project: Path, short_name: str, *, branch: bool = True, brief: Path |
     if not slug:
         raise FeatureError(f"{short_name!r} has no usable characters for a feature name")
     numbers = [int(f.split("-", 1)[0]) for f in all_features(project)] + taken_numbers(project)
-    name = f"{(max(numbers) + 1) if numbers else 1:03d}-{slug}"
+    wanted = brief_number(brief)
+    if wanted is not None and wanted not in numbers:
+        name = f"{wanted:03d}-{slug}"  # the feature is the intent's work: it carries the intent's number (#975, #988)
+    else:
+        if wanted is not None:
+            emit.warn(f"{brief} is intent {wanted}, and {wanted:03d} is already a feature number here: "
+                      f"allocating the next free one")
+        name = f"{(max(numbers) + 1) if numbers else 1:03d}-{slug}"
     directory = specs_dir(project) / name
     if branch and paths.git_root(project) is None:
         emit.warn(f"{project} is not a git repository: creating {name} without a branch "

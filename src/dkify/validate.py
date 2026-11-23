@@ -514,8 +514,11 @@ def reserved_reason(name: str, core: frozenset[str], *, harness: bool) -> str | 
         return "is a core command"
     if name.startswith("dk-") and not getattr(core, "allow_dk", False):
         return "is reserved for core and DK's own harnesses (dk-*); see `dkify config explain marketplace.dk_names`"
-    if name in {n[3:] for n in core if n.startswith("dk-")}:
-        return f"is a core verb (the bare alias of dk-{name})"
+    if name in {n[3:] for n in core if n.startswith("dk-")} and not getattr(core, "allow_dk", False):
+        # #951: the bare alias is the same reservation as the dk-* name it stands for, so the same declared escape
+        # applies — a marker repo that ships `dk-mega` ships `mega` with it.
+        return (f"is a core verb (the bare alias of dk-{name}); a project that owns both declares "
+                "`[marketplace] dk_names = true`")
     if harness and name in RESERVED_PLUGIN_NAMES:
         return "is reserved for a plugin"
     return None
