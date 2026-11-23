@@ -19,6 +19,9 @@ def git(cwd: Path, *args: str) -> str:
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch) -> Path:
+    for key, value in (("GIT_AUTHOR_NAME", "t"), ("GIT_AUTHOR_EMAIL", "t@example.com"),
+                       ("GIT_COMMITTER_NAME", "t"), ("GIT_COMMITTER_EMAIL", "t@example.com")):
+        monkeypatch.setenv(key, value)  # `task tick` commits with its own git call: CI has no global identity
     root = tmp_path / "proj"
     (root / ".dk" / "specs" / FEATURE).mkdir(parents=True)
     (root / ".dk" / "specs" / FEATURE / "tasks.md").write_text(TASKS)

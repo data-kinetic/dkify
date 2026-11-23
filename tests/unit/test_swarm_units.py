@@ -153,6 +153,9 @@ def test_a_lane_that_expanded_only_its_own_row_is_adopted(tmp_path: Path) -> Non
         return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
 
     run("init", "-q", "-b", "main")
+    # a merge reads the committer identity from the repository, not from `-c` on the commit commands
+    run("config", "user.name", "t")
+    run("config", "user.email", "t@e")
     tasks = ("# Tasks\n\n## Phase 1 — Core\n\n- [ ] T001 Add calc — `calc.py`\n- [ ] T002 More — `more.py`\n")
     (repo / "tasks.md").write_text(tasks)
     run("add", "-A")
