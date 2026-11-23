@@ -370,7 +370,9 @@ def run(project: Path) -> list[dict]:
 
 
 _REQ = re.compile(r"\*\*((?:FR|SC)-\d+)\*\*")
-_CITE = re.compile(r"\b(FR|SC)-(\d+)(?:\s*(?:\u2013|-|\.\.)\s*\1-(\d+))?")
+# #747: a citation may name the feature it belongs to — `005 FR-015` — which is what lets two features share an id.
+_CITE = re.compile(r"\b(?:(?P<feat>\d{3})\s+)?(?P<kind>FR|SC)-(?P<start>\d+)"
+                   r"(?:\s*(?:\u2013|-|\.\.)\s*(?P<kind2>FR|SC)-(?P<end>\d+))?")
 
 
 def trace(project: Path, feature: str | None = None) -> dict:
@@ -391,18 +393,26 @@ def trace(project: Path, feature: str | None = None) -> dict:
         if cur:
             reqs[cur] += line + "\n"
     cited: set[str] = set()
+    qualified: set[tuple[str, str]] = set()  # (feature, id): a citation that names its feature wins over a bare one
     for root, dirs, files in os.walk(project):
         dirs[:] = [d for d in dirs if d not in _SKIP]
         for f in files:
             if any(fnmatch.fnmatch(f, g) for g in _TESTS) or "tests" in Path(root).relative_to(project).parts and f.endswith(".py"):
                 text = (Path(root) / f).read_text(errors="replace")
                 for m in _CITE.finditer(text):
-                    a, b = int(m.group(2)), int(m.group(3) or m.group(2))
-                    cited.update(f"{m.group(1)}-{n:0{len(m.group(2))}d}" for n in range(a, max(a, b) + 1))
+                    a, b = int(m.group("start")), int(m.group("end") or m.group("start"))
+                    width = len(m.group("start"))
+                    ids = {f"{m.group('kind')}-{n:0{width}d}" for n in range(a, max(a, b) + 1)}
+                    if m.group("feat"):
+                        qualified.update((m.group("feat"), rid) for rid in ids)
+                    else:
+                        cited.update(ids)
     covered, exempt, uncovered = [], {}, []
     for rid, body in sorted(reqs.items()):
         doc, manual = re.search(r"\[DOC:\s*([^\]]*)\]", body), re.search(r"\[MANUAL:\s*([^\]]*)\]", body)
-        if rid in cited:
+        here = fdir.name[:3]
+        claimed = {f for f, rid_ in qualified if rid_ == rid and f != here}
+        if (here, rid) in qualified or (rid in cited and not claimed):
             covered.append(rid)
         elif doc and doc.group(1).strip() and (project / doc.group(1).strip()).exists():
             exempt[rid] = "DOC: " + doc.group(1).strip()

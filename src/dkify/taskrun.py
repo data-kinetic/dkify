@@ -749,8 +749,8 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
         late = None
         try:
             with v.spans(f"plugin:{name}"):
-                os.environ["DK_CHANGED_FILES"] = str(delta)  # plugin_exec's env is os.environ's
-                got = install.plugin_exec(v.project, name, ["gate"], stdin=request, timeout=timeout)
+                got = install.plugin_exec(v.project, name, ["gate"], stdin=request, timeout=timeout,
+                                          env={"DK_CHANGED_FILES": str(delta)})  # #747: for this child only
         except proc.Signalled as exc:
             exc.why = f"plugin gate {name}: interrupted by {exc.name}"
             raise
@@ -772,7 +772,6 @@ def _plugin_gates(v: Verify, results: list) -> str | None:
                             "log": None, "reason": why, "outcome": "timeout" if late else "fail",
                             "command": f"dkify plugin exec {name} gate"})
             blocks.append(why)
-    os.environ.pop("DK_CHANGED_FILES", None)
     v.not_judged = {n: verdict + (f" ({why})" if why else "")
                     for n, (verdict, why) in runlog.unjudged(v.plugin_gates).items()}
     for name, why in v.not_judged.items():  # an exit-0 skip used to show only in tasks.jsonl

@@ -197,7 +197,10 @@ def task_states(project: Path, fdir: Path | None) -> list[dict]:
         out.append({"id": tid, "description": row.description, "files": row.files, "needs": row.needs,
                     "status": status, "reasons": s.reasons, "wave": waves.get(tid, 1), "phase": row.phase,
                     "lane": attempt.get("lane") or row.model, "outcome": attempt.get("outcome"),
-                    "attempts": counts.get(tid, 0), "done": row.done})
+                    "attempts": counts.get(tid, 0), "done": row.done,
+                    # #883: an `[intent:verify]` row is a person's evidence check, and the nudge must be able to see
+                    # that before it advises `task verify` for one.
+                    "intent": row.intent})
     return out
 
 

@@ -348,8 +348,23 @@ def _set_updated(path: Path, day: str) -> None:
         tmp.replace(path)
 
 
-def sweep(project: Path, *, dry_run: bool = True) -> Report:
-    """Derive every intent's state; apply `status:` and `updated:` unless `dry_run`; report every change with evidence."""
+def pr_state(project: Path, number: int) -> str | None:
+    """A PR's state from `gh`, or None when gh cannot answer (#989): an unreadable PR proves nothing."""
+    from dkify import proc
+
+    try:
+        code, out, _, _ = proc.run(["gh", "pr", "view", str(number), "--json", "state", "-q", ".state"], cwd=project,
+                                   timeout=30)
+    except OSError:
+        return None
+    return out.decode(errors="replace").strip() if code == 0 else None
+
+
+def sweep(project: Path, *, dry_run: bool = True, github: bool = False) -> Report:
+    """Derive every intent's state; apply `status:` and `updated:` unless `dry_run`; report every change with evidence.
+
+    `github=True` adds one proof the refs cannot give (#989): an intent with no feature and no branch whose work landed
+    as pull requests, read through `gh`. Off by default — the sweep stays a tree-and-refs reader unless asked."""
     from dkify import intent
 
     directory = project / ".dk" / "intents"
@@ -384,6 +399,23 @@ def sweep(project: Path, *, dry_run: bool = True) -> Report:
                 cache[name] = evidence(project, name, default)
             found.append(cache[name])
         derived, lines, violation = derive(doc, found, names)
+        if not names:  # #989: a fix delivered by PRs has no feature folder for the refs to prove anything from
+            prs = sorted({int(n) for n in re.findall(r"#(\d+)", path.read_text(encoding="utf-8"))})
+            if prs and github:
+                seen = {n: pr_state(project, n) for n in prs}
+                unread = [n for n, s in seen.items() if s is None]
+                if unread:
+                    lines = [f"no feature and no branch; gh could not read "
+                             f"{', '.join(f'#{n}' for n in unread)}"] + lines
+                elif all(s == "MERGED" for s in seen.values()):
+                    derived = "complete"
+                    lines = [f"PRs {', '.join(f'#{n}' for n in prs)} merged (gh)"] + lines
+                else:
+                    open_prs = [f"#{n} {s.lower()}" for n, s in seen.items() if s != "MERGED"]
+                    lines = [f"PR(s) not merged: {', '.join(open_prs)}"] + lines
+            elif prs:
+                lines = ([f"no feature and no branch; {', '.join(f'#{n}' for n in prs)}: pass --github to read their "
+                          f"state"] + lines)
         numbering = [f"intent {iid} → feature {n} (the numbers differ; nothing is renamed)"
                      for n in names if (m := NUMBER.match(n)) and m[1] != iid]
         missing = [f"intent {iid}: feature {n} exists on no ref" for n, e in zip(names, found) if e is None]
@@ -430,7 +462,7 @@ def cmd_sweep(args) -> int:
         emit.event("error", "no intents: .dk/intents/ holds nothing to sweep", log=False)
         return 3
     try:
-        report = sweep(project, dry_run=bool(args.dry_run))
+        report = sweep(project, dry_run=bool(args.dry_run), github=bool(getattr(args, "github", False)))
     except SweepError as exc:
         emit.event("error", str(exc), log=False)
         return 2

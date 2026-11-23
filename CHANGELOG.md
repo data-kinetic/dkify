@@ -4,6 +4,17 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **The nudge stops quoting itself, `[intent:verify]` rows get no worker, a lane keeps its evidence, and a landing's
+  timeout says what the queue is doing.** A hook telemetry incident and the stop hook's own blocks are no longer
+  "unexplained" evidence, and a plan-gate block still is (#894); a runnable row's `intent` reaches the packet with a
+  rule that a `verify` row is a person's, so the advice is never `task verify` on one (#883); `swarm prepare` refuses
+  to put an `[intent:verify]` row in a worker wave and names it as hand-acceptance (#940); a fresh lane is seeded with
+  the lead's run records, and the mirror starts past them, so evidence from before the wave travels with the lane
+  (#942); `land pr`'s timeout reports the PR's `mergeStateStatus`, the merge-group run and that a replay is not a
+  merge (#973); `intent sweep --github` derives `complete` for an intent whose work landed as pull requests, and says
+  so when it cannot read them (#989); and `check --trace` accepts a feature-qualified citation (`005 FR-015`) and
+  prefers it over a bare id, while a plugin gate's `DK_CHANGED_FILES` is passed to that child instead of set in
+  `os.environ` (#747).
 - **One identity for an intent and its feature, and an allocator that sees every worktree.** `feature new --brief`
   carries the brief's own number when that number is free, so an intent 026 no longer creates feature 024 (#975, #988);
   a branch whose name merely contains a number — `docs/062-log-contract` — no longer holds 062 forever (#986); a

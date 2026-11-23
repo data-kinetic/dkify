@@ -635,6 +635,9 @@ def register(sub) -> None:
     sweep = actions.add_parser("sweep", help="derive every intent's status from the tree and the refs, and rewrite "
                                              "status: and updated: to match (exit 1 while anything changes)")
     sweep.add_argument("--dry-run", action="store_true", help="print every change with its evidence and write nothing")
+    sweep.add_argument("--github", action="store_true",
+                       help="also prove a PR-delivered intent: an intent with no feature and no branch whose named "
+                            "pull requests are all merged derives complete (reads gh; off by default)")
     sweep.set_defaults(fn=run_sweep)
     status = actions.add_parser("status", help="the board: every intent's state, the reserved numbers, the blockers and where "
                                                "to resume (JSON; --write renders .dk/intents/STATUS.md); with an ID, that "

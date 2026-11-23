@@ -505,6 +505,11 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
     else:
         waves, _ = view.graph.waves(cap, landed=view.landed, pending=pending)
         wave = [t for t in (waves[0] if waves else []) if t in runnable]
+        wave, hand = worker_wave(view, wave)
+        if hand:
+            emit.warn(f"{', '.join(hand)}: [intent:verify] row(s) are not a worker's — no lane was created. Verify "
+                      "them in this checkout (`dkify task verify <T>`) when the evidence exists, or defer them",
+                      tasks=hand)
     if not wave:
         emit.result({"feature": view.feature, "lanes": [], "awaiting_merge": view.ids(state.AWAITING)},
                     f"{view.feature}: nothing runnable" + (" in the current stage" if args.stage else "")
@@ -547,6 +552,7 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
         started = time.time()
         git(project, "worktree", "add", "-q", "-b", br, str(wt), base)
         _lane_config(project, wt, cfg)
+        seed_lane(project, m, wt)  # #942: evidence from before the wave travels with the lane, not away from it
         if not commands and (note := _link_node_modules(project, wt)):
             emit.event("swarm.lane_deps", f"  {tid}: {note}", run=run, task=tid)
         brief = rdir / tid / "brief.md"
@@ -603,6 +609,24 @@ def _copy_quiet(src, dst):
         raise
 
 
+def seed_lane(project: Path, m: dict, wt: Path) -> dict[str, int]:
+    """The lead's run records into a fresh lane (#942): a task verified before this wave is evidence the lane's state
+    machine must see, and the mirror starts past the seeded lines so none of them come back twice."""
+    src, dst = runlog.runs_dir(project), runlog.runs_dir(wt)
+    if not src.is_dir() or src == dst:
+        return {}
+    offsets: dict[str, int] = {}
+    dst.mkdir(parents=True, exist_ok=True)
+    for name in ("tasks.jsonl", "events.jsonl"):
+        origin = src / name
+        if origin.is_file():
+            (dst / name).write_bytes(origin.read_bytes())
+            offsets[name] = len(origin.read_text(encoding="utf-8", errors="replace").split("\n")[:-1])
+    if offsets:
+        runlog.write_json(dst / m["run"] / "seed.json", offsets)
+    return offsets
+
+
 def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
     """Copy the lane's `.dk/runs/` into the lead's: new attempt/event lines are appended (an
     offset file makes it idempotent), attempt directories are copied."""
@@ -612,6 +636,9 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
     dst = runlog.runs_dir(project)
     marker = dst / m["run"] / tid / "mirror.json"
     offsets = json.loads(marker.read_text()) if marker.is_file() else {}
+    if not offsets:  # #942: the lane was seeded from the lead, so the seed's length is where its own lines start
+        seed = runlog.runs_dir(wt) / m["run"] / "seed.json"
+        offsets = json.loads(seed.read_text()) if seed.is_file() else {}
     for name in ("tasks.jsonl", "events.jsonl"):
         path = src / name
         if not path.is_file():
@@ -919,6 +946,13 @@ def pr(project: Path, m: dict, *, ready: bool = False) -> int:
     emit.result({"run": m["run"], "branch": branch, "url": url, "draft": True},
                 f"swarm {m['run']}: draft PR for {branch}: {url}")
     return 0
+
+
+def worker_wave(view, wave: list[str]) -> tuple[list[str], list[str]]:
+    """(#940) `[intent:verify]` rows are hand-acceptance: a person or an operator sign-off carries them, so no worker
+    lane is created for one. The rows stay in `tasks.md`; they are named back to the lead instead."""
+    hand = [t for t in wave if getattr(view.tasks[t].row, "intent", "") == "verify"]
+    return [t for t in wave if t not in hand], hand
 
 
 def run_status(*, retained: list, unmerged: list, needs: bool, verdict: dict | None) -> str:

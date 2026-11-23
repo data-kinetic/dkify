@@ -1099,7 +1099,15 @@ def pr(project: Path, fdir: Path, *, yes: bool, timeout_s: float | None, interva
         return _landed(project, fdir, view, head, run if verdict == ACCEPTED else None)
     if code == watch.TIMEOUT:
         save_state(fdir, pr=number, head=head, attempt=attempt, state="waiting", run=run_id)
-        raise Refused(f"timed out waiting for #{number} to merge; replay on {head[:7]}: {verdict}; run `dkify land pr` again to resume", 4)
+        # #973: "accepted replay" and a CLEAN base read as success. A timeout means the queue has not merged the PR;
+        # say what it is doing instead, and never let a replay stand in for a merge.
+        where = str(view.get("mergeStateStatus") or "unknown").upper()
+        group = [r for r in (runs if isinstance(runs, list) else []) if r.get("event") == "merge_group"]
+        raise Refused(f"timed out waiting for #{number} to merge: the queue has not merged it. "
+                      f"PR is {view.get('state') or 'open'} with mergeStateStatus {where}; "
+                      + (f"merge-group run {group[0].get('status')} on this head" if group else "no merge-group run on this head")
+                      + f". The replay on {head[:7]} is {verdict}, which is not a merge. "
+                      "Run `dkify land pr` again to resume", 4)
     if verdict == RED:
         job, step = failing_gate(run_id) if run_id else (None, None)
         log = save_log(project, feature, run_id) if run_id else None

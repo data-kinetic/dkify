@@ -218,6 +218,8 @@ def test_the_timeout_keeps_the_wait_resumable(repo, fake_gh) -> None:
     with pytest.raises(land.Refused) as caught:
         land.pr(root, fdir, yes=True, timeout_s=0.001)
     assert caught.value.code == 4 and "timed out" in str(caught.value)
+    # #973: the timeout says the queue has not merged it, and never presents the replay as acceptance
+    assert "the queue has not merged it" in str(caught.value) and "is not a merge" in str(caught.value)
     assert json.loads((fdir / "memory" / "land.json").read_text())["state"] == "waiting"
 
 

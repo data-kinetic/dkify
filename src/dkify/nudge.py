@@ -105,10 +105,7 @@ def build_packet(project: Path, fdir: Path | None, light: dict | None = None) ->
         if len(failures) >= 3:
             break
     events = [{k: v for k, v in e.items() if k in ("ts", "event", "message", "task", "feature")}
-              for e in read_runs(project, "events.jsonl", EVENTS_TAIL) if not str(e.get("event", "")).startswith("nudge")
-              and not (e.get("event") == "hook.block" and e.get("hook") == "stop")  # its own nudges
-              and not (e.get("event") == "incident" and e.get("kind") == "hook_slow")  # its own telemetry
-              and e.get("event") != "swarm.stash"][-20:]  # an older dkify's stash advice: dkify never stashes (825)
+              for e in read_runs(project, "events.jsonl", EVENTS_TAIL) if not own_event(e)][-20:]
     findings = []
     watch_dir = runs(project) / "watch"
     for path in sorted(watch_dir.glob("*.jsonl")) if watch_dir.is_dir() else []:
@@ -121,7 +118,7 @@ def build_packet(project: Path, fdir: Path | None, light: dict | None = None) ->
         "feature": feature,
         "stage": light["stage"],
         "next_action": light["next_action"],
-        "runnable": [{k: t[k] for k in ("id", "description", "files", "status", "attempts")}
+        "runnable": [{k: t[k] for k in ("id", "description", "files", "status", "attempts", "intent")}
                      for t in states if t["status"] in ("runnable", "failed")][:10],
         "counts": {s: sum(1 for t in states if t["status"] == s) for s in {t["status"] for t in states}},
         "failures": failures,
@@ -132,6 +129,16 @@ def build_packet(project: Path, fdir: Path | None, light: dict | None = None) ->
         "_stage_rows": light["_stage_rows"],
         "_signoff_pending": light["_signoff_pending"],
     }
+
+
+def own_event(event: dict) -> bool:
+    """dkify's own machinery, never evidence of a stall (#894): the nudge's own events, its **stop** hook's blocks, any
+    hook telemetry (a slow tag-gate is a finding about dkify, and citing it back as "unexplained" is circular), and an
+    older dkify's stash advice (825: dkify never stashes). Another hook's block is a real finding about the project."""
+    return (str(event.get("event", "")).startswith("nudge")
+            or (event.get("event") == "hook.block" and event.get("hook") == "stop")
+            or (event.get("event") == "incident" and str(event.get("kind", "")).startswith("hook"))
+            or event.get("event") == "swarm.stash")
 
 
 def packet_hash(packet: dict) -> str:

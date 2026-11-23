@@ -366,7 +366,8 @@ def child_env(source: Mapping[str, str], *, connected: bool) -> tuple[dict[str, 
 
 
 def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None = None,
-                timeout: float | None = None, kind: str | None = None) -> int | tuple[int, str]:
+                timeout: float | None = None, kind: str | None = None,
+                env: dict[str, str] | None = None) -> int | tuple[int, str]:
     """Run the plugin's runtime entry with `uv run --project <copy>` in its own environment,
     as a child process; never inside dkify. The runtime is copied out of the (hashed) cache
     once per sha, so uv's venv and lockfile never alter the cached entry. uv and all it starts
@@ -418,6 +419,7 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
     # The runtime's own requires-python picks its interpreter (dk-core: <3.13, dkify: 3.14). Connected to DK-OS
     # (its egress marker, a worktree's in its main checkout), no plugin gets an OpenRouter key: D034, as nudges.
     connected = (config.ops_dir(project) / "egress.json").is_file()
+    extra = dict(env or {})  # the caller's own variables (#747): passed to the child, never set in os.environ
     env, dropped = child_env(os.environ, connected=connected)
     if dropped:
         emit.event("plugin.env", "", name=name, dropped=dropped, log=True)  # names, never values
@@ -428,6 +430,7 @@ def plugin_exec(project: Path, name: str, args: list[str], *, stdin: str | None 
                 "UV_PROJECT_ENVIRONMENT": str(runtime / ".venv"),  # DKIFY_BIN: this dkify, not PATH's (#516)
                 "DKIFY_BIN": str(shim) if shim.is_file() else (shutil.which("dkify") or sys.argv[0])})
     env.update(gitsrc.credential_env(env))
+    env.update(extra)
     tail = [kind, *args] if kind is not None else list(args)  # the kind is always argv[1]
     argv = [uv, "run", "--quiet", "--project", str(runtime), script, *tail]
     emit.event("plugin.exec", "", name=name, entry=entry.runtime["entry"], log=True)

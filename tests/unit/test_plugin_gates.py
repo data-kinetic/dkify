@@ -27,7 +27,7 @@ def fake_exec(monkeypatch):
     calls = []
 
     def install_fake(reply):
-        def fake(project, name, args, *, stdin=None, timeout=None):
+        def fake(project, name, args, *, stdin=None, timeout=None, env=None):
             calls.append({"name": name, "args": args, "request": json.loads(stdin), "timeout": timeout})
             if isinstance(reply, BaseException):
                 raise reply
@@ -52,8 +52,8 @@ def test_a_passing_plugin_gate_records_its_verdict(tmp_path, fake_exec):
 def test_plugin_gates_get_the_task_delta_in_DK_CHANGED_FILES(tmp_path, monkeypatch):
     seen = {}
 
-    def fake(project, name, args, *, stdin=None, timeout=None):
-        seen["env"] = os.environ.get("DK_CHANGED_FILES")
+    def fake(project, name, args, *, stdin=None, timeout=None, env=None):
+        seen["env"] = (env or {}).get("DK_CHANGED_FILES")  # #747: passed to the child, never set in os.environ
         seen["files"] = json.loads(Path(seen["env"]).read_text())
         seen["request"] = json.loads(stdin)
         return 0, "{}"
