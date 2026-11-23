@@ -543,6 +543,12 @@ def begin(project: Path, task_id: str, feature: str | None) -> int:
     feature_name = spec_dir.name
     if paths.git_root(project) is None:
         raise TaskError("not a git repository; the implement loop commits and rolls back with git")
+    stray = lead_edits(project, row.files)  # #840: the work would land in the lead checkout, which nothing verifies
+    if stray:
+        emit.warn(f"{task_id}: the lead checkout already has changes to {', '.join(stray[:5])}"
+                  f"{' …' if len(stray) > 5 else ''} since this wave was cut. Your tools may be resolving paths there: "
+                  "work inside this worktree, and put those changes back with `git checkout --` in the lead before "
+                  "verifying", task=task_id, files=stray)
     opened = open_tasks(project)
     if task_id in opened:
         pointer = opened[task_id]
@@ -831,6 +837,27 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
                  "attempt_ref": attempt_ref, "rollback": "refused" if refused else "done", "diff": line.get("diff"),
                  "jev": v.jev, "not_judged": v.not_judged}, nxt)
     return 1
+
+
+def lead_edits(project: Path, declared: list[str]) -> list[str]:
+    """#840: a lane worker whose tools resolve a relative path against the lead checkout edits a tree nothing verifies.
+    At `task begin` inside a prepared swarm lane, name the declared files the lead worktree already has modified since
+    the wave was cut, so the worker can stop before its work lands in the wrong place."""
+    run = os.environ.get("DKIFY_SWARM_RUN") or ""
+    lead = paths.connection_root(project)
+    if not run or lead == project or not declared:
+        return []
+    try:
+        base = json.loads((runlog.runs_dir(lead) / run / "swarm.json").read_text()).get("base") or ""
+    except (OSError, ValueError):
+        return []
+    if not base:
+        return []
+    try:
+        moved = sorted(_z(str(git(lead, "diff", "--name-only", "-z", "--no-renames", "--relative", base, check=False))))
+    except gates.GitError:
+        return []
+    return declared_touched(declared, moved)[0]
 
 
 def in_lane(project: Path, task_id: str) -> bool:

@@ -4,6 +4,15 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **Six reports that could not be believed, from a replayed gate to an unpinned action.** `platform-compat.yml` pins
+  every action by SHA, reads `.github/dkify-tools.json` before `.github/dkify.pin`, and waits on the boot process so its
+  exit is evidence rather than a timeout (#859); `app check` says when the packaged schema is not the tag the app pins
+  (#871); a passing gate whose output says `FULL TURBO` warns that it replayed a cache instead of running (#877);
+  `doctor` refuses a bare omp lane model, which omp answers from the agent's own account — the `gpt-5.5` refusal
+  (#742); `stage-evidence.sh` reads runs through the REST route, which every `gh` has (#886); and `task begin` inside a
+  swarm lane names the declared files the lead checkout has already changed, so a worker whose tools resolve paths
+  there finds out before its work lands in a tree nothing verifies (#840). `dkify.md` documents the machine-wide gate
+  budget and the whole-budget lever that serialises a full suite (#870).
 - **A hook that cannot run, a peer that will not sync, and a gate that timed out under load all say so.** `doctor`
   resolves every rendered hook's program and warns when it is gone (`doctor.hook-binary`), and a sync under a
   temporary `DKIFY_HOME` renders the portable `PATH="${DKIFY_HOME:-$HOME/.dk}/bin:$PATH" dkify` form instead of a path

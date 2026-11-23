@@ -77,6 +77,16 @@ dkify workflow run workflows/attention --stub     # gates only; no model is call
   `-- <args…>`, and a first argument the plugin does not declare as a kind, still pass raw arguments to its runtime
   entry.
 
+## The gate budget
+
+Every gate on the machine shares one slot budget (`[gates] budget`; 0 means half the cores), across projects, sessions
+and swarm lanes, in arrival order. A gate that asks for no `workers` asks for **all** of it, so it runs alone: that is
+how a full-suite gate is kept from fighting three parallel lanes for CPU, and it is a config decision, not a scheduler
+one — declare the suite as an extra gate without `workers` in a `preset = "none"` project, and every other gate waits
+its turn. A gate that finds no slot says so once and fails closed as `unavailable` rather than passing on a starved
+run; a gate that times out records the budget's state beside the timeout, so a loaded machine is not read as a slow
+gate.
+
 ## Routines
 
 The daily clean-up crew: scheduled skills outside the spec pipeline. Each routine has one job, one tier and one

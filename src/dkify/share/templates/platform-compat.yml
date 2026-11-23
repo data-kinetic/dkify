@@ -27,18 +27,26 @@ jobs:
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4  (PINACT: a tag can move)
 
       - name: dkify pin
         id: pin
         run: |
           set -euo pipefail
-          sha=$(grep -Ex '[0-9a-f]{40}' .github/dkify.pin 2>/dev/null | head -n 1 || true)
-          [ -n "$sha" ] || { echo "::error title=dkify::.github/dkify.pin names no 40-hex dkify commit; refusing to install a moving ref"; exit 1; }
+          # A hub repo pins the toolchain in .github/dkify-tools.json (any key naming dkify); a plain repo uses
+          # .github/dkify.pin. Whichever exists, a 40-hex commit is required and a moving ref is refused (#859).
+          sha=""
+          if [ -f .github/dkify-tools.json ]; then
+            sha=$(jq -r '[paths(scalars) as $p | select(($p | map(tostring) | join(".")) | test("dkify"; "i"))
+                         | getpath($p) | select(type == "string") | select(test("^[0-9a-f]{40}$"))] | first // empty' \
+                     .github/dkify-tools.json 2>/dev/null || true)
+          fi
+          [ -n "$sha" ] || sha=$(grep -Ex '[0-9a-f]{40}' .github/dkify.pin 2>/dev/null | head -n 1 || true)
+          [ -n "$sha" ] || { echo "::error title=dkify::neither .github/dkify-tools.json nor .github/dkify.pin names a 40-hex dkify commit; refusing to install a moving ref"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Check out dkify at the pinned commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4  (PINACT: a tag can move)
         with:
           repository: data-kinetic/dkify
           ref: ${{ steps.pin.outputs.sha }}
@@ -46,7 +54,7 @@ jobs:
           token: ${{ secrets.DKIFY_TOKEN || github.token }}
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
 
       - name: Install dkify (pinned)
         run: |
@@ -77,7 +85,7 @@ jobs:
       CHANNEL: ${{ matrix.channel.channel }}
       DATABASE_URL: postgresql://postgres@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4  (PINACT: a tag can move)
 
       - name: Setup
         run: "true"  # your toolchain here (e.g. `uv sync`, `pnpm install --frozen-lockfile`)
@@ -102,7 +110,14 @@ jobs:
           url="http://localhost:$(jq -r '.commands.readiness.port' <<<"$PLAN")$(jq -r '.commands.readiness.path' <<<"$PLAN")"
           [ -z "$migrate" ] || bash -c "$migrate"
           bash -c "$boot" > "${RUNNER_TEMP}/boot.log" 2>&1 &
+          boot_pid=$!  # its exit is evidence too: a boot that died is not a boot that was slow (#859)
           for _ in $(seq 1 120); do
+            if ! kill -0 "$boot_pid" 2>/dev/null; then
+              code=0; wait "$boot_pid" || code=$?
+              tail -n 50 "${RUNNER_TEMP}/boot.log"
+              echo "::error title=platform-compat::$CHANNEL: boot exited $code before $url answered"
+              echo "result=not-ready" >> "$GITHUB_OUTPUT"; exit 1
+            fi
             if curl -fsS -o /dev/null "$url"; then echo "result=ready" >> "$GITHUB_OUTPUT"; exit 0; fi
             sleep 1
           done
@@ -116,7 +131,7 @@ jobs:
             --arg image "$IMAGE" '{channel: $channel, tag: $plan.tag, platform_sha256: $plan.platform_sha256,
             image: $image, result: $result}' > "platform-compat-${CHANNEL}.json"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         if: always()
         with:
           name: platform-compat-${{ matrix.channel.channel }}

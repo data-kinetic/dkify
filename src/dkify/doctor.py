@@ -429,6 +429,14 @@ def _collect(project: Path | None, *, include_sync: bool) -> list[Finding]:
                   f"no model pinned for {agent} on lane(s) {', '.join(unpinned)}: those workers run the session's "
                   "model" + (", so escalation changes nothing" if len(unpinned) == len(lanes) else ""),
                   f"`dkify config set --machine lanes.<lane>.{agent} <model id>` for {', '.join(unpinned)}")
+            if agent == "omp":  # #742: omp resolves `provider/model`; a bare name goes to the agent's own account
+                bare = sorted({str((cfg.get("lanes", {}).get(lane) or {}).get("omp")) for lane in lanes
+                               if "/" not in str((cfg.get("lanes", {}).get(lane) or {}).get("omp") or "").strip()
+                               and str((cfg.get("lanes", {}).get(lane) or {}).get("omp") or "").strip()})
+                check("doctor.omp-model-shape", not bare, "warn",
+                      f"omp lane model(s) {', '.join(bare)} name no provider: omp resolves `provider/model` and a bare "
+                      "name is answered by the agent's own account, which is the `gpt-5.5` Codex refusal in the report",
+                      "pin `lanes.<lane>.omp` as `provider/model` (e.g. `openrouter/<vendor>/<model>`) in .dk/config.toml")
             rungs = {tuple((cfg.get("lanes", {}).get(r) or {}).get(k) for k in (agent, f"{agent}_effort")) for r in ("fast", "mid", "premium")}
             check("doctor.model-escalation-flat", unpinned or len(rungs) > 1, "warn", f"every {agent} lane (fast, mid, premium) runs {' '.join(filter(None, rungs.pop()))}"
                   f": escalation changes nothing (#763; set in {', '.join(sorted({origin.get(f'lanes.{r}.{agent}', '?') for r in ('fast', 'mid', 'premium')}))})",

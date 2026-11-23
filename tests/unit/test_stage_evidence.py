@@ -118,10 +118,12 @@ def evidence(tmp_path: Path, runs: str, state: str = "MERGED") -> subprocess.Com
     """share/scripts/stage-evidence.sh against a fake gh that answers with `runs` (TSV: status, conclusion, url)."""
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
+    # #886: the script reads runs through `gh api …/actions/runs?head_sha=`, which every gh has; the stub answers
+    # that route with the same TSV the old `gh run list` stub did, so this test still needs no jq.
     (bindir / "gh").write_text(f"""#!/bin/sh
-case "$1 $2" in
-  "pr view") [ {state} = MERGED ] && echo {"a" * 40}; true ;;
-  "run list") printf '{runs}' ;;
+case "$1" in
+  pr) [ {state} = MERGED ] && echo {"a" * 40}; true ;;
+  api) printf '{runs}' ;;
 esac
 """)
     (bindir / "gh").chmod(0o755)
@@ -140,14 +142,16 @@ def test_the_first_non_passing_run_decides(tmp_path):
 @pytest.mark.skipif(not __import__("shutil").which("jq"), reason="needs jq to run the script's own --jq filter")
 def test_a_dependabot_run_on_the_merge_sha_is_not_ci(tmp_path):
     """#773: the Closed-by line cited a 'Dependabot Updates' run (event `dynamic`) that shared the merge sha."""
-    runs = [{"status": "completed", "conclusion": "success", "url": "https://ci/dependabot", "event": "dynamic"},
-            {"status": "completed", "conclusion": "success", "url": "https://ci/real", "event": "push"}]
+    # the REST shape (#886): `html_url`, not the `url` that `gh run list --json` reports
+    runs = [{"status": "completed", "conclusion": "success", "html_url": "https://ci/dependabot", "event": "dynamic"},
+            {"status": "completed", "conclusion": "success", "html_url": "https://ci/real", "event": "push"}]
     bindir = tmp_path / "bin"
     bindir.mkdir()
     (bindir / "gh").write_text(f"""#!/bin/sh
-case "$1 $2" in
-  "pr view") echo {"a" * 40} ;;
-  "run list") while [ "$1" != --jq ]; do shift; done; echo '{json.dumps(runs)}' | jq -r "$2" ;;
+case "$1" in
+  pr) echo {"a" * 40} ;;
+  api) for a in "$@"; do last="$a"; done
+       echo '{json.dumps({"workflow_runs": runs})}' | jq -r "$last" ;;
 esac
 """)
     (bindir / "gh").chmod(0o755)

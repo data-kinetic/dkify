@@ -502,6 +502,10 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
                           command=command, reason=f"{gate.name}: interrupted by {exc.name}")
     ms = int((time.monotonic() - started) * 1000)
     combined = out + ("\n" if out and err else "") + err
+    if "FULL TURBO" in combined and code == gate.must_exit and not timed_out:  # #877: a replay is not an execution
+        emit.warn(f"{gate.name}: the output says FULL TURBO — a cached replay, not the tests running. The gate passed on "
+                  f"a cache hit: declare it with a cache-busting flag (e.g. `--force`) if a task's change must execute "
+                  f"here", gate=gate.name)
     if timed_out:
         code = -1
         err += f"\nTIMEOUT after {gate.timeout_s}s"

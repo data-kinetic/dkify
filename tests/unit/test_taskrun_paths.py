@@ -28,3 +28,29 @@ def test_changed_paths_are_project_relative_in_a_subtree(tmp_path: Path) -> None
     changes = taskrun.changes(sub, {"pre_sha": pre, "untracked": [], "dirty": {}}, ["src/a.py"], "new")
     assert changes.files == ["src/a.py"] and changes.tracked == ["src/a.py"]
     assert gates.working_changes(sub, pre) == ["src/a.py"]
+
+
+def test_a_lane_names_what_the_lead_checkout_already_changed(tmp_path: Path, monkeypatch) -> None:
+    """#840: a worker's relative paths resolved against the lead checkout, and the work landed where nothing verifies."""
+    import json
+
+    from dkify import paths, runlog
+
+    lead = tmp_path / "lead"
+    (lead / "src").mkdir(parents=True)
+    git(lead, "init", "-q", "-b", "main")
+    (lead / "src" / "a.py").write_text("x = 1\n")
+    git(lead, "add", "-A")
+    git(lead, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "base")
+    base = git(lead, "rev-parse", "HEAD")
+    (lead / "src" / "a.py").write_text("x = 2\n")  # the lead's own uncommitted change
+    run_log = runlog.runs_dir(lead) / "r1"
+    run_log.mkdir(parents=True)
+    (run_log / "swarm.json").write_text(json.dumps({"run": "r1", "base": base, "status": "prepared", "tasks": ["T1"]}))
+    monkeypatch.setenv("DKIFY_SWARM_RUN", "r1")
+    monkeypatch.setattr(paths, "connection_root", lambda p: lead)
+    lane = tmp_path / "lane"
+    lane.mkdir()
+    assert taskrun.lead_edits(lane, ["src/a.py", "src/b.py"]) == ["src/a.py"]
+    monkeypatch.delenv("DKIFY_SWARM_RUN")
+    assert taskrun.lead_edits(lane, ["src/a.py"]) == []  # outside a swarm lane there is no lead to compare with

@@ -21,6 +21,16 @@ SCHEMA_FILE = "dkav3.app.v1.schema.json"
 SCHEMA_SHA256 = "2c9be4e5957da3e8951ee0f5d18c513618334f911f83126a6cd50ff85b38862b"  # platform-v1.1.0 (role_identifiers; dk-alchemy-v3 platform-v1.1.0)
 COVERED = ("platform.json", SCHEMA_FILE)  # what a release's SHA256SUMS covers
 INCOMPLETE = ""  # release_index's key for a half-committed .dk/platform/: no tag can be trusted
+PACKAGED_PLATFORM_TAG = "platform-v1.1.0"  # the release whose schema this build vendors (SCHEMA_SHA256 above)
+
+
+def schema_mismatch_warning(pinned_tag: str | None) -> str:
+    """#871: with no committed `.dk/platform/`, the check uses this build's schema. Say when that is not the schema the
+    app pins, so a refusal is not read as the app being wrong — `app pin` is what brings the pinned one in."""
+    if not pinned_tag or pinned_tag == PACKAGED_PLATFORM_TAG:
+        return ""
+    return (f"validated against the packaged {PACKAGED_PLATFORM_TAG} schema, not {pinned_tag}: `dkify app pin` commits "
+            f"the pinned release's schema into .dk/platform/, and the check uses that one")
 MAX_SECRET_NAME = 128
 
 
@@ -160,6 +170,15 @@ def cmd_check(args: argparse.Namespace) -> int:
         return 2
     committed = project / ".dk" / "platform" / SCHEMA_FILE
     source = committed if committed.is_file() else paths.PACKAGE_SHARE / "contracts" / SCHEMA_FILE
+    if source != committed:
+        import tomllib
+
+        try:
+            pinned_tag = tomllib.loads(target.read_text(encoding="utf-8")).get("platform", {}).get("tag")
+        except (OSError, ValueError, tomllib.TOMLDecodeError):
+            pinned_tag = None
+        if note := schema_mismatch_warning(pinned_tag):
+            emit.warn(note)
     raw = source.read_bytes()
     if source != committed and hashlib.sha256(raw).hexdigest() != SCHEMA_SHA256:
         emit.event("error", f"vendored {SCHEMA_FILE} is not sha256 {SCHEMA_SHA256[:12]}", log=False)

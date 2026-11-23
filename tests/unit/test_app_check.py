@@ -188,3 +188,13 @@ def test_a_bare_list_release_index_is_read_and_a_malformed_one_is_a_usage_error(
         assert cli.main(["app", "check", "--releases", str(gh)]) == 2
         assert "Traceback" not in capsys.readouterr().err
     assert cli.main(["app", "check", "--releases", str(tmp_path / "missing.json")]) == 2
+
+
+def test_the_packaged_schema_says_when_it_is_not_the_pinned_one() -> None:
+    """#871: a v1.1 app was refused by the packaged v1.0 schema with nothing said about which schema ran."""
+    from dkify import app
+
+    assert app.schema_mismatch_warning(None) == ""
+    assert app.schema_mismatch_warning(app.PACKAGED_PLATFORM_TAG) == ""
+    note = app.schema_mismatch_warning("platform-v1.2.0")
+    assert "packaged" in note and "platform-v1.2.0" in note and "app pin" in note

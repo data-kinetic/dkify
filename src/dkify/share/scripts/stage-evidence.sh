@@ -13,8 +13,10 @@ set -eu
 pr=${1:?usage: stage-evidence.sh <PR number>}
 sha=$(gh pr view "$pr" --json state,mergeCommit --jq 'select(.state == "MERGED") | .mergeCommit.oid') || { echo "stage-evidence: gh could not read PR $pr" >&2; exit 2; }
 [ -n "$sha" ] || { echo "stage-evidence: PR $pr is not merged" >&2; exit 2; }
-runs=$(gh run list --commit "$sha" --json url,conclusion,status,event \
-  --jq '.[] | select(.event != "dynamic") | [.status, (.conclusion // ""), .url] | @tsv') || exit 2  # dynamic: Dependabot Updates, not CI (#773)
+# `gh run list --commit` is not in every gh (a 2.5x host refused it, #886): the REST route is. `{owner}/{repo}` is
+# filled from the checkout's remote by gh itself, so this works in a fork too.
+runs=$(gh api "repos/{owner}/{repo}/actions/runs?head_sha=$sha&per_page=100" \
+  --jq '.workflow_runs[] | select(.event != "dynamic") | [.status, (.conclusion // ""), .html_url] | @tsv') || exit 2  # dynamic: Dependabot Updates, not CI (#773)
 [ -n "$runs" ] || { echo "stage-evidence: no CI run on $sha; nothing to record" >&2; exit 2; }
 printf '%s\n' "$runs" | awk -F'\t' -v sha="$sha" -v now="$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
   BEGIN { split("success skipped neutral failure cancelled timed_out action_required startup_failure stale", d, " ")
