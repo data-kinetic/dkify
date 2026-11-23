@@ -4,6 +4,11 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **A proven-landed row is reconciled, and two parallel verifies stop colliding.** `dkify task tick <T>` ticks a row
+  whose latest attempt records a done or merged commit that the default branch contains, and refuses anything less —
+  the verb the closeout routine's `landed-but-unticked` finding names (#941). `tasks.md` joins the union-merge set, so
+  two lanes ticking their own rows merge instead of conflicting, and a feature's `memory/build.json` is machine-local
+  bookkeeping that a task never commits (#936).
 - **A landing refuses before it pushes, and an OMP session is attributed to OMP.** `land pr` renders the review body
   before any push, so a repository without `.github/pull_request_template.md` is stopped with nothing moved (#987); and
   `detect_agent` prefers OMP's own variables over `CLAUDECODE`, which a wrapper or an inherited shell can carry into

@@ -64,3 +64,32 @@ def test_an_omp_session_that_also_carries_claudecode_is_recorded_as_omp(monkeypa
     assert taskrun.detect_agent() == "omp"
     monkeypatch.delenv("OMP_SESSION_ID")
     assert taskrun.detect_agent() == "claude"
+
+
+def test_a_features_build_record_is_never_the_tasks_to_commit(tmp_path: Path) -> None:
+    """#936: two concurrent verifies both committed `memory/build.json`, so their merges conflicted on it."""
+    root = tmp_path / "repo"
+    (root / ".dk" / "specs" / "001-demo" / "memory").mkdir(parents=True)
+    git(root, "init", "-q", "-b", "main")
+    (root / ".dk" / "specs" / "001-demo" / "memory" / "build.json").write_text("{}\n")
+    git(root, "add", "-A")
+    git(root, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "setup")
+    pre = git(root, "rev-parse", "HEAD")
+    record = ".dk/specs/001-demo/memory/build.json"
+    (root / record).write_text('{"attempt": 2}\n')
+    changes = taskrun.changes(root, {"pre_sha": pre, "untracked": [], "dirty": {}}, [record], "new")
+    assert record in changes.touched and changes.files == []
+
+
+def test_a_parallel_tick_merges_instead_of_conflicting(tmp_path: Path) -> None:
+    """#936: two tasks ticking their own row each rewrote `tasks.md`; the scaffold marks it union-mergeable."""
+    import subprocess
+
+    from dkify import scaffold
+
+    root = tmp_path / "p"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+    scaffold.init(root, ["claude"])
+    attrs = (root / ".gitattributes").read_text()
+    assert ".dk/specs/*/tasks.md merge=union" in attrs

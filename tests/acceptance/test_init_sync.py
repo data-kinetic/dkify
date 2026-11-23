@@ -358,7 +358,8 @@ def test_memory_is_seeded_once_and_stays_the_projects(dk, make_repo):
     assert ".dk/memory/principles.md" in agents_block(repo) and ".dk/memory/lessons.md" in agents_block(repo)
 
 
-UNION = [".dk/memory/decisions.md merge=union", ".dk/memory/lessons.md merge=union"]
+UNION = [".dk/memory/decisions.md merge=union", ".dk/memory/lessons.md merge=union",
+         ".dk/specs/*/tasks.md merge=union"]  # #936: parallel ticks merge instead of conflicting
 
 
 def test_memory_logs_merge_by_union_and_the_users_attributes_stay(dk, make_repo):  # #706
@@ -369,7 +370,7 @@ def test_memory_logs_merge_by_union_and_the_users_attributes_stay(dk, make_repo)
     assert dk.ok("--json", "sync", cwd=repo).result()["changed"] == 0  # written once
     (repo / ".gitattributes").write_text("*.png binary\n" + UNION[1])  # theirs, one line gone, no final newline
     dk.ok("sync", cwd=repo)
-    assert (repo / ".gitattributes").read_text().splitlines() == ["*.png binary", UNION[1], UNION[0]]
+    assert (repo / ".gitattributes").read_text().splitlines() == ["*.png binary", UNION[1], UNION[0], UNION[2]]
     assert dk.ok("--json", "sync", cwd=repo).result()["changed"] == 0
     attr = git(repo, "check-attr", "merge", "--", ".dk/memory/decisions.md")
     assert attr.strip().endswith("merge: union")

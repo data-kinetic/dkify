@@ -96,7 +96,10 @@ def legacy_share_receipt(root: Path, packaged: Path, installed: dict) -> dict | 
 SYNC_RECORD = ".dk/.sync.json"
 CI_WORKFLOW = ".github/workflows/dk.yml"
 CI_PIN = ".github/dkify.pin"  # the data-kinetic/dkify commit CI_WORKFLOW installs (written with the commit dk.yml names)
-UNION_MERGE = (".dk/memory/decisions.md merge=union", ".dk/memory/lessons.md merge=union")  # .gitattributes (#706)
+UNION_MERGE = (".dk/memory/decisions.md merge=union", ".dk/memory/lessons.md merge=union",  # .gitattributes (#706)
+               # #936: two tasks verified in parallel each tick their own row; a union merge keeps both ticks instead of
+               # a conflict on the whole file. The same row twice is still a duplicate, and `dkify tasks` shows it.
+               ".dk/specs/*/tasks.md merge=union")
 PROJECT_CONFIG = """\
 # dkify project config. `dkify config` shows every value and which layer set it;
 # `dkify config explain <key>` says what a key does. Local-only values go in

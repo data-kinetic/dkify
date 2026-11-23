@@ -38,6 +38,9 @@ from dkify import emit, gates, paths, proc, runlog
 
 # Never committed as task work, never saved to an attempt ref, never rolled back.
 LOCAL_ONLY = (".dk/runs/", ".dk/config.local.toml", ".dk/.sync.json")  # this machine's, never committed
+#: Machine-local by suffix: a build's per-attempt bookkeeping (#936). Two verifies on one feature both wrote it, so
+#: the two commits collided on a file neither task's code is about.
+LOCAL_SUFFIXES = ("/memory/build.json",)
 PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".dk/memory/", ".dk/intents/", ".dk/plans/",
                   ".dk/bugs/", ".dk/packs/", ".dk/overrides/", ".dk/config.local.toml", ".dk/.sync.json")
 # Files `dkify sync` also writes (its marked block, hook entries, ignore lines, renders). They
@@ -396,7 +399,7 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None, undecl
 
     def owned(r: str) -> bool:  # pipeline and sync-managed files are the task's only when its row declares them
         if is_pipeline(r):  # a declared intent/legacy plan commits too; machine-local paths never do
-            return not r.startswith(LOCAL_ONLY) and bool(declared_touched(declared, [r])[0])
+            return not (r.startswith(LOCAL_ONLY) or r.endswith(LOCAL_SUFFIXES)) and bool(declared_touched(declared, [r])[0])
         return not is_sync_managed(r) or bool(declared_touched(declared, [r])[0])
 
     # Sync-managed files too: not this task's to commit, so not its to roll back either (#881 review)
@@ -1058,6 +1061,39 @@ def features_name(project: Path, feature: str) -> str:
         raise TaskError(str(exc)) from None
 
 
+def tick(project: Path, task_id: str, feature: str | None) -> int:
+    """`dkify task tick <T>` (#941): reconcile a row the record proves landed but nobody ticked. The proof is the
+    task's latest attempt's commit, contained in `origin`'s default branch; anything less is a claim, and a claim is
+    what `stage close --no-evidence` is for. Touches `tasks.md` alone and commits it."""
+    from dkify import config, state, tags, tasks
+
+    spec_dir, tasks_md, _parsed, row = load_row(project, feature, task_id)
+    if row.done:
+        emit.result({"task": task_id, "ticked": False, "already": True}, f"{task_id} is already ticked")
+        return 0
+    attempt = runlog.latest_by_task(project, spec_dir.name).get(task_id) or {}
+    sha = str(attempt.get("commit") or "")
+    if attempt.get("outcome") not in ("done", "merged") or not sha:
+        raise TaskError(f"{task_id}: no attempt records a done or merged commit, so nothing proves it landed "
+                        f"(`dkify tasks` says its state; a row that is not landed is not ticked by hand)")
+    base = tags.default_branch(project) or ""
+    if not base or not state.commits_in(project, f"origin/{base}", [sha]):
+        raise TaskError(f"{task_id}: {sha[:12]} is not in origin/{base or 'the default branch'}; a tick without proof "
+                        f"is a claim")
+    if not tasks.tick(tasks_md, task_id):
+        raise TaskError(f"{task_id}: {tasks_md.name} did not change; check the row's id")
+    cfg, _ = config.load(project)
+    rel = str(tasks_md.relative_to(project))
+    message = commit_message(task_id, f"reconciled: {sha[:12]} is in origin/{base}", runlog.new_run_id(),
+                             attribution(project, cfg))
+    git(project, "add", "--", rel)
+    git(project, "commit", "-q", "-F", "-", "--", rel, input=message.encode())
+    emit.event("task.tick", f"{task_id} ticked: {sha[:12]} is in origin/{base}", task=task_id, commit=sha)
+    emit.result({"task": task_id, "ticked": True, "commit": sha, "base": base},
+                f"{task_id} ticked: {sha[:12]} is in origin/{base} (tasks.md committed)")
+    return 0
+
+
 def rebegin(project: Path, task_id: str, feature: str | None) -> int:
     """Adopt the current HEAD as an open task's base without touching a file (#874). The commits made since
     `task begin` stay; verify then judges only what is still uncommitted. HEAD must descend from the old base."""
@@ -1268,6 +1304,8 @@ def _handler(action: str):
                 return begin(project, task_id, args.feature)
             if action == "rebegin":
                 return rebegin(project, task_id, args.feature)
+            if action == "tick":
+                return tick(project, task_id, args.feature)
             if action == "wait":
                 return wait(project, task_id, args.timeout)
             if action == "abandon" and args.forget:
@@ -1294,6 +1332,7 @@ def register(sub) -> None:
         "verify": "check the change, run the gates; green commits + ticks, red saves the attempt and rolls back",
         "abandon": "roll back what the task changed (the attempt is kept under refs/dkify/attempts/)",
         "rebegin": "adopt the current HEAD as an open task's base when commits landed since begin; touches no file",
+        "tick": "tick a row whose attempt records a commit the default branch contains (a reconciliation, not a skip)",
         "wait": "block until a running `task verify` records its attempt, then print it: exit 0 done, 1 not done, "
                 "2 no verify running or recorded (or it died), 4 timed out (run it again)",
     }
