@@ -94,6 +94,16 @@ def close(text: str, number: int, **kw) -> str:
     return stage.close_text(sf, sf.stage(number), **(defaults | kw))
 
 
+def test_a_later_close_never_marks_a_feature_done_with_an_earlier_stage_open():
+    """#827: closing Stage 3 while Stage 2 is open keeps the pointer on Stage 2 and the pipeline in progress."""
+    sf = stage.parse_text(LEGACY)
+    assert stage.next_pointer(sf, 3) == (2, "in-progress")
+    assert stage.next_pointer(sf, 2) == (3, "in-progress")
+    last_open = stage.parse_text(LEGACY.replace("## Stage 2 — Refresh endpoint + client ⏳",
+                                                "## Stage 2 — Refresh endpoint + client ✅"))
+    assert stage.next_pointer(last_open, 3) == (3, "done")
+
+
 def test_close_marks_advances_appends_and_ends_with_next_action():
     out = close(LEGACY, 2, pr="#12", merge_sha="abc123")
     sf = stage.parse_text(out)

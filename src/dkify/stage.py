@@ -381,9 +381,7 @@ def cmd_close(args) -> int:
                             "a ✅ without it is a claim: pass --no-evidence to close it as one", log=False)
         return 2
     landed = {s.id for s in rows if s.state == "landed"}
-    later = sorted(s.number for s in sf.stages if s.number > stage.number and not s.closed)
-    new_pointer = later[0] if later else stage.number
-    pipeline = "in-progress" if later else "done"
+    new_pointer, pipeline = next_pointer(sf, stage.number)
     stamp = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime())
     text = close_text(sf, stage, landed=landed, pointer=new_pointer, pipeline=pipeline,
                       prod_rows=prod_rows or [[SENTINEL, f"Stage {stage.number}", "—"]],
@@ -430,6 +428,14 @@ def pr_value(given: str | None, existing: str | None, project: Path) -> str | No
     if ident.startswith("github.com/") and ident.count("/") == 2:
         return f"https://{ident}/pull/{n}"
     return given
+
+
+def next_pointer(sf: StageFile, closing: int) -> tuple[int, str]:
+    """The pointer and pipeline state after closing stage `closing`: the earliest stage still open, in either
+    direction (#827). Closing a later stage while an earlier one is open keeps the pointer on the earlier one and the
+    pipeline `in-progress`; `done` is written only when no stage is left open."""
+    still_open = sorted(s.number for s in sf.stages if not s.closed and s.number != closing)
+    return (still_open[0] if still_open else closing), ("in-progress" if still_open else "done")
 
 
 def close_text(sf: StageFile, stage: Stage, *, landed: set[str], pointer: int, pipeline: str,

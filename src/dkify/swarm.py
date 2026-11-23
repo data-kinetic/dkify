@@ -583,7 +583,7 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
         if child.is_dir() and child.name not in ("current", "ops"):
             try:  # a nested `.git` is a repo of its own; a read-only copy from the last mirror is not an error
                 shutil.copytree(child, dst / child.name, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"),
-                                copy_function=_copy_quiet)
+                                copy_function=_copy_quiet, symlinks=True)  # #847: a link stays a link in the mirror
             except shutil.Error:
                 pass
     runlog.write_json(marker, offsets)

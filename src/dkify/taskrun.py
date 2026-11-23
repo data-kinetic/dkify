@@ -801,7 +801,8 @@ def _red(v: Verify, why: str, results: list, extra: dict | None = None) -> int:
         nxt = (f"red: {why}" + (f" — see {log}" if log else "") + ".\n"
                f"The tree is back where {task_id} started; the attempt is kept at {attempt_ref or '(nothing to keep)'}"
                f" (`git diff {snap['pre_sha'][:12]} {attempt_ref}` shows it).\n"
-               + (f"next: `git checkout {attempt_ref} -- .` brings the attempt back; fix it and run "
+               + (f"next: `git diff {snap['pre_sha'][:12]} {attempt_ref} | git apply` brings this task's change back "
+                  f"(a blanket `git checkout <ref> -- .` would revert unrelated work, #918); fix it and run "
                   if attempt_ref else "next: fix and run ")
                + f"`dkify task verify {task_id}` again, or `dkify task abandon {task_id}`")
     emit.result({"task": task_id, "outcome": "gate_failed", "run_id": run_id, "reason": why, "log": log,

@@ -111,6 +111,7 @@ def test_mirror_skips_nested_git_and_tolerates_read_only_files(tmp_path: Path) -
     obj.write_text("x")
     obj.chmod(0o444)
     (scratch / "ok.txt").write_text("1")
+    (scratch / "linked.txt").symlink_to(scratch / "ok.txt")  # #847: a link is copied as a link, not dereferenced
     (project / ".dk" / "runs").mkdir(parents=True)
     os.chmod(scratch / "ok.txt", 0o444)
     m = {"run": "r1"}
@@ -118,3 +119,4 @@ def test_mirror_skips_nested_git_and_tolerates_read_only_files(tmp_path: Path) -
     swarm.mirror(project, m, "T001", wt)  # the second copy lands on read-only files: no PermissionError
     out = project / ".dk" / "runs" / "att" / "scratch"
     assert (out / "ok.txt").read_text() == "1" and not (out / ".git").exists()
+    assert (out / "linked.txt").is_symlink() and (out / "linked.txt").read_text() == "1"

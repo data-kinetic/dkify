@@ -661,7 +661,13 @@ def cmd_list(args) -> int:
                 policy.append(f"forbid={gate.forbid_output}")
             emit.say(f"  {gate.name:<12} {gate.run}  (timeout {gate.timeout_s}s){scope}"
                      + (f"  {' '.join(policy)}" if policy else "") + f"  [{gate.source}]")
-    emit.result({"preset": chosen, "gates": [g.as_dict() for g in gates], "verify_timeout_ms": verify_timeout_ms(cfg, gates)})
+    required, capped = verify_timeout_ms(cfg, gates, wait=False), verify_timeout_ms(cfg, gates)
+    if required > capped:  # #780: the cap is real, so say it rather than advertise a timeout the gates overrun
+        emit.warn(f"the gates need {required // 1000}s but one shell call waits {capped // 1000}s: a foreground "
+                  "`dkify task verify` is moved to the background, and its result is read with `dkify task wait`. Set "
+                  "[gates] lane (e.g. [\"typecheck\", \"test:changed\"]) to bring a lane's verify under the cap")
+    emit.result({"preset": chosen, "gates": [g.as_dict() for g in gates], "verify_timeout_ms": capped,
+                 "verify_timeout_required_ms": required})
     return 0
 
 

@@ -35,7 +35,8 @@ PHASE = re.compile(r"^##\s+Phase\s+(?P<num>\d+)\s*(?:[—\-–:]\s*)?(?P<label>.
 DECLARATION = re.compile(r"\s+(?:—|–|--)\s+(?=`)")
 BACKTICK = re.compile(r"`([^`\n]+)`")
 DEFERRAL = re.compile(r"^\((?:deferred|blocked)\b[^)\n]*\)\s*")
-BARE_FILES = {"Makefile", "Dockerfile", "Justfile", "LICENSE", "CODEOWNERS", "Procfile", "Gemfile", "Rakefile"}
+BARE_FILES = {"Makefile", "Dockerfile", "Justfile", "LICENSE", "NOTICE", "CODEOWNERS", "Procfile", "Gemfile",
+              "Rakefile"}
 _NOT_PATH = re.compile(r"^(?:[A-Z_]+=|\$|/|-|\./)|[\s|;&<>]")
 _NOT_PATH_SPACED = re.compile(r"^(?:[A-Z_]+=|\$|/|-|\./)|[\t\r\n|;&<>]")  # plain spaces are allowed
 _PATHISH = re.compile(r"/|\w\.\w{1,6}\b")
@@ -99,8 +100,15 @@ def _outside_backticks(text: str) -> str:
     return BACKTICK.sub(lambda m: " " * len(m.group(0)), text)
 
 
+def _norm(span: str) -> str:
+    """A declared path as the repository names it: a leading `./` is not part of the path (#838)."""
+    while span.startswith("./"):
+        span = span[2:]
+    return span
+
+
 def looks_like_path(span: str) -> bool:
-    span = span.strip()
+    span = _norm(span.strip())
     if not span:
         return False
     if " " in span and "/" in span and (span.endswith("/") or re.search(r"\.\w+$", span.rsplit("/", 1)[-1])):
@@ -134,7 +142,7 @@ def declared_files(rest: str, rejected: list[str] | None = None) -> tuple[str, l
         return rest, []
     cut = matches[-1]
     clause = rest[cut.end():]
-    files = [s.strip() for s in BACKTICK.findall(clause) if looks_like_path(s)]
+    files = [_norm(s.strip()) for s in BACKTICK.findall(clause) if looks_like_path(s)]
     if rejected is not None:
         rejected += [s.strip() for s in BACKTICK.findall(clause)
                      if not looks_like_path(s) and not s.strip().startswith(("$", "-")) and _PATHISH.search(s)]

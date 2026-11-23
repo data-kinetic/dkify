@@ -4,6 +4,13 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **Five silent failures from the open-issue registry.** A red `task verify` now prints
+  `git diff <pre> <attempt> | git apply`, so bringing an attempt back cannot revert unrelated work (#918); closing a
+  stage leaves the pointer on the earliest stage still open, so closing a later one never writes
+  `Pipeline state: done` past an open stage (#827); a row declaring `NOTICE` or `./src/x.ts` declares
+  `NOTICE` and `src/x.ts` instead of dropping the file silently (#838); `gates list` also emits
+  `verify_timeout_required_ms` and warns when one shell call cannot wait for the gates (#780); and a lane mirror
+  copies a symlink as a symlink rather than dereferencing it into a second file (#847).
 - **`routine closeout` classifies only what origin proves, and files each cause once.** The runner fetches origin
   `--prune` before reading refs and records `git-fetch-failed` instead of classifying stale refs; a verdict's artifact
   must name a commit that is an ancestor of the default branch (`verdict-commit-not-an-ancestor`, or
