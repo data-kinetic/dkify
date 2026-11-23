@@ -823,6 +823,26 @@ def config_stop(name: str, root: Path, payload: dict, exc: Exception) -> int:
 HOOK_BUDGET_MS = 80
 
 
+def slow_hook(name: str, elapsed_ms: float, tag_ms: float, model_ms: float, project: Path,
+              agent: str | None) -> None:
+    """Record a hook that spent more than HOOK_BUDGET_MS of dkify's own time (#836). The message carries the measured
+    time, the budget and the load average, and the record keeps them as fields, so the next report is diagnosable
+    without re-running the hook under the same load."""
+    from dkify import feedback
+
+    try:  # POSIX only; a platform without it records the numbers it has. `os` is imported here: the hook path's
+        import os  # top level stays stdlib-light (startup budget), and a slow hook is the rare branch
+        load1: float | None = round(os.getloadavg()[0], 2)
+    except (OSError, AttributeError):
+        load1 = None
+    ms = round(elapsed_ms)
+    feedback.record("hook_slow", f"hook {name}",
+                    message=f"hook {name} took {ms} ms (budget {HOOK_BUDGET_MS} ms"
+                            + (f", load {load1}" if load1 is not None else "") + ")",
+                    project=project, ms=ms, budget_ms=HOOK_BUDGET_MS, load1=load1,
+                    tag_commands_ms=round(tag_ms), generator_ms=round(model_ms), agent=agent)
+
+
 def _tag_command_s() -> float:
     """Seconds this process has spent in tags' own `command` checks, once tags is loaded (tags.command_seconds)."""
     return getattr(sys.modules.get("dkify.tags"), "command_seconds", 0.0)
@@ -871,11 +891,7 @@ def run(name: str, agent: str | None = None) -> int:
 
     left = emit.reader_left()  # a reader that left is not a dkify bug: nothing more is said and nothing is recorded
     if not left and elapsed > HOOK_BUDGET_MS:  # over budget in the handler alone (startup comes on top): record it
-        from dkify import feedback
-
-        feedback.record("hook_slow", f"hook {name}", message=f"hook {name} took over {HOOK_BUDGET_MS} ms",
-                        project=root, ms=round(elapsed), tag_commands_ms=round(theirs), generator_ms=round(model),
-                        agent=agent)
+        slow_hook(name, elapsed, theirs, model, root, agent)
     if code:
         emit._append_event({"ts": emit._now(), "event": "hook.block" if code == BLOCK else "hook.fail",
                             "hook": name, "code": code, "paths": edited_paths(payload)})

@@ -352,7 +352,7 @@ def _excluded(project: Path) -> list[str]:
 def working_changes(project: Path, base: str = "HEAD") -> list[str]:
     """Tracked changes against `base` plus untracked files. Raises GitError if git cannot say."""
     found: set[str] = set()
-    for argv in (["git", "diff", "--name-only", "-z", "--no-renames", base],
+    for argv in (["git", "diff", "--name-only", "-z", "--no-renames", "--relative", base],
                  ["git", "ls-files", "--others", "--exclude-standard", "-z"]):
         try:
             out = subprocess.run(argv, cwd=project, capture_output=True, timeout=60)

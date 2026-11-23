@@ -120,3 +120,58 @@ def test_mirror_skips_nested_git_and_tolerates_read_only_files(tmp_path: Path) -
     out = project / ".dk" / "runs" / "att" / "scratch"
     assert (out / "ok.txt").read_text() == "1" and not (out / ".git").exists()
     assert (out / "linked.txt").is_symlink() and (out / "linked.txt").read_text() == "1"
+
+
+def test_a_run_is_merged_only_when_every_lane_it_lists_is() -> None:
+    """#943: a retry reported `merged` with no lanes while a verified task stayed `merge_failed`."""
+    assert swarm.run_status(retained=[], unmerged=[], needs=False, verdict=None) == "merged"
+    assert swarm.run_status(retained=[], unmerged=["T043"], needs=False, verdict=None) == "kept"
+    assert swarm.run_status(retained=[{"task": "T001"}], unmerged=[], needs=False, verdict=None) == "kept"
+    assert swarm.run_status(retained=[], unmerged=[], needs=True, verdict={"verdict": "fail"}) == "unverified"
+    assert swarm.run_status(retained=[], unmerged=[], needs=True, verdict={"verdict": "pass"}) == "merged"
+
+
+def test_a_run_that_lists_no_lane_is_refused_rather_than_merged(tmp_path: Path) -> None:
+    import subprocess
+
+    project = tmp_path / "p"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=project, check=True)
+    with pytest.raises(swarm.SwarmError, match="lists no lanes"):
+        swarm.merge(project, {"run": "r1", "tasks": [], "lead_branch": "main", "feature": "001-x", "wave": 1})
+
+
+def test_a_lane_that_expanded_only_its_own_row_is_adopted(tmp_path: Path) -> None:
+    """#873: the merge kept the base row text and lost the lane's lead-approved declaration."""
+    import subprocess
+
+    repo = tmp_path / "r"
+    repo.mkdir()
+    ident = ["-c", "user.name=t", "-c", "user.email=t@e"]
+
+    def run(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
+
+    run("init", "-q", "-b", "main")
+    tasks = ("# Tasks\n\n## Phase 1 — Core\n\n- [ ] T001 Add calc — `calc.py`\n- [ ] T002 More — `more.py`\n")
+    (repo / "tasks.md").write_text(tasks)
+    run("add", "-A")
+    run(*ident, "commit", "-qm", "base")
+    base = run("rev-parse", "HEAD").strip()
+
+    run("switch", "-q", "-c", "lane")
+    (repo / "tasks.md").write_text(tasks.replace("`calc.py`", "`calc.py`, `tests/test_calc.py`"))
+    run(*ident, "commit", "-qam", "expand T001")
+    run("switch", "-q", "main")
+    run("merge", "--no-commit", "--no-ff", "lane")
+    adopted = swarm._lane_row_text(repo, base, "tasks.md", "T001")
+    assert adopted is not None and "tests/test_calc.py" in adopted
+    run("merge", "--abort")
+
+    run("switch", "-q", "-c", "lane2")
+    (repo / "tasks.md").write_text(tasks.replace("`more.py`", "`more.py`, `x.py`"))
+    run(*ident, "commit", "-qam", "expand T002")
+    run("switch", "-q", "main")
+    run("merge", "--no-commit", "--no-ff", "lane2")
+    assert swarm._lane_row_text(repo, base, "tasks.md", "T001") is None  # it touched another row: the target wins
+    run("merge", "--abort")

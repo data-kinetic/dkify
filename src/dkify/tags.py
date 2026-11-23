@@ -247,9 +247,9 @@ def changed_files(root: Path) -> list[str]:
     names: set[str] = set()
     branch = default_branch(root)
     base = (paths.git(root, "merge-base", "HEAD", branch) or "").strip() if branch else ""
-    for args in ((["diff", "--name-only", "-z", base] if base else None),
-                 ["diff", "--name-only", "-z", "HEAD"],
-                 ["diff", "--name-only", "-z", "--cached"],
+    for args in ((["diff", "--name-only", "-z", "--relative", base] if base else None),
+                 ["diff", "--name-only", "-z", "--relative", "HEAD"],
+                 ["diff", "--name-only", "-z", "--relative", "--cached"],
                  ["ls-files", "-z", "--others", "--exclude-standard"]):
         if args:
             names.update(n for n in (paths.git(root, *args) or "").split("\0") if n)

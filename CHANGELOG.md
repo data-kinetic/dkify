@@ -4,6 +4,12 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **A merge run says `merged` only when every lane it lists is.** The manifest's status follows the lanes, not the
+  invocation's row list, so a retry that merged nothing cannot report a success while a verified lane stays
+  `merge_failed`; a run that lists no lane is refused rather than merged (#943). A lane that expanded only its own
+  `tasks.md` row keeps that text through the merge (#873). A `hook_slow` record carries the measured ms, the budget
+  and the load average, so thirteen fingerprints can be told apart (#836); and every changed-file set is
+  project-relative, so a project inside a git subtree stops reporting "0 changed file(s)" (#970).
 - **`stage close` holds the stage's own exit gate.** When the recorded `**Exit gate**` names a merge, closing needs the
   merge sha; when it names a pull request, it needs the PR. A placeholder (`PR: not opened`, `Merge sha: —`) is not
   evidence, and `--no-evidence` still closes it as a claim (#876).

@@ -443,3 +443,17 @@ def test_v2_export_is_safe_allowlisted_and_v1_stays_default(env, project, monkey
     assert cli.main(["--json", "feedback", "incidents"]) == 0
     assert json.loads(capsys.readouterr().out) == feedback.incident(rec)
     assert "agent_counts" not in feedback.incident(rec)
+
+
+def test_a_slow_hook_records_the_measured_time_the_budget_and_the_load(monkeypatch, tmp_path):
+    """#836: the record said only 'over 80 ms'; the numbers are what make it diagnosable."""
+    from dkify import feedback, hooks
+
+    seen: dict = {}
+    monkeypatch.setattr(feedback, "record", lambda kind, command, **kw: seen.update(kind=kind, command=command, **kw))
+    hooks.slow_hook("tag-gate", 130.4, 5.0, 0.0, tmp_path, "omp")
+    assert seen["kind"] == "hook_slow" and seen["command"] == "hook tag-gate"
+    assert seen["ms"] == 130 and seen["budget_ms"] == hooks.HOOK_BUDGET_MS
+    assert "took 130 ms" in seen["message"] and f"budget {hooks.HOOK_BUDGET_MS} ms" in seen["message"]
+    assert seen["load1"] is None or isinstance(seen["load1"], float)
+    assert seen["agent"] == "omp" and seen["tag_commands_ms"] == 5

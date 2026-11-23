@@ -377,7 +377,7 @@ def changes(project: Path, snap: dict, declared: list[str] | None = None, undecl
     "new" commits a new unstaged file but never removes it on red: it may still be another session's."""
     pre = snap["pre_sha"]
     dirty: dict[str, str | None] = snap.get("dirty", {})
-    diff = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", pre))))
+    diff = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", "--relative", pre))))
     tracked = set()
     declared = declared or []
     for rel in diff | set(dirty):
@@ -574,7 +574,7 @@ def begin(project: Path, task_id: str, feature: str | None) -> int:
     pre = head(project)
     dirty: dict[str, str | None] = {}
     feature_rel = f".dk/specs/{feature_name}/"
-    for rel in _z(str(git(project, "diff", "--name-only", "-z", "--no-renames", "HEAD"))):
+    for rel in _z(str(git(project, "diff", "--name-only", "-z", "--no-renames", "--relative", "HEAD"))):
         if is_pipeline(rel) and not rel.startswith(feature_rel):
             continue  # the feature's own docs are snapshotted too: verify commits what the task changes there
         path = project / rel
@@ -1043,7 +1043,7 @@ def rebegin(project: Path, task_id: str, feature: str | None) -> int:
         raise TaskError(f"HEAD {current[:12]} does not descend from {task_id}'s base {old[:12]} (history was rewritten); "
                         f"`dkify task abandon {task_id} --forget`, then `dkify task begin {task_id}`")
     adopted = [line for line in str(git(project, "log", "--format=%h %s", f"{old}..{current}")).splitlines() if line]
-    still = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", current))))
+    still = set(_z(str(git(project, "diff", "--name-only", "-z", "--no-renames", "--relative", current))))
     dirty = {rel: blob for rel, blob in snap.get("dirty", {}).items() if rel in still}  # committed since: no longer dirt
     fresh = {**snap, "pre_sha": current, "dirty": dirty, "rebegun_from": [*snap.get("rebegun_from", []), old]}
     runlog.write_json(runlog.run_dir(project, snap["run_id"]) / "snapshot.json", fresh)

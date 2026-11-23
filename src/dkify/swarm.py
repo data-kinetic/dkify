@@ -646,17 +646,37 @@ def merge_lane(project: Path, m: dict, tid: str, branch: str, tasks_rel: str, at
     if other:
         git(project, "merge", "--abort", check=False)
         return "conflict", None, other
-    if dropped := _lane_task_edits(project, base, tasks_rel):
-        emit.warn(f"{tid}: the lane's edits to {tasks_rel} beyond ticks are not merged (the target's copy wins); "
-                  f"re-apply them on the target: {'; '.join(dropped[:3])}{' …' if len(dropped) > 3 else ''}",
-                  task=tid, dropped=dropped)
-    git(project, "checkout", "HEAD", "--", tasks_rel, check=False)
+    if adopted := _lane_row_text(project, base, tasks_rel, tid):  # #873: the lane expanded its own row
+        (project / tasks_rel).write_text(adopted)
+        git(project, "add", "--", tasks_rel, check=False)
+        emit.event("swarm.row_adopted", f"merge {tid}: {tasks_rel} takes the lane's expanded row",
+                   run=m["run"], task=tid)
+    else:
+        if dropped := _lane_task_edits(project, base, tasks_rel):
+            emit.warn(f"{tid}: the lane's edits to {tasks_rel} beyond ticks are not merged (the target's copy wins); "
+                      f"re-apply them on the target: {'; '.join(dropped[:3])}{' …' if len(dropped) > 3 else ''}",
+                      task=tid, dropped=dropped)
+        git(project, "checkout", "HEAD", "--", tasks_rel, check=False)
     message = _message(f"Swarm: merge {tid} (wave {m['wave']})", m["run"], attrib)
     done = git(project, "commit", "-q", "-F", "-", check=False, input=message, env=env)
     if done.returncode != 0:
         git(project, "merge", "--abort", check=False)
         return "merge_failed", None, [done.stderr.strip() or done.stdout.strip()]
     return "merged", git(project, "rev-parse", "HEAD").stdout.strip(), []
+
+
+def _lane_row_text(project: Path, base: str, tasks_rel: str, tid: str) -> str | None:
+    """The lane's `tasks.md` when every row it changed is `tid`'s own — a lead-approved declaration that grew on the
+    row (#873). None when it touched anything else: then the target's copy wins, as it always has."""
+    def rows(ref: str) -> list[str]:
+        text = git(project, "show", f"{ref}:{tasks_rel}", check=False).stdout
+        return [re.sub(r"^(\s*- )\[[ xX]\]", r"\1[ ]", line) for line in text.splitlines() if line.strip()]
+
+    before, after = rows(base), rows("MERGE_HEAD")
+    changed = [r for r in after if r not in before] + [r for r in before if r not in after]
+    if not changed or not all(re.match(rf"\s*- \[[ xX]\] {re.escape(tid)}\b", row) for row in changed):
+        return None
+    return git(project, "show", f"MERGE_HEAD:{tasks_rel}", check=False).stdout
 
 
 def _lane_task_edits(project: Path, base: str, tasks_rel: str) -> list[str]:
@@ -858,6 +878,17 @@ def pr(project: Path, m: dict, *, ready: bool = False) -> int:
     return 0
 
 
+def run_status(*, retained: list, unmerged: list, needs: bool, verdict: dict | None) -> str:
+    """What a merge run's manifest may say (#943): `merged` only when every lane it lists is merged. A lane left
+    `merge_failed` — or a run that lists no lane at all — keeps the run not-merged, so a retry can report "nothing to
+    do" without reporting a success it did not have."""
+    if retained or unmerged:
+        return "kept"
+    if needs and (verdict or {}).get("verdict") != "pass":
+        return "unverified"
+    return "merged"
+
+
 def merge(project: Path, m: dict) -> int:
     from dkify import config, tasks
 
@@ -865,6 +896,9 @@ def merge(project: Path, m: dict) -> int:
     if branch != m["lead_branch"]:
         raise SwarmError(f"swarm {m['run']} merges into {m['lead_branch']}, but {branch or 'a detached HEAD'} "
                          f"is checked out; `git switch {m['lead_branch']}` first")
+    if not m["tasks"]:  # #943: a run that lists no lane has nothing to merge, and never reports a success
+        raise SwarmError(f"swarm {m['run']} lists no lanes: nothing to merge. `dkify swarm prepare` a wave, or "
+                         f"`dkify swarm abort --run {m['run']}` closes this run")
     if m.get("status") == "unverified":  # merged, ticked, red on the full gates: run them again on the committed HEAD
         if _dirty(project):
             raise SwarmError("the tree has uncommitted or untracked changes; the full gates judge the committed head: "
@@ -955,8 +989,10 @@ def merge(project: Path, m: dict) -> int:
             git(project, "commit", "-q", "-F", "-", "--", tasks_rel, input=message, env=env)
             tick_sha = git(project, "rev-parse", "HEAD").stdout.strip()
             emit.event("swarm.tick", f"ticked {', '.join(ticked)} in {tick_sha[:12]}", run=m["run"], tasks=ticked)
-        m["status"] = "kept" if retained else (
-            "unverified" if needs and (m.get("full_gates") or {}).get("verdict") != "pass" else "merged")
+        final = lanes(project, m)  # #943: the run's status follows the lanes, not this invocation's row list
+        unmerged = sorted(t for t, lane in final.items() if lane.get("status") != "merged")
+        m["status"] = run_status(retained=retained, unmerged=unmerged, needs=needs, verdict=m.get("full_gates"))
+        m["unmerged"] = unmerged
         m["retained_worktrees"] = retained
         m["tick_commit"] = tick_sha
         save_manifest(project, m)
@@ -969,7 +1005,8 @@ def merge(project: Path, m: dict) -> int:
         lines.append(f"{r['task']:<6} {r['lane'] or '':<8} {r['outcome']:<22} {(r['sha'] or '')[:12]}"
                      + (f"  {', '.join(r['paths'])}" if r["paths"] else ""))
     red, code = not_verified(m)
-    lines.append("next: " + ("`dkify swarm prepare --next` for the next wave" if not kept and not red else
+    lines.append("next: " + ("`dkify swarm prepare --next` for the next wave"
+                             if not kept and not red and not m.get("unmerged") else
                              red if not kept else
                              "stop and report the kept lanes; the user re-runs them with /dk-implement or merges by "
                              f"hand, then `dkify swarm abort --run {m['run']}` cleans up"))
@@ -977,10 +1014,13 @@ def merge(project: Path, m: dict) -> int:
         lines.append(f"{len(retained)} worktree(s) could not be removed: "
                      + ", ".join(f"{r['task']} ({r['path']})" for r in retained))
         lines.append(f"free the path(s), then `dkify swarm abort --run {m['run']}` removes them")
+    if m.get("unmerged"):
+        lines.append(f"{len(m['unmerged'])} lane(s) not merged: {', '.join(m['unmerged'])} — `dkify swarm status --run "
+                     f"{m['run']}` has each lane's state; re-run merge once it is fixed, or report the lanes and abort")
     emit.result({"run": m["run"], "wave": m["wave"], "lanes": rows, "tick_commit": tick_sha,
                  "stash_restored": m.get("stash_restored"), "full_gates": verified,
-                 "retained_worktrees": retained}, "\n".join(lines))
-    return code or (1 if kept else 0)
+                 "unmerged": m.get("unmerged") or [], "retained_worktrees": retained}, "\n".join(lines))
+    return code or (1 if kept or m.get("unmerged") else 0)
 
 
 # ----------------------------------------------------------------------------- status, abort, report
