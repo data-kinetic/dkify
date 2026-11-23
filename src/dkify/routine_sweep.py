@@ -1,6 +1,6 @@
 """dk-routine-sweep (dk#722): delete the remote branches the default branch provably contains, and nothing else.
 
-The rule (dk-home's `scripts/sweep/sweep.py`): a branch goes only when `git merge-base --is-ancestor` proves the
+The rule: a branch goes only when `git merge-base --is-ancestor` proves the
 default branch contains it **and** no open PR or worktree holds it. `gh-readonly-queue/*` and the default branch are
 never touched. If the open-PR source does not answer, no remote branch is deleted at all: a held branch cannot be
 told from a free one. Dead worktree entries are pruned. Local branches belong to whoever made them and are left.

@@ -4,6 +4,10 @@ One section per version tag (`scripts/bump_version.py`). Newest first.
 
 ## Unreleased
 
+- **The routine set is complete: `dk-routine-factory`, `dk-routine-system` and `dk-routine-reliability` ship, and
+  `.dk/docs/dkify.md` names all of them.** The three are skill-driven routines with a ceiling in `CEILINGS` and no
+  built-in runner, like `dk-routine-security`: the skill drives `dkify routine begin|source|finding|action|finish`
+  itself. Pinned `.dk/config.toml` renders take `omitempty` only where the schema allows it (#999).
 - **Five silent failures from the open-issue registry.** A red `task verify` now prints
   `git diff <pre> <attempt> | git apply`, so bringing an attempt back cannot revert unrelated work (#918); closing a
   stage leaves the pointer on the earliest stage still open, so closing a later one never writes

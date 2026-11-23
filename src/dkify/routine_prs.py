@@ -1,6 +1,6 @@
 """dk-routine-prs (dk#722): classify every open PR, arm the green ones, nudge the cancelled ones, name the stale.
 
-Classes (from dk-home's `scripts/loop/prs.py`): `draft`; `dirty` (GitHub says it conflicts); `unknown` (no checks,
+Classes: `draft`; `dirty` (GitHub says it conflicts); `unknown` (no checks,
 or some still running); `green` (every check passed, skipped or neutral); `blocked-cancelled` (the only failures are
 cancellations); `blocked-other`.
 

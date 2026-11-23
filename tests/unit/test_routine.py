@@ -111,6 +111,30 @@ def test_config_defaults_are_off_and_explained():
         assert config.explain(key)[0]
 
 
+#: Routines with no built-in runner (`dkify routine <name>` is not one of RUNNERS): the skill drives the contract
+#: itself, so each ships one command body and its ceiling is what `begin` starts it at.
+SKILL_ONLY = {"factory": "file", "system": "pr", "reliability": "file"}
+
+
+def test_every_skill_only_routine_has_a_body_and_a_ceiling(project):
+    commands = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share" / "commands"
+    for name, tier in SKILL_ONLY.items():
+        assert routine.CEILINGS[name] == tier and name not in routine.RUNNERS
+        assert routine.ceiling(project, name) == tier
+        body = (commands / f"dk-routine-{name}.md").read_text()
+        assert f"routine begin {name}" in body and f"<!-- dk-routine:{name}:" in body
+
+
+def test_a_skill_only_routine_runs_through_the_contract(project):
+    routine.begin(project, "reliability", repo="o/r")
+    routine.record_source(project, "reliability", "attempts", "ok", "12 read")
+    routine.record_finding(project, "reliability", "revert-abc123", "bug", "a merge was reverted", "attempts",
+                           "sha abc123")
+    done = routine.finish(project, "reliability")
+    assert done.state == "finished" and done.tier == "file"
+    assert routine.markers_in(routine.marker("reliability", "revert-abc123")) == [("reliability", "revert-abc123")]
+
+
 def test_the_cli_begins_refuses_and_shows(project, capsys):
     assert cli.main(["routine", "begin", "triage"]) == 0
     assert cli.main(["routine", "begin", "triage"]) == 1

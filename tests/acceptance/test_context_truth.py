@@ -205,12 +205,15 @@ def test_a_3x_block_in_claude_md_leaves_and_the_import_stays(dk, make_repo):
 
 
 def test_routine_lines_are_pointers_and_other_lines_stay_verbatim(dk, make_repo):
-    """Ten routine skills cost ~1.9 KB of the 8 KiB block; each is capped at 100 chars, every other line verbatim."""
+    """Each routine skill costs one capped pointer line in the 8 KiB block; every other line stays verbatim."""
     repo = make_repo("uv-workspace")
     dk.init(repo)
     block = agents_block(repo)
+    commands = Path(__file__).resolve().parents[2] / "src" / "dkify" / "share" / "commands"
+    shipped = sorted(p.stem for p in commands.glob("dk-routine-*.md"))
     routine = [line for line in block.splitlines() if line.startswith("- `/dk-routine-")]
-    assert len(routine) == 10
+    assert len(routine) == len(shipped) == len({line.split("`")[1] for line in routine})
+    assert {line.split("`")[1] for line in routine} == {f"/{name}" for name in shipped}
     assert max(len(line.encode()) for line in routine) <= 105
     assert "Routine (twice weekly)" in next(line for line in routine if "dk-routine-closeout" in line)
     specify = next(line for line in block.splitlines() if line.startswith("- `/dk-specify`"))

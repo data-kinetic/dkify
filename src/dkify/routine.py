@@ -48,7 +48,8 @@ ALLOWED: dict[str, frozenset[str]] = {
 }
 #: Built-in ceilings; `[routines.tiers]` overrides them. A routine in neither is refused.
 CEILINGS = {"triage": "file", "security": "file", "prs": "pr", "sweep": "sweep", "hygiene": "pr", "ci": "file",
-            "digest": "read", "evals": "pr", "experiments": "pr", "closeout": "file"}
+            "digest": "read", "evals": "pr", "experiments": "pr", "closeout": "file", "factory": "file",
+            "system": "pr", "reliability": "file"}
 
 #: Routines with a built-in runner: `dkify routine <name>` runs `dkify.routine_<name>.cmd`.
 RUNNERS = ("triage", "prs", "sweep", "hygiene", "ci", "digest", "evals", "experiments", "closeout")

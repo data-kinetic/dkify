@@ -51,6 +51,68 @@ proof.
 `/dk-swarm` → `/dk-checklist`. Each feature lives in `.dk/specs/NNN-name/`. `dkify tasks`, `dkify graph waves`,
 `dkify stage status` and `dkify task verify` are the truth; read them, do not guess.
 
+## Workflows and step kinds
+
+```sh
+dkify workflow plan workflows/attention           # lanes, models and kinds; offline
+dkify workflow run workflows/attention --dry-run  # the same validation; writes nothing
+dkify workflow run workflows/attention            # dispatch each step and record it
+dkify workflow run workflows/attention --stub     # gates only; no model is called
+```
+
+- A step names a lane (`fast`, `mid`, `premium`, `judge`), never a model: the lane resolves to the first agent in
+  `agents` order that has a `[lanes.<lane>.<agent>]` pin. An unpinned lane fails `plan` and `run` before any dispatch,
+  naming the lane and the agents checked.
+- `kind: "<plugin>.<kind>"` makes a step's work a plugin's declared kind. `plan` names the plugin that provides it and
+  refuses a kind no installed plugin declares; an unreadable plugin is a refusal, never a fetch.
+- A missing agent binary, an unreadable plugin or an unknown kind refuses `run` before the first dispatch, and no
+  record is written. `--dry-run` performs the same checks.
+- `.dk/runs/<run_id>/workflow.json` holds `executor` (the dkify version, and `sha`/`ref` on a stamped build) and one
+  row per step: `state` (`ran`, `failed`, `skipped`), `exit`, `seconds`, `agent`, `model`, `kind`, `attempts` and
+  `reason` (`budget`, `gate`, `output`, `runner`, `missing`). No plugin payload, input value or credential is stored.
+- `budget.minutes` caps the step's wall clock, dispatch and gate together; a breach is a failure. `on_failure` is
+  `stop` (every later step is `skipped`), `continue` (the run proceeds and still exits 1), or `retry` (one further
+  attempt, recorded as `attempts: 2`).
+- `dkify plugin exec <plugin> <kind> --input NAME=VALUE` runs one kind by hand in the plugin's own environment.
+  `-- <args…>`, and a first argument the plugin does not declare as a kind, still pass raw arguments to its runtime
+  entry.
+
+## Routines
+
+The daily clean-up crew: scheduled skills outside the spec pipeline. Each routine has one job, one tier and one
+record, and a person may run any of them by hand at any time. Nothing in dkify schedules them; whichever scheduler the
+repo uses calls the skill.
+
+| Routine | Job | Tier | Cadence |
+|---|---|---|---|
+| `/dk-routine-triage` | re-check every open finding and issue the system owns against the tree; close with the proving sha, reopen a regression, fold duplicates | file | daily |
+| `/dk-routine-prs` | classify every open PR; arm the green ones, update cancelled branches, nudge idle and file dirty ones | pr | 3× daily |
+| `/dk-routine-hygiene` | intent shape and number collisions, stale specs, memory and docs drift; mechanical fixes by PR | pr | daily |
+| `/dk-routine-ci` | red or flaky gates on the default branch, queue time, cancelled suites, publish jobs that did not fire | file | daily |
+| `/dk-routine-closeout` | work sitting in a ref, worktree, issue or declared pin that the record does not account for | file | 2× weekly |
+| `/dk-routine-sweep` | delete branches and prune worktrees the default branch provably contains; file the rest | sweep | weekly |
+| `/dk-routine-digest` | one message from the last day's routine records: what was found, what needs a person | read | daily |
+| `/dk-routine-system` | cluster and estate health; one finding per cause, and the prd pin PR only on a green soak | pr | 4× daily |
+| `/dk-routine-factory` | the factory's own runs: attempts, red rate by station, judge disagreements, cost, stalls | file | daily |
+| `/dk-routine-security` | adversarial security review; every finding reproduced or source-traced before it is filed | file | weekly |
+| `/dk-routine-reliability` | agent work audited against the baseline: rollbacks, unverified edits, reverts, repeated fingerprints | file | monthly |
+| `/dk-routine-evals` | run the eval suites that are due; decide each experiment by one PR | pr | daily |
+| `/dk-routine-experiments` | propose bounded experiments from named findings; each graduates by PR or fails with its reason | pr | daily |
+
+- **Tiers**: `read` writes nothing outside its record; `file` writes issues; `pr` also pushes its own branches, opens
+  PRs and arms auto-merge on green; `sweep` deletes only what `git merge-base --is-ancestor` proves contained. No tier
+  merges, pushes the default branch, applies to a cluster, moves prd or reads a secret value.
+- **Enabling**: `[routines] enabled` in `.dk/config.toml` lists the routines the repo runs. Empty is the default and
+  means none. `[routines.tiers]` raises or lowers a routine's ceiling; `[routines.budget]` caps the day's model spend.
+- **The record**: `dk.routine-run.v1` under `.dk/runs/routines/<name>/`, never committed. `dkify routine show <name>`
+  prints the latest; `dkify routine begin|source|action|finding|finish` is the contract every routine runs through, and
+  a routine with a built-in runner also runs end to end as `dkify routine <name>`. `--dry-run` writes nothing a real
+  run reads.
+- **One cause, one issue**: everything a routine writes carries `<!-- dk-routine:<name>:<cause> -->`, and a second run
+  on the same facts comments or does nothing. A run is never an issue.
+- A routine that finds work worth building writes an intent; the spec pipeline picks it up like any other. A routine
+  never builds a feature.
+
 ## Rules
 
 - One task, one commit; one stage, one PR.
