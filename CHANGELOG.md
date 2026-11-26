@@ -2,7 +2,7 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
-## Unreleased
+## 3.25.0 (2026-11-25)
 
 - **The nudge stops quoting itself, `[intent:verify]` rows get no worker, a lane keeps its evidence, and a landing's
   timeout says what the queue is doing.** A hook telemetry incident and the stop hook's own blocks are no longer
