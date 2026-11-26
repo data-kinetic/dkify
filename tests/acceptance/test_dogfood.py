@@ -12,7 +12,9 @@ run it on a copy; the planted cases are the state this repo was in, so the check
 from __future__ import annotations
 
 import difflib
-import shutil
+import io
+import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -32,11 +34,17 @@ def tracked() -> list[str]:
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
-    """This repo's tracked files as they are on disk (an uncommitted fix counts), in a fresh git repo."""
+    """This repo's committed tree (HEAD), in a fresh git repo.
+
+    HEAD, not the working tree: a CI setup step that ran `sync` on the checkout leaves AGENTS.md dirty,
+    and a test that calls itself a clean checkout must not inherit that. The commit is the contract.
+    """
     root = tmp_path / "dkify"
-    for rel in tracked():
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(REPO / rel, root / rel)
+    root.mkdir()
+    archive = subprocess.run(["git", "archive", "--format=tar", "HEAD", "."], cwd=REPO,
+                             capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(root, filter="data")
     git(root, "init", "-q", "-b", "main")
     return root
 
