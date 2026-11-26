@@ -105,3 +105,32 @@ def test_changelog_sections_are_newest_first_under_one_header():
     assert second.count("# Changelog") == 1 and second.count("One section per version tag") == 1
     assert second.index("## 3.6.1") < second.index("## 3.6.0")
     assert "- b (#2)" in second and "- a (#1)" in second
+
+
+def test_a_pull_request_merge_is_titled_by_the_commit_it_brought_in(tmp_path):
+    """This repo merges as `Merge pull request #N from owner/branch`; the PR's own commit is the entry."""
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "chore(release): v1.0.0")
+    _git(tmp_path, "tag", "-a", "v1.0.0", "-m", "1.0.0")
+    _git(tmp_path, "switch", "-q", "-c", "fix/x")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "fix(runner): drain a refused body (#42)")
+    _git(tmp_path, "switch", "-q", "main")
+    _git(tmp_path, "merge", "-q", "--no-ff", "fix/x", "-m", "Merge pull request #42 from org/fix/x")
+    assert bump.landed_since_last_tag(tmp_path) == ["fix(runner): drain a refused body (#42)"]
+
+
+def test_no_reachable_tag_means_the_curated_notes_are_the_release(tmp_path):
+    """The monorepo has no v* tags; the whole history is never a release section."""
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "ancient history")
+    assert bump.landed_since_last_tag(tmp_path) == []
+
+
+def test_curated_notes_alone_do_not_gain_a_placeholder():
+    day = datetime.date(2026, 11, 25)
+    old = ("# Changelog\n\nOne section per version tag.\n\n## Unreleased\n\n**The release.**\n\n- one\n\n"
+           "## 3.24.1 (2026-11-16)\n\n- old\n")
+    out = bump.prepend_changelog(old, bump.changelog_section("3.25.0", [], day))
+    assert "## Unreleased" not in out
+    assert "- No changes recorded." not in out
+    assert out.index("## 3.25.0 (2026-11-25)") < out.index("**The release.**") < out.index("- one") < out.index("## 3.24.1")

@@ -35,6 +35,9 @@ TABLE = re.compile(r"(?m)^\[([^\]]+)\]\s*$")
 VERSION_LINE = re.compile(r'(?m)^version = "([^"]+)"')
 DUNDER = re.compile(r'(?m)^(__version__ = ")([^"]+)(")')
 SKIP = re.compile(r"^(Merge |chore\(release\): v\d+\.\d+\.\d+$)")
+MERGE_PR = re.compile(r"^Merge pull request #(\d+) from \S+$")
+MERGE_TITLED = re.compile(r"^Merge #(\d+): (.*)$")
+UNRELEASED = re.compile(r"## Unreleased\n+(.*?)(?=^## |\Z)", re.S | re.M)
 AUTHOR = {"GIT_AUTHOR_NAME": "Dkify by Data Kinetic", "GIT_AUTHOR_EMAIL": "dkify@datakinetic.com",
           "GIT_COMMITTER_NAME": "Dkify by Data Kinetic", "GIT_COMMITTER_EMAIL": "dkify@datakinetic.com"}
 TRAILER = "Buy the ticket. Take the ride.\n\nCo-Authored-By: Dkify <dkify@datakinetic.com>"
@@ -112,16 +115,39 @@ def git(*args: str, cwd: Path = ROOT, env: dict | None = None) -> str:
 
 
 def landed_since_last_tag(cwd: Path = ROOT) -> list[str]:
-    """First-parent subjects on HEAD since the newest reachable v* tag (all of them if none)."""
+    """One entry per first-parent change since the newest reachable v* tag; none when there is no tag.
+
+    The monorepo carries no v* tags (its releases are tagged in the standalone dkify tree), so the curated
+    `## Unreleased` section is the release. Returning nothing here is what keeps the whole history out of it.
+    """
     try:
         since = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", cwd=cwd).strip()
-        span = [f"{since}..HEAD"]
     except subprocess.CalledProcessError:
-        span = ["HEAD"]
-    subjects = git("log", "--first-parent", "--format=%s", *span, cwd=cwd).splitlines()
-    # a stack merged with merge commits titled `Merge #N: <title>` (3.9.0) is a landed PR, not boilerplate
-    subjects = [re.sub(r"^Merge #(\d+): (.*)$", r"\2 (#\1)", s) for s in subjects]
-    return [s for s in subjects if s and not SKIP.match(s)]
+        return []
+    entries: list[str] = []
+    for sha in git("log", "--first-parent", "--format=%H", f"{since}..HEAD", cwd=cwd).splitlines():
+        subject = git("log", "-1", "--format=%s", sha, cwd=cwd).strip()
+        if pr := MERGE_PR.match(subject):
+            title = pr_title(cwd, sha)
+            if title:
+                suffix = f" (#{pr.group(1)})"
+                entries.append(title if title.endswith(suffix) else title + suffix)
+            continue
+        if titled := MERGE_TITLED.match(subject):
+            entries.append(f"{titled.group(2)} (#{titled.group(1)})")
+        elif subject and not SKIP.match(subject):
+            entries.append(subject)
+    return entries
+
+
+def pr_title(cwd: Path, merge_sha: str) -> str | None:
+    """The merge's last non-merge commit subject: what the merged pull request actually did."""
+    try:
+        subjects = git("log", "--no-merges", "--format=%s", f"{merge_sha}^1..{merge_sha}", cwd=cwd).splitlines()
+    except subprocess.CalledProcessError:
+        return None
+    subjects = [s for s in subjects if s and not SKIP.match(s)]
+    return subjects[-1] if subjects else None
 
 
 def changelog_section(version: str, entries: list[str], day: datetime.date) -> str:
@@ -130,14 +156,29 @@ def changelog_section(version: str, entries: list[str], day: datetime.date) -> s
     return "\n".join(lines) + "\n"
 
 
-def prepend_changelog(existing: str, section: str) -> str:
-    head = "# Changelog\n\nOne section per version tag (`scripts/bump_version.py`). Newest first.\n"
+def release_section(existing: str, section: str) -> tuple[str, str]:
+    """The new version section, then the body that follows it (newest first under one header).
+
+    Curated `## Unreleased` notes open the release. When those notes are the whole release, the generated
+    `- No changes recorded.` placeholder is dropped rather than contradicting them.
+    """
     body = existing.split("\n", 1)[1].lstrip("\n") if existing.startswith("# Changelog") else existing
     body = re.sub(r"^One section per version tag.*\n\n?", "", body)
-    if unreleased := re.match(r"## Unreleased\n+(.*?)(?=^## |\Z)", body, re.S | re.M):  # curated notes open the release
+    unreleased = UNRELEASED.match(body)
+    if unreleased and unreleased.group(1).strip():
         title, entries = section.split("\n\n", 1)
-        section, body = f"{title}\n\n{unreleased.group(1).strip()}\n\n{entries}", body[unreleased.end():]
-    return f"{head}\n{section}" + (f"\n{body}" if body.strip() else "")
+        notes, tail = unreleased.group(1).strip(), entries.strip()
+        if tail == "- No changes recorded.":
+            tail = ""
+        new = f"{title}\n\n{notes}" + (f"\n\n{tail}" if tail else "") + "\n"
+        return new, body[unreleased.end():]
+    return section, body
+
+
+def prepend_changelog(existing: str, section: str) -> str:
+    head = "# Changelog\n\nOne section per version tag (`scripts/bump_version.py`). Newest first.\n"
+    new, body = release_section(existing, section)
+    return f"{head}\n{new}" + (f"\n{body}" if body.strip() else "")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -156,8 +197,14 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(f"bump_version: {exc}", file=sys.stderr)
         return 2
-    section = changelog_section(new, landed_since_last_tag(), datetime.date.today())
-    print(f"dkify {current} -> {new}\n\n{section}")
+    entries = landed_since_last_tag()
+    section = changelog_section(new, entries, datetime.date.today())
+    existing = changelog_path.read_text() if changelog_path.exists() else ""
+    release, _ = release_section(existing, section)
+    print(f"dkify {current} -> {new}\n\n{release}")
+    if not entries:
+        print("bump_version: no v* tag is reachable, so no entries are generated; the curated Unreleased notes "
+              "are the release.", file=sys.stderr)
     if args.dry_run:
         return 0
     if args.pr and git("status", "--porcelain").strip():
@@ -166,7 +213,6 @@ def main(argv: list[str] | None = None) -> int:
 
     pyproject_path.write_text(write_version(pyproject, new))
     init_path.write_text(write_dunder(init_path.read_text(), new))
-    existing = changelog_path.read_text() if changelog_path.exists() else ""
     changelog_path.write_text(prepend_changelog(existing, section))
     subprocess.run(["uv", "lock", "--quiet"], cwd=ROOT, check=True)
     regenerate_standalone_lock(ROOT)
