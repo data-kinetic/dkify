@@ -7,7 +7,7 @@ the result. It never writes your application code and never runs a nested agent 
 [Quickstart](QUICKSTART.md) · [Getting started](GETTING_STARTED.md) · [Documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md)
 
-dkify is in beta on the 3.24 line. The source is prepared for public distribution under Apache-2.0, with the
+dkify is in beta on the 3.25 line. The source is prepared for public distribution under Apache-2.0, with the
 scaffold assets listed in [REUSE.toml](REUSE.toml) under MIT-0; see [Licensing](#license-and-contributions).
 While the repository is still private, the clone below needs repository access — once published it needs none.
 
@@ -53,7 +53,7 @@ dkify init --agents codex          # claude, codex, agy (Antigravity), omp, or a
 dkify doctor
 ```
 
-- **A tag instead of `main`:** `DKIFY_REF='v3.24.1' bash install.sh`.
+- **A tag instead of `main`:** `DKIFY_REF='v3.25.0' bash install.sh`.
 - **A local checkout:** `DKIFY_SOURCE="$PWD" bash install.sh`; its stamp records local provenance.
 - **Move later:** `dkify upgrade --check` reports the difference; `dkify upgrade --ref <tag>` reinstalls from that
   source and republishes the share. See [UPGRADING.md](UPGRADING.md#moving-the-installation).

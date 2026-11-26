@@ -190,5 +190,5 @@ def test_no_contract_documents_remain():
     assert not list(data.glob("dk.upgrade.*.json"))
 
 
-def test_the_version_stays_inside_the_3_24_line():
-    assert dkify.__version__.startswith("3.24.")
+def test_the_version_stays_inside_the_3_25_line():
+    assert dkify.__version__.startswith("3.25.")

@@ -7,7 +7,7 @@ configure them.
 
 ## Supported versions
 
-Security fixes land on `main` and in the next tagged release on the current `3.24` line. Older tags are not
+Security fixes land on `main` and in the next tagged release on the current `3.25` line. Older tags are not
 maintained. `dkify --version` prints the version and build commit; include both in a report.
 
 ## Reporting a vulnerability
