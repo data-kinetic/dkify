@@ -11,6 +11,7 @@ run it on a copy; the planted cases are the state this repo was in, so the check
 
 from __future__ import annotations
 
+import difflib
 import shutil
 from pathlib import Path
 
@@ -40,21 +41,37 @@ def checkout(tmp_path: Path) -> Path:
     return root
 
 
-def drift(dk, root: Path) -> list[str]:
-    """What `git status` would list after `dkify sync`: a tracked file it rewrote or removed, or a
-    new file it left unignored."""
+def drifted(dk, root: Path) -> dict[str, tuple[bytes, bytes]]:
+    """Every file `dkify sync` rewrote, removed or left unignored: rel -> (committed, rendered)."""
     before = {rel: (root / rel).read_bytes() for rel in tracked()}
     dk.ok("sync", cwd=root)
     unignored = [rel for rel in git(root, "ls-files", "-z", "--others", "--exclude-standard").split("\0") if rel]
-    return sorted(rel for rel in {*before, *unignored}
-                  if not (root / rel).is_file() or (root / rel).read_bytes() != before.get(rel))
+    changed = {}
+    for rel in sorted({*before, *unignored}):
+        path = root / rel
+        after = path.read_bytes() if path.is_file() else b""
+        if not path.is_file() or after != before.get(rel):
+            changed[rel] = (before.get(rel, b""), after)
+    return changed
+
+
+def drift(dk, root: Path) -> list[str]:
+    """What `git status` would list after `dkify sync`: a tracked file it rewrote or removed, or a
+    new file it left unignored."""
+    return sorted(drifted(dk, root))
 
 
 def test_dkifys_own_tree_is_what_its_scaffold_renders(dk, checkout):
-    changed = drift(dk, checkout)
+    changed = drifted(dk, checkout)
+    detail = "\n".join(
+        "".join(difflib.unified_diff(was.decode("utf-8", "replace").splitlines(True),
+                                     now.decode("utf-8", "replace").splitlines(True),
+                                     f"committed/{rel}", f"rendered/{rel}"))
+        for rel, (was, now) in changed.items())
     assert not changed, (
-        f"`dkify sync` on a clean checkout of this repo changes {', '.join(changed)}. Run this checkout's "
-        "dkify (`uv run dkify sync`) and commit those files with the change that moved the render.")
+        f"`dkify sync` on a clean checkout of this repo changes {', '.join(sorted(changed))}. Run this checkout's "
+        "dkify (`uv run dkify sync`) and commit those files with the change that moved the render."
+        f"\n{detail}")
 
 
 @pytest.mark.parametrize("rel", sorted(BLOCKS))
