@@ -53,7 +53,7 @@ dkify init --agents codex          # claude, codex, agy (Antigravity), omp, or a
 dkify doctor
 ```
 
-- **A tag instead of `main`:** `DKIFY_REF='v3.26.0' bash install.sh`.
+- **A tag instead of `main`:** `DKIFY_REF='v3.26.1' bash install.sh`.
 - **A local checkout:** `DKIFY_SOURCE="$PWD" bash install.sh`; its stamp records local provenance.
 - **Move later:** `dkify upgrade --check` reports the difference; `dkify upgrade --ref <tag>` reinstalls from that
   source and republishes the share. See [UPGRADING.md](UPGRADING.md#moving-the-installation).
