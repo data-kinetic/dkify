@@ -2,7 +2,7 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
-## Unreleased
+## 3.26.1 (2026-12-14)
 
 - **Standalone CI parity for `data-kinetic/dkify`.** Guarded monorepo-coupled tests (`test_ci_workflow.py`,
   `test_publish_workflow.py`, `test_hub_app_toml.py`, `test_log_contract.py`, `test_schema_copies.py`,
