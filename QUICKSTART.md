@@ -14,10 +14,10 @@ git clone https://github.com/data-kinetic/dkify.git
 cd dkify
 bash install.sh
 export PATH="$(uv tool dir --bin):$PATH"
-dkify --version          # dkify 3.25.x (<commit>)
+dkify --version          # dkify 3.26.x (<commit>)
 ```
 
-To install a tag instead of `main`: `DKIFY_REF='v3.25.0' bash install.sh`. To install from a local checkout:
+To install a tag instead of `main`: `DKIFY_REF='v3.26.0' bash install.sh`. To install from a local checkout:
 `DKIFY_SOURCE="$PWD" bash install.sh`. The installer writes `~/.dk/share`, writes a hook shim and syncs registered
 projects; it does not need DK-OS, a marketplace or an agent executable.
 
