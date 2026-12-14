@@ -3,7 +3,7 @@ id: "022"
 title: "The queue lands 500 deployments a day with the same fail-closed proof, and a daily eval loop keeps it honest"
 kind: "feature"
 status: "draft"
-owner: "Nick"
+owner: "Operator"
 created: "2026-11-04"
 updated: "2026-11-04"
 version: "1.0.0"
@@ -27,7 +27,7 @@ change that caused it. Nothing in the loop applies itself; people authorise ever
 ## Users and situation
 
 The developers and agents landing work (one push, one replay, one queue proof per batch), the operator who owns the
-rulesets and runners (Nick), and the factory (F3), whose stages will be most of the 500. Today a full queue lands 20 to
+rulesets and runners (Operator), and the factory (F3), whose stages will be most of the 500. Today a full queue lands 20 to
 30 PRs an hour with a 15-minute proof per group of five, every red entry rebuilds its group, and four replays ran on
 one PR because four docs commits were pushed after it opened.
 
@@ -130,7 +130,7 @@ one PR because four docs commits were pushed after it opened.
 - **Don't:** build a second controller or a deploy script that bypasses the pin path (principle 7, GITOP).
 - **Done when:** `dkify --json ci review --since 30d` lists fifty consecutive stage deployments with no hand step,
   each linking its verdict artifact and pin commit; a test `test_review_reports_landing_to_stage_p95` proves the
-  metric from fixtures; Nick signs off the first production promotion by the pin path.
+  metric from fixtures; Operator signs off the first production promotion by the pin path.
 - **Risk:** medium; depends on 007-alchemy.
 
 ## Constraints

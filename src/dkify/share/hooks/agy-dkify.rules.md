@@ -6,6 +6,7 @@ file is a pointer, because Antigravity reads rules per tag and does not include 
 
 The dkify skills are in `.agents/skills/<name>/SKILL.md`, shared with Codex. Invoke them by name with
 Codex's syntax: `$dk-specify`, `$dk-auto <brief>`, `$dk-plan`, `$dk-build`, `$dk-stage`, and so on.
+Use `dkify --json preflight` (or `--write` to update the intent board) to batch intent status, sweep, and check in one turn.
 
 Hooks live in `.agents/hooks.json`, rendered by `dkify sync` from dkify's `hooks/agy-dkify.hooks.json`.
 ASSUMPTION, unverified against Antigravity's own documentation: the file uses the Codex/Claude event names

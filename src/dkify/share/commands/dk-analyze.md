@@ -1,6 +1,6 @@
 ---
 name: dk-analyze
-description: Audit a feature's spec, plan and tasks for consistency — deterministic checks first, then Jev coverage, then judged passes — with concrete fixes for anything critical or high.
+description: Audit a feature's spec, plan and tasks for consistency — deterministic checks first, then optional plugin coverage, then judged passes — with concrete fixes for anything critical or high.
 argument-hint: "[feature name] [--fix] [--for-build]"
 ---
 

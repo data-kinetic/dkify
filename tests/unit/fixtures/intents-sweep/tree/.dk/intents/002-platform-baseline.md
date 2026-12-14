@@ -3,7 +3,7 @@ id: "002"
 title: "A green merge on main promotes the hub to staging without a person"
 kind: "feature"
 status: "complete"
-owner: "Nick King / Data Kinetic"
+owner: "Operator / Example"
 created: "2026-11-02"
 updated: "2026-11-04"
 version: "1.0.0"
@@ -21,11 +21,11 @@ and the dkify public split (F4) are the next intents; the dkify *import* half of
 Work in this repo starts at `dkify intent create` and is refused when it is over appetite. A pull request is green
 or red in under ten minutes on the same gates `task verify` ran locally. A merge to `main` publishes a verdict with
 image digests, and alchemy's updater moves `shared-staging` to it within 30 minutes with no one touching a cluster.
-Nick notices because the staging pin moves on a Sunday and the PR comment tells him what it cost.
+Operator notices because the staging pin moves on a Sunday and the PR comment tells him what it cost.
 
 ## Users and situation
 
-When Nick (or an agent in his session) has a bounded change, he wants to write the intent and let the pipeline carry
+When Operator (or an agent in his session) has a bounded change, he wants to write the intent and let the pipeline carry
 it to staging, so that reviewing a diff and reading a soak record are the only human steps left.
 
 ## Current state (verified)
@@ -36,13 +36,13 @@ it to staging, so that reviewing a diff and reading a soak record are the only h
   (`gh run list`; `common/assessment-2026-11-02.md`).
 - Branch `002-platform-baseline`: `common/` holds the plan, spec and parked register; dkify imported with history at
   `packages/py/dkify` and in the uv workspace; `apps/factory`, `plugins/_template`, `catalog/`, `schemas/`,
-  `harnesses/attention`, `infra/krang` stubbed; `ci.yml` is `replay` (PR, push to main) + `proof` (merge queue,
+  `harnesses/attention`, `infra/compute-node` stubbed; `ci.yml` is `replay` (PR, push to main) + `proof` (merge queue,
   nightly); `[gates]` includes `dkify check`; `dkify check` passes locally (config, sync, 20 tags, graph, harness).
 - `dkify` has no `intent` verb (`dkify --help`, 3.10.1). The intent template exists (`dkify path templates/intent.md`).
 - No verdict producer in the hub; alchemy's `APP_UPDATER_WIRED` is off; prd `targetRevision` all-zero; no soak records;
-  only `penguin` enrolled (dk-alchemy-v3 registry, read 2 Nov).
-- Krang is a D029 fleet host in `dk-alchemy-v3/registry/hosts.yaml` with `*-krang` VM rows in four cluster files;
-  `common/runbooks/krang-bringup.md` is the evacuation and LiteLLM procedure.
+  only `edge-node` enrolled (dk-alchemy-v3 registry, read 2 Nov).
+- Compute-node is a D029 fleet host in `dk-alchemy-v3/registry/hosts.yaml` with `*-compute-node` VM rows in four cluster files;
+  `common/runbooks/compute-node-bringup.md` is the evacuation and LiteLLM procedure.
 
 ## Workstreams
 
@@ -98,7 +98,7 @@ it to staging, so that reviewing a diff and reading a soak record are the only h
 - Green is `[gates]` in `.dk/config.toml` (`pnpm run lint`, `typecheck`, `test`, the Python skeleton tests,
   `dkify check`), locally and in `replay` identically; CI may replay, never define.
 - Nothing secret is committed; provider keys exist only in Doppler and LiteLLM's env; model calls go through LiteLLM
-  on Krang.
+  on Compute-node.
 - dkify changes follow `packages/py/dkify/AGENTS.md` (stdlib + lazy PyYAML, startup < 60 ms, `register(sub)`,
   `emit`, exit codes, tests for every behaviour).
 - Images and actions pinned (PINIMG, PINACT); infra through GitOps only; append-only records (IMMUT).
@@ -113,9 +113,9 @@ it to staging, so that reviewing a diff and reading a soak record are the only h
 
 ## Known answers
 
-- Sandbox for F3 → Docker on Krang; the factory's Postgres → CNPG on `shared` (plan decisions table).
+- Sandbox for F3 → Docker on Compute-node; the factory's Postgres → CNPG on `shared` (plan decisions table).
 - Unit of work → a stage; the checkpoint → `stage-status.md`.
-- Where model calls go → LiteLLM on Krang, lanes `dk-fast|dk-mid|dk-premium|dk-judge`
+- Where model calls go → LiteLLM on Compute-node, lanes `dk-fast|dk-mid|dk-premium|dk-judge`
   (`D-20261102-litellm-for-everything`).
 - Who approves production → a person; F2 moves the prd pin once, by hand, as its last step.
 - Is the 001 Runner extended meanwhile → no.
@@ -124,16 +124,16 @@ it to staging, so that reviewing a diff and reading a soak record are the only h
 
 | Decision | Who | When it comes up |
 |---|---|---|
-| Approve the alchemy PRs: Krang out of the fleet; `dk` tenant row and `shared` enrolment; `APP_UPDATER_WIRED` | Nick | runbook step 3; W3 |
-| Set Doppler `dk/krang` and the GHCR publish token for `publish.yml` | Nick | runbook step 5; W3 |
-| Spend: budgets on person keys and the first paid runs through LiteLLM | Nick | runbook step 6 |
-| The one production pin move after the first clean soak | Nick | end of W3 |
+| Approve the alchemy PRs: Compute-node out of the fleet; `dk` tenant row and `shared` enrolment; `APP_UPDATER_WIRED` | Operator | runbook step 3; W3 |
+| Set Doppler `dk/compute-node` and the GHCR publish token for `publish.yml` | Operator | runbook step 5; W3 |
+| Spend: budgets on person keys and the first paid runs through LiteLLM | Operator | runbook step 6 |
+| The one production pin move after the first clean soak | Operator | end of W3 |
 
 ## Verification
 
 - End to end: a `one PR` intent (`003-*`) passes `intent check`, is planned by `/dk-auto`, its PR replays green in
   ≤ 6 minutes with the same gate list as the local attempt, merges through the queue, publishes `verdict-<sha>`, and
-  `shared-staging` is Healthy and Synced on its digests within 30 minutes. Nick signs off on the staging observation
+  `shared-staging` is Healthy and Synced on its digests within 30 minutes. Operator signs off on the staging observation
   and the soak record; everything before it is machine-checked.
 
 ## Open questions

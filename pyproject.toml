@@ -1,7 +1,7 @@
 [project]
 name = "dkify"
 version = "3.25.0"
-description = "Spec-driven development harness for Claude Code, Codex and OMP: the agent does the work, dkify reports and verifies."
+description = "Spec-driven development harness for Claude Code, Codex, OMP and Google Antigravity: the agent does the work, dkify reports and verifies."
 authors = [{ name = "Data Kinetic Corp" }]
 readme = "README.md"
 requires-python = ">=3.12"
@@ -24,7 +24,7 @@ classifiers = [
   "Topic :: Documentation",
   "Topic :: Software Development :: Quality Assurance",
 ]
-license = "Apache-2.0 AND MIT-0"
+license = "MIT AND MIT-0"
 license-files = ["LICENSE", "LICENSES/*.txt", "NOTICE", "LICENSING.md", "THIRD_PARTY_NOTICES.md", "REUSE.toml"]
 # One dependency, read-only: harness.yaml / plugin.yaml / marketplace.yaml are YAML by contract.
 dependencies = ["PyYAML>=6.0"]
@@ -59,7 +59,7 @@ ignore-vcs = true
 exclude = ["**/__pycache__", "**/*.pyc", "**/*.pyo"]
 
 [tool.hatch.build.targets.sdist]
-only-include = ["src/dkify", "pyproject.toml", "uv.lock", "README.md", "LICENSE", "LICENSES/Apache-2.0.txt", "LICENSES/MIT-0.txt", "NOTICE", "LICENSING.md", "THIRD_PARTY_NOTICES.md", "REUSE.toml"]
+only-include = ["src/dkify", "pyproject.toml", "uv.lock", "README.md", "LICENSE", "LICENSES/MIT.txt", "LICENSES/MIT-0.txt", "NOTICE", "LICENSING.md", "THIRD_PARTY_NOTICES.md", "REUSE.toml"]
 artifacts = ["src/dkify/_build.json"]
 
 # The source rebuild needs this build-only hook; Hatch retains hatch_build.py

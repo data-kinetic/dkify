@@ -354,6 +354,8 @@ def run_rule(root: Path, tag: dict, n: int, rule: dict, scoped: list[str], narro
         return _result(tag, n, kind, "SKIP", f"manual: {rule['manual']}")
     if kind == "command" and per_edit and not (tag.get("scope") or {}).get("include"):
         return _result(tag, n, kind, "SKIP", "repo-wide command: runs in `dkify tag check` and CI, not per edit")
+    if kind == "grep" and per_edit and rule.get("must", "absent") == "present":
+        return _result(tag, n, kind, "SKIP", "repo-wide presence rule: runs in `dkify tag check` and CI, not per edit")
     if kind in ("grep", "command") and narrowed and not scoped:
         return _result(tag, n, kind, "SKIP", "no in-scope files in this change")
     if kind == "grep" and not scoped and rule.get("must", "absent") == "present":

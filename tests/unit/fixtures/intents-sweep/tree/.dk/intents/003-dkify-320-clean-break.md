@@ -3,7 +3,7 @@ id: "003"
 title: "dkify carries only the commands the hub and the factory call"
 kind: "feature"
 status: "draft"
-owner: "Nick King / Data Kinetic"
+owner: "Operator / Example"
 created: "2026-11-02"
 updated: "2026-11-02"
 version: "1.0.0"
@@ -23,7 +23,7 @@ removal.
 When this is done dkify has no self-upgrade engine and no marketplace command group: upgrading is a reinstall from the
 hub tree or a tag, and every command left is one a station, a skill or a person actually calls. The 2,982-line
 plan/apply/resume/rollback path and its eighteen proof files are gone, the `dk-upgrade` skill teaches the new verb, and
-`dkify --version` still starts in under 60 ms. Nick notices because the pin he reviews is a smaller tree, and because
+`dkify --version` still starts in under 60 ms. Operator notices because the pin he reviews is a smaller tree, and because
 `dkify upgrade --help` no longer offers him a transaction he has never needed in the hub.
 
 ## Users and situation
@@ -115,7 +115,7 @@ the verb that still exists.
 - Green is the hub's `[gates]` in `.dk/config.toml` locally and the replay job in CI; dkify's own suite is its
   `ci.yml` on 3.12–3.14, and both must pass before a stage closes.
 - Nothing secret is committed; provider keys live only in Doppler and LiteLLM's env; model calls go through LiteLLM
-  on Krang.
+  on Compute-node.
 - Actions and images pinned (PINACT, PINIMG); append-only records stay append-only (IMMUT).
 - dkify changes are made at `packages/py/dkify` and reach `data-kinetic/dkify` only through the subtree at the split
   (012). The plan and the spec bind; where this intent disagrees, the spec wins and this file is corrected.
@@ -149,9 +149,9 @@ the verb that still exists.
 
 | Decision | Who | When it comes up |
 |---|---|---|
-| Accept that a user's installation can no longer self-upgrade in place — it reinstalls instead | Nick | W1, before the merge |
-| Keep `watch` and `report dashboard` with a test, or park both | Nick | W2 done-when |
-| Whether the dkify container image and `image.yml` leave with `release-image.yml`, or wait for the hub's publish job | Nick | Open question 1; W1 |
+| Accept that a user's installation can no longer self-upgrade in place — it reinstalls instead | Operator | W1, before the merge |
+| Keep `watch` and `report dashboard` with a test, or park both | Operator | W2 done-when |
+| Whether the dkify container image and `image.yml` leave with `release-image.yml`, or wait for the hub's publish job | Operator | Open question 1; W1 |
 
 ## Verification
 
@@ -159,7 +159,7 @@ the verb that still exists.
   `dkify check` in the hub; repeat from a `git+…@vX.Y.Z` ref. `dkify marketplace --help` is gone;
   `dkify upgrade --help` shows no apply/resume/rollback; `dkify --version` under 60 ms; dkify's CI green on 3.12–3.14;
   every removal has a CHANGELOG line; `git grep` finds no reference to the deleted modules or the old verb flags.
-  The `replay` job on the stage's PR is the same verdict as the recorded local attempt. Nick signs off on the
+  The `replay` job on the stage's PR is the same verdict as the recorded local attempt. Operator signs off on the
   `watch`/`dashboard` decision and on the image question; everything else is machine-checked.
 
 ## Open questions

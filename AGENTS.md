@@ -55,7 +55,7 @@ This repo uses dkify: spec-driven development where **the agent does the work an
 
 `/dk-specify` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-stage` → `/dk-implement` (one task at a time) or `/dk-swarm` (parallel waves) → `/dk-checklist`. Each feature lives in `.dk/specs/NNN-name/`.
 
-Add `--json` to any command to read its output as data.
+Add `--json` to any command to read its output as data. Use `dkify --json preflight` (or `--write`) to batch intent status, sweep, and `dkify check` in one call.
 
 If dkify itself misbehaves, record it: `dkify feedback add "<what it did, what you expected>"`.
 
@@ -63,7 +63,7 @@ If dkify itself misbehaves, record it: `dkify feedback add "<what it did, what y
 
 In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name`): `$dk-plan`, `$dk-auto <brief>`. Read every `/dk-…` below and in dkify's output that way.
 
-- `/dk-analyze` — Audit a feature's spec, plan and tasks for consistency — deterministic checks first, then Jev coverage, then judged passes — with concrete fixes for anything critical or high.
+- `/dk-analyze` — Audit a feature's spec, plan and tasks for consistency — deterministic checks first, then optional plugin coverage, then judged passes — with concrete fixes for anything critical or high.
 - `/dk-auto` — Run the whole planning pipeline in this session from a brief — specify, clarify (answered with recorded assumptions), plan, tasks, graph check, analyze — checkpointing each phase so a dead session resumes where it stopped.
 - `/dk-build` — Build a planned feature to completion in this session — optimise the execution plan with /dk-analyze, then drive every stage through implement or swarm, review and close, checkpointing so a dead session resumes where it stopped.
 - `/dk-checklist` — Generate the pre-merge checklist for a feature — every requirement, story and quality bar tied to the evidence that proves it — and fill in what can be checked now.

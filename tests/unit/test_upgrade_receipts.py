@@ -72,7 +72,9 @@ def test_publication_refuses_modified_or_unproven_share(share_tree, change):
     elif change == "special-mode":
         (target / "template.md").chmod(0o4755)
     elif change == "root-mode":
-        target.chmod(0o700)
+        # dk#995: pytest tmp_path may already be 0o700; pick a mode guaranteed to differ.
+        current = target.stat().st_mode & 0o777
+        target.chmod(0o755 if current == 0o700 else 0o700)
     elif change == "directory-mode":
         (target / "extra-directory").mkdir()
     elif change in ("missing", "unowned"):

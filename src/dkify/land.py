@@ -919,27 +919,49 @@ def _landed(project: Path, fdir: Path, view: dict, head: str, replay: dict | Non
     save_state(fdir, pr=number, head=head, state="merged", merged=merge_sha, run=run_id, queue_run=queue_id)
     emit.event("land.merged", f"#{number} merged as {merge_sha[:7]}; replay run {run_id}; merge-group run {queue_id}; "
                f"{ticked} checklist item(s) ticked", pr=number, merge_sha=merge_sha, run=run_id, queue_run=queue_id, ticked=ticked)
-    swept = sweep_after_landing(project)  # after the record is saved: whatever the sweep does, the landing stands
+    swept = sweep_after_landing(project, feature=fdir.name)  # after the record is saved: whatever the sweep does, the landing stands
     return {"state": "merged", "pr": number, "head": head, "merge_sha": merge_sha, "run": run_id, "queue_run": queue_id,
             "ticked": ticked, "context_line": line, "sweep": swept}
 
 
-def sweep_after_landing(project: Path) -> dict:
+def sweep_after_landing(project: Path, *, feature: str | None = None) -> dict:
     """Feature 023, FR-009: a merge moves intents, so the sweep runs and the board is rewritten in the same invocation.
-    It runs after the landing record is saved and never undoes it: a failure is reported, not raised."""
+    It runs after the landing record is saved and never undoes it: a failure is reported, not raised.
+    When `feature` is named (e.g. from `land pr`), scopes writes to the intent(s) owning that feature."""
     if not (project / ".dk" / "intents").is_dir():
         return {"skipped": "no .dk/intents in this project"}
     try:
-        from dkify import intent_sweep
+        from dkify import intent, intent_sweep
 
         default = intent_sweep.default_branch(project)  # the merge just made is on origin: fetch it so the sweep sees it
         if default and default.startswith("origin/"):
             _git(project, "fetch", "-q", "origin", default.split("/", 1)[1], timeout=120)
-        report = intent_sweep.sweep(project, dry_run=False)
-        path, changed = intent_sweep.write_board(project, intent_sweep.board(project, report))
+        only = None
+        if feature:
+            matched: set[str] = set()
+            for p in sorted((project / ".dk" / "intents").glob("*.md")):
+                if not intent.NUMBER.match(p.name):
+                    continue
+                try:
+                    doc = intent.Document(p)
+                except intent.IntentError:
+                    continue
+                raw = doc.meta.get("features")
+                feats = [str(x) for x in raw] if isinstance(raw, list) else ([str(raw)] if raw else [])
+                if feature in feats:
+                    matched.add(p.name[:3])
+            if matched:
+                only = matched
+        report = intent_sweep.sweep(project, dry_run=False, only=only)
+        # In a linked worktree where STATUS.md is not already present, avoid creating an untracked shared board file.
+        board_file = project / intent_sweep.BOARD
+        if intent_sweep.is_linked_worktree(project) and not board_file.exists():
+            path, changed = board_file, False
+        else:
+            path, changed = intent_sweep.write_board(project, intent_sweep.board(project, report))
         rel = path.relative_to(project).as_posix()
-        changes = [{"intent": s.id, "from": s.status, "to": s.derived} for s in report.changes]
-        touched = [s.path.relative_to(project).as_posix() for s in report.changes] + ([rel] if changed else [])
+        changes = [{"intent": s.id, "from": s.status, "to": s.derived} for s in report.changes if s.applied]
+        touched = [s.path.relative_to(project).as_posix() for s in report.changes if s.applied] + ([rel] if changed else [])
         emit.event("land.sweep", f"intents swept after the merge: {len(changes)} status change(s); {rel} "
                    f"{'written' if changed else 'unchanged'}"
                    + (f"; uncommitted in the checkout: {', '.join(touched)}" if touched else ""),

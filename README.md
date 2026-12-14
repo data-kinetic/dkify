@@ -7,8 +7,8 @@ the result. It never writes your application code and never runs a nested agent 
 [Quickstart](QUICKSTART.md) · [Getting started](GETTING_STARTED.md) · [Documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md)
 
-dkify is in beta on the 3.25 line. The source is prepared for public distribution under Apache-2.0, with the
-scaffold assets listed in [REUSE.toml](REUSE.toml) under MIT-0; see [Licensing](#license-and-contributions).
+dkify is in beta on the 3.26 line. The source is licensed under [MIT](LICENSE), with the
+scaffold assets listed in [REUSE.toml](REUSE.toml) under [MIT-0](LICENSES/MIT-0.txt); see [Licensing](#license-and-contributions).
 While the repository is still private, the clone below needs repository access — once published it needs none.
 
 ## What dkify does
@@ -141,8 +141,8 @@ Reference: [UPGRADING.md](UPGRADING.md) (moving an installation and legacy route
 
 ## License and contributions
 
-Copyright 2026 Data Kinetic Corp. dkify-owned code and documentation are licensed under
-[Apache-2.0](LICENSE). The exact reusable scaffold assets listed in [REUSE.toml](REUSE.toml) are licensed under
+Copyright 2026 Data Kinetic Corp. dkify-owned code and documentation are licensed under the
+[MIT License](LICENSE). The exact reusable scaffold assets listed in [REUSE.toml](REUSE.toml) are licensed under
 [MIT-0](LICENSES/MIT-0.txt). See [LICENSING.md](LICENSING.md) for the file-level scope,
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for dependencies and imported material, and
 [CONTRIBUTING.md](CONTRIBUTING.md) for submission rights and review. Your own application code, specs and memories

@@ -1,8 +1,0 @@
-*
-!pyproject.toml
-!uv.lock
-!README.md
-!build-constraints.txt
-!src/
-src/dkify/_build.json
-**/__pycache__

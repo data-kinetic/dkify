@@ -20,7 +20,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from dkify import __version__, build_sha, config, context, emit, paths, render, stack
+from dkify import __version__, build_receipt, build_sha, config, context, emit, paths, render, stack
 
 UPSTREAM = "https://github.com/data-kinetic/dkify"
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
@@ -463,7 +463,18 @@ def seed_ci(root: Path, tx: Transaction, ci: bool = False) -> None:
         text = paths.resolve("templates/github-ci.yml", root)[1].read_text()
         packaged = re.search(r"DKIFY_COMMIT:\s*([0-9a-f]{40})", text)[1]
         stamped = build_sha()
-        sha = stamped or packaged
+        receipt = build_receipt() or {}
+        repo_origin = receipt.get("repository")
+        ref_origin = receipt.get("ref")
+        local_or_foreign = bool((repo_origin and repo_origin != "data-kinetic/dkify") or ref_origin == "local")
+        if stamped and local_or_foreign:
+            emit.warn(
+                f"this dkify was built from {repo_origin or ref_origin} ({stamped[:12]}), not data-kinetic/dkify; "
+                f"pinning {CI_WORKFLOW} to the packaged data-kinetic/dkify commit {packaged[:12]} instead"
+            )
+            sha = packaged
+        else:
+            sha = stamped or packaged
         tx.write(CI_WORKFLOW, text.replace(packaged, sha))
         old = re.search(r"^[0-9a-f]{40}$", (root / CI_PIN).read_text() if (root / CI_PIN).exists() else "", re.M)
         if not (root / CI_PIN).exists():

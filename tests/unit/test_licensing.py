@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-EXPRESSION = "Apache-2.0 AND MIT-0"
+EXPRESSION = "MIT AND MIT-0"
 LICENSE_INPUTS = {"LICENSE", "LICENSES/*.txt", "NOTICE", "LICENSING.md", "THIRD_PARTY_NOTICES.md", "REUSE.toml"}
 SCAFFOLD_DIRS = {"commands", "agents", "hooks", "memory", "templates", "scripts"}
 
@@ -51,7 +51,7 @@ def test_scaffold_license_is_an_exact_scoped_grant() -> None:
     rows = annotations()
     assert rows[0] == {
         "path": "**", "precedence": "closest",
-        "SPDX-FileCopyrightText": "2026 Data Kinetic Corp", "SPDX-License-Identifier": "Apache-2.0",
+        "SPDX-FileCopyrightText": "2026 Data Kinetic Corp", "SPDX-License-Identifier": "MIT",
     }
     mit = [r for r in rows if r["SPDX-License-Identifier"] == "MIT-0"]
     assert len(mit) == 1
@@ -82,7 +82,7 @@ def test_stale_or_duplicate_scaffold_entries_are_rejected() -> None:
 def test_dkav3_imports_have_an_explicit_owner_authorized_grant() -> None:
     row = annotations()[-1]
     assert row["path"] == ["src/dkify/share/contracts/dkav3.app.v1.schema.json", "tests/fixtures/dkav3-conformance/**"]
-    assert row["SPDX-License-Identifier"] == "Apache-2.0"
+    assert row["SPDX-License-Identifier"] == "MIT"
     assert row["SPDX-FileCopyrightText"] == "2026 Data Kinetic Corp"
     assert "2026-10-22" in row["SPDX-FileComment"]
     assert "authorized" in row["SPDX-FileComment"]
@@ -93,15 +93,19 @@ def test_dkav3_imports_have_an_explicit_owner_authorized_grant() -> None:
 
 
 def test_standard_texts_and_copyright_are_preserved() -> None:
-    apache = (ROOT / "LICENSE").read_bytes()
-    assert apache == (ROOT / "LICENSES/Apache-2.0.txt").read_bytes()
-    assert hashlib.sha256(apache).hexdigest() == "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-    assert b"END OF TERMS AND CONDITIONS" in apache
-    assert b"9. Accepting Warranty or Additional Liability" in apache
-    mit = (ROOT / "LICENSES/MIT-0.txt").read_text()
-    assert "Copyright 2026 Data Kinetic Corp" in mit
-    assert "THE SOFTWARE IS PROVIDED" in mit
-    assert "shall be included in all copies" not in mit  # MIT attribution must not be added to MIT-0
+    mit_code = (ROOT / "LICENSE").read_bytes()
+    assert mit_code == (ROOT / "LICENSES/MIT.txt").read_bytes()
+    mit_code_text = mit_code.decode()
+    assert "MIT License" in mit_code_text
+    assert "Copyright (c) 2026 Data Kinetic Corp" in mit_code_text
+    assert "Permission is hereby granted, free of charge" in mit_code_text
+    assert "shall be included in all copies" in " ".join(mit_code_text.split())
+    assert "THE SOFTWARE IS PROVIDED" in mit_code_text
+    assert not (ROOT / "LICENSES/Apache-2.0.txt").exists()
+    mit0 = (ROOT / "LICENSES/MIT-0.txt").read_text()
+    assert "Copyright 2026 Data Kinetic Corp" in mit0
+    assert "THE SOFTWARE IS PROVIDED" in mit0
+    assert "shall be included in all copies" not in mit0  # MIT attribution must not be added to MIT-0
     assert "Copyright 2026 Data Kinetic Corp" in (ROOT / "NOTICE").read_text()
 
 

@@ -3,7 +3,7 @@ id: "021"
 title: "A feature lands in one step: its leftovers become phase-labelled issues and its PR merges on green"
 kind: "feature"
 status: "draft"
-owner: "Nick"
+owner: "Operator"
 created: "2026-11-04"
 updated: "2026-11-04"
 version: "1.0.0"
@@ -25,7 +25,7 @@ only if dkify owns it.
 
 ## Users and situation
 
-The developer finishing a feature (Nick, or an agent on his word) after `/dk-checklist` is green. Today they run
+The developer finishing a feature (Operator, or an agent on his word) after `/dk-checklist` is green. Today they run
 `/dk-taskstoissues` for open *tasks*, but deferred *decisions and operations* have no path into the tracker, and the
 merge is a hand-run `gh pr merge --auto` plus a watch whose exit code once lied (L-20261104-watch-exit-is-not-the-verdict).
 

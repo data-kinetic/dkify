@@ -277,6 +277,7 @@ COMMAND_MODULES = (
     "workflow",        # workflow plan|run (dk.app-workflow.v1)
     "plugin",          # plugin add|update|remove|list|exec
     "check",           # check (CI)
+    "preflight",       # preflight: single-process intent check + sweep + board + graphs + check
     "connect",         # connect|disconnect|ops (dkify-ops)
     "feedback",        # feedback add|list|show|fix|wontfix|reopen (#552)
     "routine",         # routine begin|source|action|finding|finish|abandon|show|marker|triage (dk#719)
@@ -286,6 +287,45 @@ COMMAND_MODULES = (
     "health",          # health: report-only hygiene, six sections (intent 860)
     "ground",          # ground status, model init|render|show (#710, #711)
 )
+BUILTIN_COMMANDS = frozenset({
+    "setup", "clean", "init", "sync", "config", "doctor", "feature", "ci", "onboard", "api", "path", "hook",
+})
+COMMAND_MODULES_BY_VERB: dict[str, str] = {
+    "upgrade": "upgrade",
+    "intent": "intent",
+    "tasks": "tasks_cli",
+    "graph": "tasks_cli",
+    "stage": "stage",
+    "task": "taskrun",
+    "gates": "taskrun",
+    "swarm": "swarm",
+    "tag": "tags",
+    "constitution": "constitution",
+    "app": "app",
+    "telemetry": "telemetry",
+    "registry": "registry",
+    "report": "report",
+    "dashboard": "report",
+    "watch": "watch",
+    "land": "land",
+    "nudge": "nudge",
+    "harness": "harness",
+    "workflow": "workflow",
+    "plugin": "plugin",
+    "check": "check",
+    "preflight": "preflight",
+    "connect": "connect",
+    "disconnect": "connect",
+    "ops": "connect",
+    "feedback": "feedback",
+    "routine": "routine",
+    "eval": "evals",
+    "usage": "usage",
+    "heal": "heal",
+    "health": "health",
+    "ground": "ground",
+    "model": "ground",
+}
 PASSTHROUGH = ("connect", "disconnect", "ops")  # argv goes to the dkify-ops extension untouched
 # Python < 3.13 argparse cannot place an option between optional positionals (`config set --local key value`,
 # `feedback add --command c words…` → "unrecognized arguments"); for these commands the options go first.
@@ -312,8 +352,14 @@ class Parser(argparse.ArgumentParser):
         except (AttributeError, OSError):
             pass  # argparse's own contract for a stream it cannot write to (a full disk, a closed fd)
 
+    def error(self, message: str) -> None:  # type: ignore[override]
+        # dk#382: guide operators who ask for `dkify auth login` straight to `dkify api connect`.
+        if "invalid choice: 'auth'" in message:
+            message += "\nhint: API credentials are managed with `dkify api connect|status|clear`"
+        super().error(message)
 
-def build_parser() -> argparse.ArgumentParser:
+
+def build_parser(only: str | None = None) -> argparse.ArgumentParser:
     parser = Parser(prog="dkify", description="The agent does the work; dkify reports and verifies.")
     sha = build_sha()
     parser.add_argument("--version", action="version", version=f"dkify {__version__}" + (f" ({sha[:12]})" if sha else ""))
@@ -419,7 +465,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--packaged", action="store_true", help="only the copy this dkify ships (what CI trusts)")
     p.set_defaults(fn=cmd_path)
 
-    for module in COMMAND_MODULES:
+    if only is None:
+        modules = COMMAND_MODULES
+    elif only in BUILTIN_COMMANDS:
+        modules = ()
+    elif only in COMMAND_MODULES_BY_VERB:
+        modules = (COMMAND_MODULES_BY_VERB[only],)
+    else:
+        modules = COMMAND_MODULES
+
+    for module in modules:
         try:
             __import__(f"dkify.{module}", fromlist=["register"]).register(sub)
         except ImportError:
@@ -481,7 +536,8 @@ def _run(argv: list[str]) -> int:
             (opts if a in flags or a.split("=", 1)[0] in valued else words).append(a)
             opts += [v for v in [next(rest, None)] if v is not None] if a in valued else []
         argv = [argv[0], *opts, *words]
-    parser = build_parser()
+    only = argv[0] if argv and not argv[0].startswith("-") else None
+    parser = build_parser(only=only)
     if argv and argv[0] in PASSTHROUGH:  # everything after the command belongs to the extension
         args = parser.parse_args(argv[:1])
         args.rest = argv[1:]

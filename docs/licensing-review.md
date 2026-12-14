@@ -111,3 +111,16 @@ not a visibility approval.
   references (for example `tests/unit/fixtures/land/`) are published by `git subtree split`; the sdist excludes tests,
   but the repository would not. The maintainer `.gitleaks.toml` policy depends on a private rule corpus and is not used
   by install, init, sync, verify or check.
+
+## MIT open-source transition — 2026-12-13
+
+- **License switch (`MIT AND MIT-0`).** Data Kinetic Corp switched dkify's default code/documentation license from
+  Apache-2.0 to **MIT** (`LICENSE` byte-identical to `LICENSES/MIT.txt`), retaining **MIT-0** (`LICENSES/MIT-0.txt`)
+  on the exact reviewed scaffold paths in `REUSE.toml` and updating the explicit `dkav3` schema/corpus annotation to
+  `MIT` (preserving origin and pinned bytes). `pyproject.toml`, `NOTICE`, `LICENSING.md`, `THIRD_PARTY_NOTICES.md`,
+  `CONTRIBUTING.md`, `README.md`, and `containers/dkify/Dockerfile` match `MIT AND MIT-0`.
+- **Public tree scrub.** Internal `.dk/` specs, intents, run logs, and grounding notes, internal `.github/runners/`
+  host details, and internal staging/host references in test fixtures were scrubbed and guarded by
+  `tests/unit/test_oss_hygiene.py`.
+- **Clean public history option.** `PUBLISHING.md` documents how the owner can create a clean squashed public initial
+  commit on `data-kinetic/dkify` before flipping repository visibility from `internal` to `public`.

@@ -64,7 +64,7 @@ LABEL org.opencontainers.image.source="https://github.com/data-kinetic/dkify" \
       org.opencontainers.image.created="${DKIFY_CREATED}" \
       org.opencontainers.image.title="dkify" \
       org.opencontainers.image.description="dkify: spec-driven development harness — the agent does the work, dkify reports and verifies." \
-      org.opencontainers.image.licenses="Apache-2.0 AND MIT-0" \
+      org.opencontainers.image.licenses="MIT AND MIT-0" \
       org.opencontainers.image.url="https://github.com/data-kinetic/dkify" \
       org.opencontainers.image.documentation="https://github.com/data-kinetic/dkify/blob/main/containers/dkify/README.md"
 USER 10001:10001

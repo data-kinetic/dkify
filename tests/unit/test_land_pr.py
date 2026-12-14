@@ -371,7 +371,7 @@ def test_a_sweep_that_fails_never_undoes_the_landing(repo, fake_gh, monkeypatch)
     merged = view(root, state="MERGED", mergeCommit={"oid": "feedface" * 5})
     fake_gh(scenario(root, views=[view(root), view(root), view(root), merged], checks=[PENDING, PASS], runs=[[run(root)], [QUEUE_RUN]]))
 
-    def boom(project, *, dry_run=True):
+    def boom(project, *, dry_run=True, **kwargs):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(intent_sweep, "sweep", boom)

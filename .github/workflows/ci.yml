@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   test:
-    # A repo variable picks the runners: unset = GitHub's; `trinity` = our pool (.github/runners/).
+    # A repo variable picks the runners: unset = GitHub's; set CI_RUNNER for a self-hosted pool (.github/runners/).
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     continue-on-error: ${{ matrix.canary || false }}

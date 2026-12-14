@@ -45,7 +45,7 @@ jobs:
             sleep 30
           done
           body="No \`$LABEL\` runner picked up the hourly heartbeat within 15 minutes ($url).
-          - On trinity: \`systemctl status 'dk-runner@*'\` and \`journalctl -u 'dk-runner@*' --since -1h\`.
+          - On the self-hosted runner host: inspect the runner service status and logs for the last hour.
           - To fall back to GitHub's runners now: delete the \`CI_RUNNER\` repo variable."
           if [ -n "$open" ]; then gh issue comment "$open" -R "$REPO" --body "$body"
           else gh issue create -R "$REPO" --title "$TITLE" --body "$body"; fi

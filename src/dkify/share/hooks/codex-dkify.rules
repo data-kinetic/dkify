@@ -30,3 +30,8 @@ prefix_rule(pattern = ["dkify", "swarm", "status"], decision = "allow", justific
 prefix_rule(pattern = ["dkify", "--json", "swarm", "status"], decision = "allow", justification = "dkify: swarm board (read-only)")
 prefix_rule(pattern = ["dkify", "ground", "status"], decision = "allow", justification = "dkify: grounding notes report (read-only)")
 prefix_rule(pattern = ["dkify", "--json", "ground", "status"], decision = "allow", justification = "dkify: grounding notes report (read-only)")
+prefix_rule(pattern = ["dkify", "intent", "check"], decision = "allow", justification = "dkify: intent shape check (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "intent", "check"], decision = "allow", justification = "dkify: intent shape check (read-only)")
+prefix_rule(pattern = ["dkify", "intent", "budget"], decision = "allow", justification = "dkify: intent word budget (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "intent", "budget"], decision = "allow", justification = "dkify: intent word budget (read-only)")
+# `preflight`, `intent status`, and `intent sweep` accept `--write` / write flags, so they are intentionally omitted here.

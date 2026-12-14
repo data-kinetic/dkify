@@ -3,7 +3,7 @@ id: "006"
 title: "A merge to main publishes a verdict that resolves"
 kind: "feature"
 status: "draft"
-owner: "Nick King / Data Kinetic"
+owner: "Operator / Example"
 created: "2026-11-03"
 updated: "2026-11-02"
 version: "1.1.0"
@@ -19,7 +19,7 @@ image digests of what it produces — a record a cluster can act on without read
 digest, `gh run download -n verdict-<sha>` validates against `dkav3.verdict.v1`, and every digest it names resolves. The hub
 also carries its own `dkav3.app.v1` (v1.1.0) so a tenant's `app.toml` and the hub's agree.
 ## Users and situation
-When a stage merges, Nick (and alchemy's updater, with no one watching) wants one artifact that says what is deployable and
+When a stage merges, Operator (and alchemy's updater, with no one watching) wants one artifact that says what is deployable and
 where to get it, so promotion is a lookup rather than a rebuild — and so a later intent can move staging on evidence instead
 of on a branch name.
 ## Current state (verified)

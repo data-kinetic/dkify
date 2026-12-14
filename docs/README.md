@@ -146,7 +146,7 @@ schema, so an older pin keeps its older meaning. The pinned reader runs in
 | [PUBLISHING.md](../PUBLISHING.md) | how the standalone `data-kinetic/dkify` tree is generated |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | contribution rights, licensing and review expectations |
 | [SECURITY.md](../SECURITY.md) | reporting a vulnerability |
-| [LICENSING.md](../LICENSING.md) | Apache-2.0 / MIT-0 file scope and redistribution |
+| [LICENSING.md](../LICENSING.md) | MIT / MIT-0 file scope and redistribution |
 | [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | dependencies, imported material and their terms |
 | [CHANGELOG.md](../CHANGELOG.md) | one section per version tag |
 

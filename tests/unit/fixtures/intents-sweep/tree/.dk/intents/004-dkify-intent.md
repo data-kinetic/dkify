@@ -3,7 +3,7 @@ id: "004"
 title: "Work enters dkify through `dkify intent create`, and an over-sized one is refused"
 kind: "feature"
 status: "draft"
-owner: "Nick King / Data Kinetic"
+owner: "Operator / Example"
 created: "2026-11-02"
 updated: "2026-11-02"
 version: "1.0.0"
@@ -22,12 +22,12 @@ the entry point.
 
 When this is done a piece of work enters dkify as `dkify intent create`, in the shape `dk.intent.v1` describes, with a
 number nobody has to allocate by hand — and `dkify intent check` refuses one that is too big, too vague or too open,
-naming the first violation, so `/dk-auto` cannot plan a 60-wave feature out of a 7,600-word brief. Nick notices because
+naming the first violation, so `/dk-auto` cannot plan a 60-wave feature out of a 7,600-word brief. Operator notices because
 the next intent costs a command instead of a review, and because 001 would have been refused at the door.
 
 ## Users and situation
 
-When Nick (or an agent in his session) has a bounded change, he wants to write it as an intent that is already the right
+When Operator (or an agent in his session) has a bounded change, he wants to write it as an intent that is already the right
 shape, so he can start planning without first discovering that the brief is three intents wearing one filename. When an
 agent is handed "build this issue", it wants the issue turned into a file with verified facts in it, so planning does not
 begin by re-reading the repo.
@@ -105,7 +105,7 @@ begin by re-reading the repo.
 - `dk.intent.v1` lives in the hub's `schemas/`; the CLI reads the packaged projection, never the hub tree.
 - `/dk-auto` may refuse; it may not silently proceed on a failing intent, and no gate or tag is loosened to make a
   brief pass.
-- Nothing secret is committed; no push, PR or deploy without Nick; dkify reaches `data-kinetic/dkify` only at the split
+- Nothing secret is committed; no push, PR or deploy without Operator; dkify reaches `data-kinetic/dkify` only at the split
   (intent 012).
 
 ## Out of scope
@@ -134,9 +134,9 @@ begin by re-reading the repo.
 
 | Decision | Who | When it comes up |
 |---|---|---|
-| Accept `split`'s proposal for an intent that is already written | Nick | W2 done-when |
-| Merge the stage PRs | Nick | each stage close |
-| Whether `submit` may post to the factory once one exists | Nick | after 008 |
+| Accept `split`'s proposal for an intent that is already written | Operator | W2 done-when |
+| Merge the stage PRs | Operator | each stage close |
+| Whether `submit` may post to the factory once one exists | Operator | after 008 |
 
 ## Verification
 
@@ -144,7 +144,7 @@ begin by re-reading the repo.
   `Current state` cites how each fact was checked; `check` is red until the body leaves its budget and green after;
   `split` cuts a six-workstream intent into children that each pass; `submit` commits and prints the `/dk-auto` line;
   `/dk-auto` against an unchecked intent refuses. In the hub, `check` calls 001 over budget and 002 clear, and the
-  command surface, the suite and the startup budget are all still green. Nick signs off on the `split` decision;
+  command surface, the suite and the startup budget are all still green. Operator signs off on the `split` decision;
   everything else is machine-checked.
 
 ## Open questions

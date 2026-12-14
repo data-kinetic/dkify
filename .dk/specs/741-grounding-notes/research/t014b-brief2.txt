@@ -1,1 +1,0 @@
-Let a developer leave a gate out of one run. Add `dkify task verify --skip-gate <name>` (repeatable) so a named gate can be left out while iterating. A skipped gate is listed as skipped in the verify output and in the attempt record and never counts as green, and a task verified with any skipped gate is not committed or ticked: the run ends saying which gates are still to run.

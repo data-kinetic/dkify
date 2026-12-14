@@ -3,7 +3,7 @@ id: "019"
 title: "Every item in the 2026-11-04 open-work list is closed here or owned elsewhere"
 kind: "ops"
 status: "draft"
-owner: "Nick King / Data Kinetic"
+owner: "Operator / Example"
 created: "2026-11-03"
 updated: "2026-11-04"
 version: "1.0.1"
@@ -27,7 +27,7 @@ item is recorded once in `common/` with its owner, its evidence and what closes 
 
 ## Users and situation
 
-When Nick returns after the publish-verdict work landed, he wants to see what is still open without re-reading a
+When Operator returns after the publish-verdict work landed, he wants to see what is still open without re-reading a
 day's notes, make the decisions that are his and leave the rest to their owners. Intents 017, 018 and 007-alchemy want
 the findings as dispositions they can cite.
 
@@ -46,8 +46,8 @@ Verified 2026-11-03; the check is in parentheses. Cluster and host facts are the
   records `hook_slow` past `HOOK_BUDGET_MS`; `nudge.py` already excludes that kind as dkify's own telemetry (§1).
 - `.dk/app.toml` declares `["local", "stage"]`; `apps/os-api/src/config/env.ts` accepts `local | test | staging |
   production`; `k8s/overlays/stage/os-api.yaml` sets `DK_ENV: staging` and a comment is the only join (the files).
-- `infra/edge/hub-stage.yaml` names Endpoint `10.0.0.15`; the serving route reaches `192.168.100.15:80`, the
-  management NIC the two `10.0.0.0/24` L2 domains force (§2; item 18; intent 018 saw `10.0.0.15` fail).
+- `infra/edge/hub-stage.yaml` names Endpoint `198.51.100.15`; the serving route reaches `192.0.2.15:80`, the
+  management NIC the two `10.0.0.0/24` L2 domains force (§2; item 18; intent 018 saw `198.51.100.15` fail).
 - `k8s/overlays/stage/kustomization.yaml` pins `sha256:e3d0f649…` by hand; the verdict for `fec658d` names
   `sha256:124547c4…`; nothing moves the pin (intent 018; item 2).
 - Intent 018 (draft, v1.1.0) routes items 12–18 to owners in `common/` and item 19 to CI ownership, retains the
@@ -115,7 +115,7 @@ Verified 2026-11-03; the check is in parentheses. Cluster and host facts are the
 - Items 1–3 and 12 (updater, tenant row, Argo ownership, the stage pin, stage backups): 007-alchemy and dk-alchemy-v3.
 - Items 5 and 9 (runtime-image CI publish, `DK_LITELLM_URL` in the workload): 018. Any CI timing change: 017.
 - Renaming environments; `runtime-policy.ts` under `unavailable` (retained; item 10).
-- Items 14–17 (drain follow-up, old-cluster pods, Krang's registry row, Scarecrow): Nick and an alchemy PR.
+- Items 14–17 (drain follow-up, old-cluster pods, Compute-node's registry row, Worker-node): Operator and an alchemy PR.
 
 ## Known answers
 
@@ -128,11 +128,11 @@ Verified 2026-11-03; the check is in parentheses. Cluster and host facts are the
 
 | Decision | Who | When it comes up |
 |---|---|---|
-| Rotate the exposed PAT; the long-term CI credential for the runtime image | Nick | now; open until done |
-| Doppler/External Secrets or cluster secrets for stage DSNs | Nick | before the second environment |
-| Argo from `main` or manual applies until the updater exists | Nick | when 007-alchemy starts |
-| Apply the edge fix, add the k3s `--tls-san`, delete the flat DNS records | Nick, or me on his word | after this PR lands |
-| Expose LiteLLM under a TLS name | Nick with me | before any key leaves the LAN |
+| Rotate the exposed PAT; the long-term CI credential for the runtime image | Operator | now; open until done |
+| Doppler/External Secrets or cluster secrets for stage DSNs | Operator | before the second environment |
+| Argo from `main` or manual applies until the updater exists | Operator | when 007-alchemy starts |
+| Apply the edge fix, add the k3s `--tls-san`, delete the flat DNS records | Operator, or me on his word | after this PR lands |
+| Expose LiteLLM under a TLS name | Operator with me | before any key leaves the LAN |
 
 ## Verification
 
@@ -141,7 +141,7 @@ Verified 2026-11-03; the check is in parentheses. Cluster and host facts are the
   `queue_proof_pending`; a green landing is unchanged.
 - W2: passes with a planted `hook_slow`; fails with a planted broken-pipe incident.
 - W3: a planted `DK_ENV: stage` fails; the committed overlays pass.
-- W4: every item in exactly one errata row; MEMHY passes. Nick accepts the owners.
+- W4: every item in exactly one errata row; MEMHY passes. Operator accepts the owners.
 
 ## Open questions
 
@@ -153,6 +153,6 @@ Verified 2026-11-03; the check is in parentheses. Cluster and host facts are the
 |---|---|---|---|
 | This repository | git, workspace dkify | edit, test, commit on the branch | push, merge, ruleset change |
 | GitHub Actions and PRs | `gh` | list runs, read logs and artifacts | re-run, dispatch, settings |
-| Stage API | `curl https://api.stage.datakinetic.com/v1/health/ready` | read | — |
-| hub-k3s, penguin, krang | `ssh -J krang dk@10.0.0.15`, `ssh penguin` | read-only `get`, `ps` | apply, restart, delete, print a secret |
+| Stage API | `curl https://api.stage.example.com/v1/health/ready` | read | — |
+| hub-k3s, edge-node, compute-node | `ssh -J compute-node dk@198.51.100.15`, `ssh edge-node` | read-only `get`, `ps` | apply, restart, delete, print a secret |
 | DNS, Doppler, Clerk, registry tokens | — | none | any change |

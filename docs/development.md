@@ -2,7 +2,7 @@
 
 dkify is a portable scaffolding and verification tool. Agents do the work in their own sessions; the CLI renders their tools, reports state and verifies results. Core does not run a nested agent loop. Hosted and application-specific integrations remain optional.
 
-Read [CONTRIBUTING.md](../CONTRIBUTING.md) for submission rights and review expectations, [LICENSING.md](../LICENSING.md) for Apache-2.0/MIT-0 scope, and [the licensing review](licensing-review.md) for outstanding publication evidence. Keep exact MIT-0 paths, distribution metadata and notices aligned when adding scaffold assets; imported material retains its own terms.
+Read [CONTRIBUTING.md](../CONTRIBUTING.md) for submission rights and review expectations, [LICENSING.md](../LICENSING.md) for MIT/MIT-0 scope, and [the licensing review](licensing-review.md) for publication evidence. Keep exact MIT-0 paths, distribution metadata and notices aligned when adding scaffold assets; imported material retains its own terms.
 
 ## Source layout
 
@@ -62,7 +62,7 @@ git show e8fa348e79eab9cd6c6adf31071e58a026b08289:_research/plan-lazarus.md
 git show e8fa348e79eab9cd6c6adf31071e58a026b08289:briefs/00-dkv3-port-to-3.5.md
 ```
 
-Historical specs/checkpoints may name those original paths; they record the inputs used at the time. Use the pinned history for archaeology and current code/tests/owner decisions for changes. Removing files from the current tree does not scrub history or approve making it public. [Intent 017](../.dk/intents/017-public-readiness-and-repository-cleanup.md) covers the remaining publication review, packaging, branch retirement and cutover work.
+Historical specs/checkpoints may name those original paths; they record the inputs used at the time. Use the pinned history for archaeology and current code/tests/owner decisions for changes. Removing files from the current tree does not scrub history or approve making it public; see [licensing-review.md](licensing-review.md) and [PUBLISHING.md](../PUBLISHING.md) for the public-cutover checklist.
 
 ## Upgrade implementation and verification
 

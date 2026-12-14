@@ -88,7 +88,7 @@ def test_the_blockers_list_holds_every_held_row_and_active_entry_with_its_releas
     t011 = held[("006-replay-under-six", "T011")]
     assert "needs 10 PRs after the landing" in t011["reason"] and t011["kind"] == "held"
     entry = held[("001-governed-coding-delivery", "T159-B001")]
-    assert entry["kind"] == "blocker" and "Nick decides" in entry["release"]
+    assert entry["kind"] == "blocker" and "Operator decides" in entry["release"]
     text = section(intent_sweep.render_board(data), "## Blockers")
     assert "T067" in text and "T011" in text and "needs 10 PRs after the landing" in text and "T159-B001" in text
 
@@ -189,7 +189,7 @@ def test_a_blockers_line_prints_its_reason_once(tmp_path: Path) -> None:
     line = next(l for l in text.splitlines() if "T011" in l)
     assert line.count("needs 10 PRs after the landing") == 1 and "release:" not in line
     entry = next(l for l in text.splitlines() if "T159-B001" in l)
-    assert "release: Nick decides" in entry
+    assert "release: Operator decides" in entry
 
 
 def test_the_command_prints_json_without_writing_and_writes_with_the_flag(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:

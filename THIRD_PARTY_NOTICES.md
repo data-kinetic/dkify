@@ -10,7 +10,7 @@ The licenses for dkify-owned files do not replace the licenses of dependencies o
 
 `src/dkify/share/contracts/dkav3.app.v1.schema.json` and `tests/fixtures/dkav3-conformance/` originate in `data-kinetic/dk-alchemy-v3`, platform-v1.0.0 at commit `f3f78f16`. The schema digest is `192b87b16b77d1f4f880840b67d4df6ea23f62e8066815b44a50e23ed50a6a18`; its bytes and corpus provenance remain unchanged.
 
-**Apache-2.0 authorization recorded:** on 2026-10-22 Nick confirmed that Data Kinetic Corp owns these imported files and authorizes their publication under Apache-2.0. REUSE.toml records the explicit grant; the existing origin/digest records remain unchanged. This authorization covers these vendored files, not the whole upstream repository or independent third-party material.
+**MIT authorization recorded:** Data Kinetic Corp owns these imported files (ownership originally confirmed on 2026-10-22) and authorizes their publication under the MIT License. REUSE.toml records the explicit grant; the existing origin/digest records remain unchanged. This authorization covers these vendored files, not the whole upstream repository or independent third-party material.
 
 ## Other internal imports and fixtures
 

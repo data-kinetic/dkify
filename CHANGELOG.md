@@ -2,6 +2,47 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## Unreleased
+
+- **Open-source readiness under `MIT AND MIT-0`.** Switched dkify-owned code, documentation, and the vendored
+  `dkav3` schema/conformance corpus from Apache-2.0 to the **MIT License** (`LICENSE` byte-identical to
+  `LICENSES/MIT.txt`), keeping **MIT-0** (`LICENSES/MIT-0.txt`) on the exact reviewed scaffold paths in
+  `REUSE.toml`. Updated `pyproject.toml`, `NOTICE`, `LICENSING.md`, `THIRD_PARTY_NOTICES.md`, `CONTRIBUTING.md`,
+  `README.md`, `docs/`, and `containers/dkify/Dockerfile`. Pruned internal `.dk/` specs, numbered intents, plans, and
+  grounding notes, scrubbed internal hostnames/IPs/paths from test fixtures and `.github/runners/`, added an automated
+  OSS hygiene regression guard (`tests/unit/test_oss_hygiene.py`), and documented the clean squashed public initial
+  commit procedure in `PUBLISHING.md`.
+- **Faster CLI, batched `dkify preflight`, and cross-agent DX across Claude Code, Codex, OMP, and Antigravity.**
+  `cli.py` now lazy-loads only the invoked command module (`build_parser(only=...)`), trimming CLI startup overhead
+  across hooks and interactive invocations; added `dkify [--json] preflight [--write] [--no-check]` to batch intent
+  status, sweep, and `dkify check` in one call; added `--write-board` and `--exit-zero` to `dkify intent sweep`;
+  enhanced `intent.budget` violations with the top-3 heaviest sections and a fitting appetite suggestion; and allowed
+  `[kind:ops]` and `docs/`/`.dk/` evidence rows to skip `TASK-NO-TEST` lint in `graph.py` and `taskrun.py`. Propagated
+  these updates to `AGENTS.md` (`agents-block.md`), `dk-auto`, `dk-build`, `dk-intents`, `dk-tasks`, `dk-analyze`,
+  Codex read-only allow rules (`codex-dkify.rules` now allows `intent check` and `intent budget` while keeping mutating
+  `preflight` prompted), and Antigravity rules (`agy-dkify.rules.md`).
+- **Security and isolation fixes.** Removed the shared `dk-platform` namespace from tenant `AppProject` destinations
+  so tenant ArgoCD projects cannot target platform secrets or workloads (`#1333`); added reserved database/role name
+  checks (`postgres`, `template0`, `template1`, `streaming_replica`, `app`) and cross-tenant DB/role uniqueness guards
+  per cluster in `tenant_db.py` (`#1334`); and guarded `publish-dkify.yml` with a `git merge-base --is-ancestor` check
+  against `origin/main` so unmerged commits cannot be published (`#596`).
+- **Worktree-safe `intent sweep` and symlink preservation.** `intent_sweep.py` and `intent.py` now write through
+  symlinks (`_write_through()`) instead of replacing them with detached files; inside linked git worktrees,
+  `dkify intent sweep` auto-scopes writes to the worktree's own intent(s) unless `--all` is passed (with `--only <NNN>`
+  for explicit targeting), and `land.sweep_after_landing()` scopes to the landed feature's intent without creating an
+  untracked `STATUS.md` in linked worktrees.
+- **Feedback and reliability fixes.** Single-file `tag-gate` skips repo-wide `grep` rules with `must = "present"` so
+  per-edit hooks stop false-positiving on rules like `IDMPT`; `check.leg_harness()` now includes each failing check's
+  `message`/`detail`; `github-ci.yml` triggers on `merge_group` in addition to `pull_request` and `push`;
+  `feature new --brief` reuses the current branch when already on the matching `<NNN>-slug` branch with no spec dir
+  yet; `intent split` (`needs_split()`) flags appetites outside the allowed tiers (e.g., `"four stages"`);
+  `task verify` auto-includes modified companion lockfiles (`uv.lock`, `pnpm-lock.yaml`, etc.) when a task edits a
+  declared package manifest; `scaffold.seed_ci()` refuses to pin a local or non-`data-kinetic/dkify` `_build.json` SHA
+  into `DKIFY_COMMIT` and falls back to the packaged pin with a warning; `onboard` normalizes `created` to a boolean
+  and adds `-H "X-DK-Org: $DK_ORG_ID"` to `re_read()` (`#742`); `dkify auth` prints a hint pointing to
+  `dkify api connect|status|clear` (`#382`); and `test_upgrade_receipts.py` flips `root-mode` deterministically
+  regardless of runner umask (`#995`).
+
 ## 3.25.0 (2026-11-25)
 
 - **The nudge stops quoting itself, `[intent:verify]` rows get no worker, a lane keeps its evidence, and a landing's

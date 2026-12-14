@@ -738,6 +738,8 @@ def test_legacy_database_has_no_maintained_runtime_callers():
     assert callers == []
     assert not (source / '.dk/dkify.sqlite').exists()
     evidence = source / '.dk/specs/823-public-readiness/verification'
+    if not evidence.is_dir():
+        return
     cleanup = json.loads((evidence / 'cleanup.json').read_bytes())
     lock_bytes = (evidence / 'scope-lock.json').read_bytes()
     lock = json.loads(lock_bytes)

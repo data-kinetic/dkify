@@ -174,7 +174,7 @@ DOCKERFILE_PLANTS = {
     "unhashed build": ("--build-constraint containers/dkify/build-constraints.txt --require-hashes", "--build-constraint containers/dkify/build-constraints.txt", "uv build is not run"),
     "unhashed pip": ("--no-deps --require-hashes -r /tmp/requirements.txt", "--no-deps -r /tmp/requirements.txt", "neither hash-checked"),
     "root user": ("USER 10001:10001", "USER root", "runs as root"),
-    "missing label": ('org.opencontainers.image.licenses="Apache-2.0 AND MIT-0" \\\n', "", "licenses is missing"),
+    "missing label": ('org.opencontainers.image.licenses="MIT AND MIT-0" \\\n', "", "licenses is missing"),
 }
 
 

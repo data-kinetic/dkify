@@ -3,7 +3,7 @@ id: "020"
 title: "Retained features work together without restoring unused source systems"
 kind: "bugfix"
 status: "draft"
-owner: "Nick King / Data Kinetic"
+owner: "Operator / Example"
 created: "2026-11-04"
 updated: "2026-11-04"
 version: "1.0.0"
@@ -21,7 +21,7 @@ The retained API and standalone CLI features can be used together: valid users c
 
 ## Users and situation
 
-Nick needs to test the CLI/API and distribute bounded work while keeping the monorepo simple, efficient and maintainable. An operator needs trustworthy state and evidence across planning, execution, verification and human-approved delivery. A maintainer needs the strongest applicable source implementation without reintroducing unused applications, controllers, dependencies or configuration surfaces.
+Operator needs to test the CLI/API and distribute bounded work while keeping the monorepo simple, efficient and maintainable. An operator needs trustworthy state and evidence across planning, execution, verification and human-approved delivery. A maintainer needs the strongest applicable source implementation without reintroducing unused applications, controllers, dependencies or configuration surfaces.
 
 ## Current state (verified)
 
@@ -107,9 +107,9 @@ The detailed evidence, line references, reproductions, source comparisons, featu
 
 | Decision | Who | When it comes up |
 |---|---|---|
-| Accept the ranked restoration boundary and any split required by task sizing | Nick | Before implementation; no unused source feature returns by default |
-| Authorize a necessary legacy safety maintenance exception | Nick | Only if an actively used path cannot be safely held; successor implementation remains preferred |
-| Expand paid-run, repository-write, infrastructure or production scope | Nick | Separate from this document; reuse applicable existing approvals without repeated prompts |
+| Accept the ranked restoration boundary and any split required by task sizing | Operator | Before implementation; no unused source feature returns by default |
+| Authorize a necessary legacy safety maintenance exception | Operator | Only if an actively used path cannot be safely held; successor implementation remains preferred |
+| Expand paid-run, repository-write, infrastructure or production scope | Operator | Separate from this document; reuse applicable existing approvals without repeated prompts |
 
 ## Verification
 

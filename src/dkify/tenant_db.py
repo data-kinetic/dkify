@@ -131,14 +131,21 @@ def capability_secret(row: Row, capability: str, identifier: str, namespace: str
     }
 
 
+RESERVED_DATABASES = frozenset({"postgres", "template0", "template1", "app"})
+RESERVED_ROLES = frozenset({"postgres", "streaming_replica", "app"})
+
+
 def refusals(tenant_rows: list[Row], decls: dict[str, dict], provided: set[str]) -> list[Finding]:
-    """One finding per extension the active image does not provide, naming it and its pointer."""
+    """Validate database extensions, role structure, reserved names, and cross-tenant uniqueness (dk#1334)."""
     from dkify.tenants import Finding
 
     out: list[Finding] = []
+    seen_dbs: dict[tuple[tuple[str, str] | None, str], str] = {}
+    seen_roles: dict[tuple[tuple[str, str] | None, str], str] = {}
     for row in tenant_rows:
+        where = placement(row)
         needs = decls[row.id].get("database", {}).get("needs", [])
-        if needs and placement(row) is None:
+        if needs and where is None:
             out.append(Finding(
                 row.id, "database.cluster", "/database",
                 f"row {row.id!r} asks for a database and no cluster is configured: set "
@@ -150,6 +157,20 @@ def refusals(tenant_rows: list[Row], decls: dict[str, dict], provided: set[str])
                 f"{len(needs)} needs in one declaration: one database per tenant, named once",
             ))
         for need_index, need in enumerate(needs):
+            db_name = need.get("name") or ""
+            if db_name:
+                if db_name in RESERVED_DATABASES:
+                    out.append(Finding(
+                        row.id, "database.name", f"/database/needs/{need_index}/name",
+                        f"database {db_name!r} is reserved on the shared cluster",
+                    ))
+                elif (prev := seen_dbs.get((where, db_name))) is not None:
+                    out.append(Finding(
+                        row.id, "database.name", f"/database/needs/{need_index}/name",
+                        f"database {db_name!r} is already declared by row {prev!r}: one tenant per database",
+                    ))
+                else:
+                    seen_dbs[(where, db_name)] = row.id
             identifiers = need.get("role_identifiers") or {}
             for capability in ("owner", "runtime"):
                 if capability not in identifiers:
@@ -158,6 +179,22 @@ def refusals(tenant_rows: list[Row], decls: dict[str, dict], provided: set[str])
                         f"/database/needs/{need_index}/role_identifiers",
                         f"the need names no {capability} identifier",
                     ))
+                    continue
+                ident = identifiers[capability]
+                if ident in RESERVED_ROLES:
+                    out.append(Finding(
+                        row.id, "database.role",
+                        f"/database/needs/{need_index}/role_identifiers/{capability}",
+                        f"role identifier {ident!r} is reserved on the shared cluster",
+                    ))
+                elif (prev := seen_roles.get((where, ident))) is not None and prev != row.id:
+                    out.append(Finding(
+                        row.id, "database.role",
+                        f"/database/needs/{need_index}/role_identifiers/{capability}",
+                        f"role identifier {ident!r} is already declared by row {prev!r}: one tenant per role",
+                    ))
+                elif ident:
+                    seen_roles.setdefault((where, ident), row.id)
             if identifiers.get("owner") and identifiers.get("owner") == identifiers.get("runtime"):
                 out.append(Finding(
                     row.id, "database.identifiers",
@@ -184,12 +221,17 @@ def aggregate(tenant_rows: list[Row], decls: dict[str, dict], cfg: dict) -> dict
     from dkify import config
 
     clusters: dict[tuple[str, str], list[dict]] = {}
+    seen_cluster_roles: dict[tuple[str, str], set[str]] = {}
     for row in tenant_rows:
         where = placement(row)
         needs = decls[row.id].get("database", {}).get("needs", [])
         if where is None or not needs:
             continue
+        taken = seen_cluster_roles.setdefault(where, set())
         for capability, identifier in sorted((needs[0].get("role_identifiers") or {}).items()):
+            if identifier in taken:
+                raise ValueError(f"duplicate role identifier {identifier!r} on cluster {where[0]}/{where[1]}")
+            taken.add(identifier)
             clusters.setdefault(where, []).append(role(row.id, identifier, capability))
     root = config.get(cfg, "registry.clusters")
     out: dict[str, Any] = {}

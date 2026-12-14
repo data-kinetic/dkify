@@ -118,6 +118,23 @@ def is_sync_managed(rel: str) -> bool:
     return any(rel.startswith(p) or rel == p.rstrip("/") for p in SYNC_MANAGED)
 
 
+MANIFEST_FILES = frozenset({"package.json", "pyproject.toml", "Cargo.toml"})
+LOCKFILE_NAMES = frozenset({"pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", "uv.lock", "Cargo.lock", "poetry.lock"})
+
+
+def _companion_lockfiles(commit_paths: list[str], touched: list[str] | set[str],
+                         protected: list[str] = ()) -> list[str]:
+    """Modified lockfiles that accompany a declared manifest edit (tasks grammar allows unlisted lockfiles)."""
+    if not any(Path(r).name in MANIFEST_FILES for r in commit_paths):
+        return []
+    existing = set(commit_paths)
+    return sorted(
+        r for r in touched
+        if Path(r).name in LOCKFILE_NAMES and r not in existing
+        and not (is_protected(r, protected) and not is_pipeline(r))
+    )
+
+
 def is_protected(rel: str, protected: list[str]) -> bool:
     if is_pipeline(rel) or rel == ".git" or rel.startswith(".git/"):
         return True
@@ -909,7 +926,7 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
     # G3: an empty done, or a change row that touched none of its declared outputs, is not done. A docs or
     # verify row may legitimately change only pipeline files (its own evidence), which `files` excludes; it
     # still has to touch something — three rows were ticked with `files: []` and nothing written (#1006).
-    exempt = row.intent == "verify" or row.kind == "docs"
+    exempt = row.intent == "verify" or row.kind in ("docs", "ops")
     if not ch.files and not (exempt and ch.touched):
         emit.event("task.rejected", f"  rejected: {task_id} changed nothing outside the pipeline", task=task_id)
         v.record("gate_failed", gates=[{"name": "changes", "exit": 1, "passed": False, "ms": 0,
@@ -992,6 +1009,8 @@ def verify(project: Path, task_id: str, feature: str | None) -> int:
         for old, new in renumber_blockers(project / rel, task_id, str(git(project, "show", f"{snap['pre_sha']}:{rel}", check=False))):
             emit.warn(f"{rel}: blocker {old} renumbered to {new} (ids are task-scoped; never allocate them by hand)")
     commit_paths = sorted({r for r in ch.files if r not in kept} | spec_changes | ({tasks_rel} if ticked else set()))
+    if extra_locks := _companion_lockfiles(commit_paths, ch.touched, protected):
+        commit_paths = sorted(set(commit_paths) | set(extra_locks))
     late_files = [r for r in changes(project, snap, row.files, scope).files
                   if r not in commit_paths and not (is_protected(r, protected) and not is_pipeline(r))]
     if late_files:  # a gate wrote a declared file after the change set was taken (a lockfile, #962)

@@ -20,7 +20,7 @@ from dkify import proc
 ROOT = Path(__file__).resolve().parents[2]
 UPSTREAM = "https://github.com/data-kinetic/dkify.git"
 SOURCE_FILES = ("pyproject.toml", "hatch_build.py", "uv.lock", "README.md", "LICENSE",
-                "LICENSES/Apache-2.0.txt", "LICENSES/MIT-0.txt", "NOTICE", "LICENSING.md",
+                "LICENSES/MIT.txt", "LICENSES/MIT-0.txt", "NOTICE", "LICENSING.md",
                 "THIRD_PARTY_NOTICES.md", "REUSE.toml")
 SHA = "a1" * 20
 

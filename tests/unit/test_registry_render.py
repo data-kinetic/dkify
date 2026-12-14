@@ -219,8 +219,8 @@ def test_a_row_renders_its_namespace_and_appproject(tmp_path):
     assert docs["appproject.yaml"]["metadata"]["name"] == "dk-ops"
     assert spec["sourceRepos"] == ["data-kinetic/ops"]
     destinations = {(d["server"], d["namespace"]) for d in spec["destinations"]}
-    assert ("https://kubernetes.default.svc", "dk-ops") in destinations
-    assert ("https://kubernetes.default.svc", "dk-platform") in destinations
+    assert destinations == {("https://kubernetes.default.svc", "dk-ops")}
+    assert ("https://kubernetes.default.svc", "dk-platform") not in destinations
     assert docs["kustomization.yaml"]["resources"] == [
         "secret-store.yaml", "namespace.yaml", "appproject.yaml", "certificate.yaml", "route.yaml",
         "object-store.yaml", "database.yaml", "database-secrets.yaml",

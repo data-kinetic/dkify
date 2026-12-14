@@ -3,7 +3,7 @@ id: "005"
 title: "A pull request is green or red in under six minutes"
 kind: "feature"
 status: "draft"
-owner: "Nick King / Data Kinetic"
+owner: "Operator / Example"
 created: "2026-11-02"
 updated: "2026-11-02"
 version: "1.0.0"
@@ -19,7 +19,7 @@ verify` ran. Turbo and uv caches are keyed on what the gates read, unchanged wor
 `proof` jobs wait for the inputs they need, and a swarm wave costs one push with the PR staying draft until its stage
 closes. Over ten consecutive PRs, first-pass green is at least nine in ten.
 ## Users and situation
-When Nick (or an agent in his session) pushes a branch, he wants the verdict in minutes and for the same checks he saw
+When Operator (or an agent in his session) pushes a branch, he wants the verdict in minutes and for the same checks he saw
 locally, so he can fix red and move on instead of waiting, re-pushing to cancel a stale run, or discovering that CI ran
 a different list from the one that passed on his machine.
 ## Current state (verified)

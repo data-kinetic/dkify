@@ -3,7 +3,7 @@ id: "023"
 title: "Every intent carries a true status, the folder has one resumable board, and the next intent to start is named"
 kind: "feature"
 status: "draft"
-owner: "Nick"
+owner: "Operator"
 created: "2026-11-04"
 updated: "2026-11-04"
 version: "1.0.0"
@@ -57,7 +57,7 @@ Read on 2026-11-04 at `89f6fb3` with `grep -h '^status:' .dk/intents/0*.md`, `gr
   `dkify intent --help`, `grep -rn status packages/py/dkify/src/dkify/intents.py`).
 - `memory/auto.json` and `stage-status.md` are the two resumable checkpoints dkify already writes; both are per
   feature (checked: `ls .dk/specs/*/memory/auto.json .dk/specs/*/stage-status.md`).
-- Intents 018 and 020 were written by Nick as drafts; this sweep does not judge their content, only their state
+- Intents 018 and 020 were written by Operator as drafts; this sweep does not judge their content, only their state
   (checked: `git log --format=%an -- .dk/intents/018-*.md .dk/intents/020-*.md`).
 
 ## Workstreams
@@ -104,11 +104,11 @@ Read on 2026-11-04 at `89f6fb3` with `grep -h '^status:' .dk/intents/0*.md`, `gr
   intents whose `depends_on` are all complete, the smallest appetite that unblocks the most others, with the reason
   written. On this tree the first run proposes: finish 005's T001 and release T011 (both small, and 017 and 022 depend
   on 005's numbers), mark 002 complete, then start 021 (one stage; 022 and this intent depend on it), then 022 or
-  018 by Nick's choice. The recommendation is written into the Resume section and as the report's last line; it is
+  018 by Operator's choice. The recommendation is written into the Resume section and as the report's last line; it is
   never acted on by the sweep itself.
 - **Don't:** start, plan or merge anything; reorder the roadmap; recommend an intent whose dependency is unmerged.
 - **Done when:** `dkify --json intent sweep` on this tree prints the path above; a test plants a `depends_on` that is
-  `in-progress` and sees that intent excluded from the recommendation; Nick signs off the first run's path.
+  `in-progress` and sees that intent excluded from the recommendation; Operator signs off the first run's path.
 - **Risk:** low.
 
 ### W4. The command and the lifecycle hooks (P2)
@@ -154,7 +154,7 @@ Rewriting intents' bodies; moving the roadmap into `.dk/`; a GitHub Project mirr
 
 - Fixture trees (a complete feature, an unmerged PR, a held row with a met condition, a numbering mismatch) with a test
   per state transition and per board section; negatives paired with controls.
-- The first real run's report and board committed as the feature's verification record, signed off by Nick.
+- The first real run's report and board committed as the feature's verification record, signed off by Operator.
 - `dkify check` and the gates green; `dkify sync --check` clean.
 
 ## Open questions

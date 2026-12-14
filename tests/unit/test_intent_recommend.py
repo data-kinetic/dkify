@@ -80,7 +80,7 @@ def test_a_person_blocker_is_on_the_path_as_a_persons_item(tmp_path: Path) -> No
     root = build(tmp_path)
     path = intent_sweep.cleanup_path(root, swept(root))
     person = items(path, feature="001-governed-coding-delivery", id="T159-B001")
-    assert len(person) == 1 and person[0].kind == "person" and "Nick decides" in person[0].text
+    assert len(person) == 1 and person[0].kind == "person" and "Operator decides" in person[0].text
 
 
 # ----------------------------------------------------------------------------- the order of the path

@@ -231,9 +231,21 @@ def rule_budget(doc: Document) -> Violation | None:
     budget = APPETITE.get(str(doc.meta.get("appetite") or ""))
     if budget is None or doc.body_words <= budget:
         return None
+    section_counts = sorted(
+        ((name, len(COMMENT.sub("", "\n".join(lines)).split())) for name, (_, lines) in doc.sections.items()),
+        key=lambda item: (-item[1], item[0]),
+    )
+    top = [f"{name} ({count:,}w)" for name, count in section_counts[:3] if count > 0]
+    heaviest = f" [heaviest: {', '.join(top)}]" if top else ""
+    fitting = sorted(((limit, name) for name, limit in APPETITE.items() if limit >= doc.body_words), key=lambda x: x[0])
+    if fitting:
+        next_limit, next_appetite = fitting[0]
+        suggestion = f"cut {doc.body_words - budget:,} words, or set `appetite: \"{next_appetite}\"` (allows {next_limit:,} words)"
+    else:
+        suggestion = f"cut {doc.body_words - budget:,} words, or raise the appetite and split the work"
     return Violation("intent.budget", doc.line_of("appetite:"),
-                     f"{doc.meta['appetite']} allows {budget:,} words; the body is {doc.body_words:,}",
-                     f"cut {doc.body_words - budget:,} words, or raise the appetite and split the work")
+                     f"{doc.meta['appetite']} allows {budget:,} words; the body is {doc.body_words:,}{heaviest}",
+                     suggestion)
 
 
 def rule_workstreams(doc: Document) -> Violation | None:
@@ -633,8 +645,16 @@ def register(sub) -> None:
                          help="the branch to deliver against (default: origin's default branch, else this checkout's)")
     offload.set_defaults(fn=run_offload)
     sweep = actions.add_parser("sweep", help="derive every intent's status from the tree and the refs, and rewrite "
-                                             "status: and updated: to match (exit 1 while anything changes)")
+                                             "status: and updated: to match (exit 1 while anything changes unless --exit-zero)")
     sweep.add_argument("--dry-run", action="store_true", help="print every change with its evidence and write nothing")
+    sweep.add_argument("--write-board", action="store_true",
+                       help="also render .dk/intents/STATUS.md from this sweep (ignored with --dry-run)")
+    sweep.add_argument("--exit-zero", action="store_true",
+                       help="exit 0 even when intents changed (safe for `&&` chains)")
+    sweep.add_argument("--only", action="append", metavar="NNN",
+                       help="limit writes to this intent number (repeatable; in a linked worktree, defaults to the branch's own intent)")
+    sweep.add_argument("--all", action="store_true",
+                       help="update every intent even inside a linked git worktree")
     sweep.add_argument("--github", action="store_true",
                        help="also prove a PR-delivered intent: an intent with no feature and no branch whose named "
                             "pull requests are all merged derives complete (reads gh; off by default)")
@@ -743,7 +763,10 @@ SHARD = 3  # workstreams per child; three keeps a child inside `one stage`'s 1,5
 
 def needs_split(doc: Document) -> str | None:
     """Why this intent should be cut, or None when it fits: the same reasons `check` refuses, plus mixed risk."""
-    if doc.body_words > APPETITE.get(str(doc.meta.get("appetite") or ""), max(APPETITE.values())):
+    appetite = str(doc.meta.get("appetite") or "")
+    if appetite and appetite not in APPETITE:
+        return f"appetite {appetite!r} is outside the allowed tiers ({', '.join(APPETITE)})"
+    if doc.body_words > APPETITE.get(appetite, max(APPETITE.values())):
         return "the body is over its appetite"
     blocks = doc.workstreams()
     if len(blocks) > 5:
@@ -929,9 +952,13 @@ def _git(project: Path, *argv: str) -> str:
 
 
 def set_status(doc: Document, status: str) -> None:
-    """Rewrite the one frontmatter line: the rest of the file is the person's, and this verb edits nothing else."""
-    text = re.sub(r"^status: .*$", f'status: "{status}"', doc.path.read_text(encoding="utf-8"), count=1, flags=re.M)
-    doc.path.write_text(text, encoding="utf-8")
+    """Rewrite the one frontmatter line: the rest of the file is the person's, and this verb edits nothing else.
+    Preserves symlinks by writing through to the resolved target."""
+    target = doc.path.resolve() if doc.path.is_symlink() else doc.path
+    text = re.sub(r"^status: .*$", f'status: "{status}"', target.read_text(encoding="utf-8"), count=1, flags=re.M)
+    tmp = target.with_name(f".{target.name}.dkify-tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(target)
 
 
 def run_submit(args) -> int:

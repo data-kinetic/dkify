@@ -197,7 +197,7 @@ def test_sdist_ignore_hook_real_backend(tmp_path: Path, requirement: str,
 
 # Full product closure and installed-identity proofs complement the hook controls.
 SHA = "a1" * 20
-LICENSES = ("LICENSE", "LICENSES/Apache-2.0.txt", "LICENSES/MIT-0.txt", "NOTICE",
+LICENSES = ("LICENSE", "LICENSES/MIT.txt", "LICENSES/MIT-0.txt", "NOTICE",
             "LICENSING.md", "THIRD_PARTY_NOTICES.md", "REUSE.toml")
 SOURCE_FILES = ("pyproject.toml", "hatch_build.py", "uv.lock", "README.md", *LICENSES)
 PAYLOAD_POISON = (".gitignore", ".dk/memory/private.md", ".dk/runs/private.json", ".dk/dkify.sqlite",
@@ -339,7 +339,7 @@ def wheel_contents(path: Path, runtime: dict[str, bytes], version: str) -> dict:
     for rel in LICENSES:
         assert members[prefix + "licenses/" + rel] == (ROOT / rel).read_bytes()
     assert all(MARKER not in data for data in members.values())
-    assert b"License-Expression: Apache-2.0 AND MIT-0" in members[prefix + "METADATA"]
+    assert b"License-Expression: MIT AND MIT-0" in members[prefix + "METADATA"]
     return {"sha256": digest(path.read_bytes()), "files": len(members)}
 
 

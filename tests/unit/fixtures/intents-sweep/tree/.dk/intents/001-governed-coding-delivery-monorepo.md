@@ -3,7 +3,7 @@ id: "001"
 title: "A DK monorepo delivers governed coding work end to end"
 kind: "feature"
 status: "ready"
-owner: "Nick King / Data Kinetic"
+owner: "Operator / Example"
 created: "2026-10-31"
 updated: "2026-10-31"
 version: "1.0.0"
@@ -99,7 +99,7 @@ Inspection date: 2026-10-31. Record new source observations during planning with
 
 | Area | Fact and verification basis |
 |---|---|
-| Target `/Users/nick/Code/dk` | Initialized Git repository on unborn `main`; no commits, refs or remote configured at inspection. Existing agent/config/memory renders and `.dk/intents/README.md` are untracked. No product manifests, implementation, gates or active principle tags exist; `.dk/config.toml` selects agents only. Preserve these user-created files. |
+| Target `/workspace/dk` | Initialized Git repository on unborn `main`; no commits, refs or remote configured at inspection. Existing agent/config/memory renders and `.dk/intents/README.md` are untracked. No product manifests, implementation, gates or active principle tags exist; `.dk/config.toml` selects agents only. Preserve these user-created files. |
 | Intent allocation | `001` was the next free number in the target intent directory and all locally available refs; no remote existed to inspect. Recheck allocation if another writer adds an intent before this file is used. |
 | Distributed CLI | dkify 3.10.1 at exact commit `6120f1e65d8c6e627df88680c86d8167c5240bae`; the observed local dkify checkout and DK-OS tooling pin agree. A release string alone does not establish build identity. |
 | DK-OS source | Local reviewed source `aa8ca1c998cc298582c5d249d2b588dcf0601a9d`; includes reusable contracts, RLS/auth, artifact/evidence/policy modules and local API/MCP proof. See S05–S13 below. |
@@ -433,7 +433,7 @@ separate evidence classes. Missing required proof remains an explicit gate, neve
 
 GitHub links below are immutable source review pointers, not new consumer Git dependency declarations. Read the
 code and its tests at the cited revision before adapting it; reconcile moved/upstream changes deliberately. Local
-checkouts are navigation conveniences. No build may depend on `/Users/nick/Code/...` existing on another machine.
+checkouts are navigation conveniences. No build may depend on `/home/operator/Code/...` existing on another machine.
 
 Abbreviated refs in prose: **CLI** = `6120f1e65d8c6e627df88680c86d8167c5240bae`; **RUN** =
 `6a8b44e81200fb7d1663c658429f273d83d29b20`; **OS** = `aa8ca1c998cc298582c5d249d2b588dcf0601a9d`.
@@ -533,9 +533,9 @@ authoring copy of a selected module or workflow engine is acceptable as an untra
 
 | Decision | Who | When it comes up |
 |---|---|---|
-| Confirm product scope/first audience or expand to external beta/GA | Nick / product owner | Specification approval; internal-first is the drafting assumption, not external launch approval. |
-| Select exact source adoption and disposition of unmerged #5/#11/partner contracts | Component owners with Nick for scope changes | Before adopting candidate code; no implied upstream merge or release. |
-| Approve execution target, model/provider route, aggregate/per-run spend and live credential instrument | Nick or explicitly delegated operator | Before the first paid/live qualification run; once approved, execution proceeds within the bounded contract. |
+| Confirm product scope/first audience or expand to external beta/GA | Operator / product owner | Specification approval; internal-first is the drafting assumption, not external launch approval. |
+| Select exact source adoption and disposition of unmerged #5/#11/partner contracts | Component owners with Operator for scope changes | Before adopting candidate code; no implied upstream merge or release. |
+| Approve execution target, model/provider route, aggregate/per-run spend and live credential instrument | Operator or explicitly delegated operator | Before the first paid/live qualification run; once approved, execution proceeds within the bounded contract. |
 | Approve GitHub write target/account/permissions and exact proposed result | Authorized org approver / repository owner | Before governed publication; the product records exact approval and cannot invent a human decision. |
 | Configure/authorize formal staging resources and deployment/GitOps/secret changes | Platform owner | After a concrete deployment plan/artifact exists; staging acceptance cannot be manufactured locally. |
 | Approve scope-changing policy/tag exceptions, public exposure, compatible CLI successor, merge, production release or retirement | Applicable owner | At the reviewed decision boundary with exact source/artifact/evidence; never via a model result or stale mailbox relay. |

@@ -80,7 +80,8 @@ def findings(project: Path, data: bytes) -> list[dict]:
 def re_read(repository_id: str) -> str:
     """The command that re-reads the declaration. The key is a reference to the environment, never a value."""
     return (f'curl -fsS -X POST "$DK_API_URL/v1/repositories/{repository_id or ":id"}/profile" '
-            '-H "Authorization: Bearer $DK_API_KEY" -H "Idempotency-Key: $(git rev-parse HEAD)"')
+            '-H "Authorization: Bearer $DK_API_KEY" -H "X-DK-Org: $DK_ORG_ID" '
+            '-H "Idempotency-Key: $(git rev-parse HEAD)"')
 
 
 def register(client: api.ApiClient, repository_name: str, installation_id: int, data: bytes) -> dict:
@@ -105,10 +106,11 @@ def report(repository_name: str, answer: dict) -> int:
     identifier = str(row.get("id") or "")
     environments = [str(name) for name in profile.get("environments") or []]
     images = profile.get("images") if isinstance(profile.get("images"), dict) else {}
-    payload = {"repository": repository_name, "id": identifier, "created": answer.get("created"),
+    created = bool(answer.get("created", True))
+    payload = {"repository": repository_name, "id": identifier, "created": created,
                "profile": profile or None, "re_read": re_read(identifier)}
     lines = [f"{repository_name} onboarded as {identifier or '(no id in the answer)'}"
-             + ("" if answer.get("created", True) else " (it was already registered)")]
+             + ("" if created else " (it was already registered)")]
     if profile:
         lines.append(f"  environments: {', '.join(environments) or '(none)'}")
         lines.append(f"  images:       {', '.join(f'{name}={image}' for name, image in images.items()) or '(none)'}")

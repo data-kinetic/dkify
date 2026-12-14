@@ -339,13 +339,43 @@ def derive(doc, found: list[Evidence | None], names: list[str]) -> tuple[str, li
     return "in-progress", lines, None
 
 
+def _write_through(path: Path, text: str) -> None:
+    """Atomic write that preserves symlinks by writing through to the symlink target."""
+    target = path.resolve() if path.is_symlink() else path
+    tmp = target.with_name(f".{target.name}.dkify-tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(target)
+
+
 def _set_updated(path: Path, day: str) -> None:
     text = path.read_text(encoding="utf-8")
     new = UPDATED.sub(f'updated: "{day}"', text, count=1)
     if new != text:
-        tmp = path.with_name(f".{path.name}.dkify-tmp")
-        tmp.write_text(new, encoding="utf-8")
-        tmp.replace(path)
+        _write_through(path, new)
+
+
+def is_linked_worktree(project: Path) -> bool:
+    """True when `project` is inside a linked git worktree (`git-dir != git-common-dir`)."""
+    gdir = (paths.git(project, "rev-parse", "--path-format=absolute", "--git-dir") or "").strip()
+    cdir = (paths.git(project, "rev-parse", "--path-format=absolute", "--git-common-dir") or "").strip()
+    return bool(gdir and cdir and gdir != cdir)
+
+
+def _worktree_intent_ids(project: Path, docs: list[tuple[str, object]]) -> set[str]:
+    """Intent IDs owned by the current linked worktree's branch or active feature."""
+    from dkify import features
+
+    owned: set[str] = set()
+    active = features.active(project)
+    branch = (paths.git(project, "rev-parse", "--abbrev-ref", "HEAD") or "").strip()
+    names = {n for n in (active, branch) if n and n not in ("HEAD", "main", "master")}
+    nums = {m[1] for n in names if (m := NUMBER.match(n))}
+    for iid, doc in docs:
+        raw = doc.meta.get("features")
+        listed = [str(x) for x in raw] if isinstance(raw, list) else ([str(raw)] if raw else [])
+        if iid in nums or any(f in names for f in listed):
+            owned.add(iid)
+    return owned
 
 
 def pr_state(project: Path, number: int) -> str | None:
@@ -360,11 +390,14 @@ def pr_state(project: Path, number: int) -> str | None:
     return out.decode(errors="replace").strip() if code == 0 else None
 
 
-def sweep(project: Path, *, dry_run: bool = True, github: bool = False) -> Report:
+def sweep(project: Path, *, dry_run: bool = True, github: bool = False,
+          only: set[str] | list[str] | None = None, allow_all: bool = False) -> Report:
     """Derive every intent's state; apply `status:` and `updated:` unless `dry_run`; report every change with evidence.
 
     `github=True` adds one proof the refs cannot give (#989): an intent with no feature and no branch whose work landed
-    as pull requests, read through `gh`. Off by default — the sweep stays a tree-and-refs reader unless asked."""
+    as pull requests, read through `gh`. Off by default — the sweep stays a tree-and-refs reader unless asked.
+    `only` limits writes to those intent IDs; inside a linked git worktree, writes automatically scope to the worktree's
+    own intent(s) unless `allow_all=True` so parallel lanes never rewrite sibling intents."""
     from dkify import intent
 
     directory = project / ".dk" / "intents"
@@ -382,15 +415,22 @@ def sweep(project: Path, *, dry_run: bool = True, github: bool = False) -> Repor
             else:
                 kept.append(path)
         files = kept
-    cache: dict[str, Evidence | None] = {}
-    states: list[State] = []
-    day = intent.today()
+    parsed_docs: list[tuple[str, Path, intent.Document]] = []
     for path in files:
         try:
             doc = intent.Document(path)
         except intent.IntentError as exc:
             raise SweepError(str(exc)) from None
-        iid = path.name[:3]
+        parsed_docs.append((path.name[:3], path, doc))
+    write_scope: set[str] | None = None
+    if only is not None:
+        write_scope = {f"{int(x):03d}" if str(x).isdigit() else str(x)[:3] for x in only}
+    elif not dry_run and not allow_all and in_git and is_linked_worktree(project):
+        write_scope = _worktree_intent_ids(project, [(iid, doc) for iid, _, doc in parsed_docs])
+    cache: dict[str, Evidence | None] = {}
+    states: list[State] = []
+    day = intent.today()
+    for iid, path, doc in parsed_docs:
         raw = doc.meta.get("features")
         names = [str(n) for n in raw] if isinstance(raw, list) else ([str(raw)] if raw else [])
         found = []
@@ -425,6 +465,9 @@ def sweep(project: Path, *, dry_run: bool = True, github: bool = False) -> Repor
                       str(doc.meta.get("appetite") or ""), [str(d) for d in depends] if isinstance(depends, list) else [])
         states.append(state)
         if state.changed:
+            if write_scope is not None and iid not in write_scope:
+                skipped.append(f"{path.relative_to(project).as_posix()}: outside sweep scope (pass --all to update)")
+                continue
             emit.event("intent.state", f"{iid}: {state.status} → {derived}" + (" (dry run)" if dry_run else "") +
                        (f" — {lines[0]}" if lines else ""), intent=iid, status=state.status, derived=derived, dry_run=dry_run,
                        evidence=lines)
@@ -462,11 +505,23 @@ def cmd_sweep(args) -> int:
         emit.event("error", "no intents: .dk/intents/ holds nothing to sweep", log=False)
         return 3
     try:
-        report = sweep(project, dry_run=bool(args.dry_run), github=bool(getattr(args, "github", False)))
+        only = getattr(args, "only", None) or None
+        report = sweep(project, dry_run=bool(args.dry_run), github=bool(getattr(args, "github", False)),
+                       only=only, allow_all=bool(getattr(args, "all", False)))
     except SweepError as exc:
         emit.event("error", str(exc), log=False)
         return 2
-    emit.result(report.as_dict(), human(report))
+    payload = report.as_dict()
+    text = human(report)
+    if getattr(args, "write_board", False) and not args.dry_run:
+        bdata = board(project, report=report)
+        bpath, bchanged = write_board(project, bdata)
+        written = {"path": bpath.relative_to(project).as_posix(), "changed": bchanged}
+        payload["board"] = written
+        text += f"\n{written['path']} {'written' if bchanged else 'unchanged'}"
+    emit.result(payload, text)
+    if getattr(args, "exit_zero", False):
+        return 0
     return 1 if report.changes else 0
 
 
@@ -707,9 +762,7 @@ def write_board(project: Path, data: dict) -> tuple[Path, bool]:
     new = context.replace_block(existing, render_board(data), context.MD_START, context.MD_END)
     if path.is_file() and path.read_text(encoding="utf-8") == new:
         return path, False
-    tmp = path.with_name(f".{path.name}.dkify-tmp")
-    tmp.write_text(new, encoding="utf-8")
-    tmp.replace(path)
+    _write_through(path, new)
     return path, True
 
 

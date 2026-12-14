@@ -3,7 +3,7 @@ id: "017"
 title: "PR replay answers in six minutes with equivalent proof"
 kind: "improve"
 status: "draft"
-owner: "Nick King / Data Kinetic"
+owner: "Operator / Example"
 created: "2026-11-03"
 updated: "2026-11-03"
 version: "1.0.0"
@@ -93,9 +93,9 @@ An author waiting on a PR needs enough information to fix a red gate or proceed 
 
 | Decision | Who | When it comes up |
 | --- | --- | --- |
-| Approve additional runner spend or a shared cache service | Nick | After the cold profile shows the time and runner-minutes trade-off |
-| Make affected selection authoritative | Nick | After the paired full-run evidence and refusal controls are available |
-| Approve workflow and proof-path changes for merge | Nick | After a real PR and queue exercise the same required check identity |
+| Approve additional runner spend or a shared cache service | Operator | After the cold profile shows the time and runner-minutes trade-off |
+| Make affected selection authoritative | Operator | After the paired full-run evidence and refusal controls are available |
+| Approve workflow and proof-path changes for merge | Operator | After a real PR and queue exercise the same required check identity |
 
 ## Verification
 

@@ -221,11 +221,13 @@ def declarations(project: Path, cfg: dict, tenant_rows: list[Row],
 
 
 def core_objects(row: Row, decl: dict) -> dict[str, dict]:
-    """The tenant's namespace and AppProject: the placement a row alone decides (FR-001)."""
+    """The tenant's namespace and AppProject: the placement a row alone decides (FR-001, dk#1333).
+
+    The tenant's AppProject admits ONLY the tenant's own namespace — never the shared platform/CNPG
+    namespace (where cross-tenant database owner credentials live). Platform-managed CNPG Database
+    and ExternalSecret objects are reconciled by the hub's own platform Application.
+    """
     destinations = [{"server": "https://kubernetes.default.svc", "namespace": row.namespace}]
-    if row.cluster:
-        destinations.append({"server": "https://kubernetes.default.svc",
-                             "namespace": row.cluster.split("/", 1)[0]})
     return {
         "namespace.yaml": {
             "apiVersion": "v1",

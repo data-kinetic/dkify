@@ -10,7 +10,7 @@ This repo uses dkify: spec-driven development where **the agent does the work an
 
 `/dk-specify` → `/dk-clarify` → `/dk-plan` → `/dk-tasks` → `/dk-analyze` → `/dk-stage` → `/dk-implement` (one task at a time) or `/dk-swarm` (parallel waves) → `/dk-checklist`. Each feature lives in `.dk/specs/NNN-name/`.
 
-Add `--json` to any command to read its output as data.
+Add `--json` to any command to read its output as data. Use `dkify --json preflight` (or `--write`) to batch intent status, sweep, and `dkify check` in one call.
 
 If dkify itself misbehaves, record it: `dkify feedback add "<what it did, what you expected>"`.
 

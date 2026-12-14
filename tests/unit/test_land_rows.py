@@ -75,10 +75,10 @@ def test_a_pre_production_row_carries_every_field_and_quotes_its_runbook_section
     row = by_id(land.rows(root, fdir))["pre-production:1"]
     assert row.source == PRE_PRODUCTION and row.line == 14
     assert row.title.startswith("Replace the cluster's `ghcr-pull` Secret")
-    assert row.phase == "pre-launch" and row.person == "Nick"
-    assert row.rationale.startswith("Nick skipped it on 2026-11-04")
+    assert row.phase == "pre-launch" and row.person == "Operator"
+    assert row.rationale.startswith("Operator skipped it on 2026-11-04")
     assert row.instruction_sources == [f"{RUNBOOK} §8"] and row.missing == []
-    assert row.instructions.startswith("## 8. Credentials (Nick)")
+    assert row.instructions.startswith("## 8. Credentials (Operator)")
     assert "sudo k3s kubectl -n dk-stage rollout restart deploy/os-api" in row.instructions
     assert row.success.startswith("the PAT is revoked at github.com/settings/tokens")
     assert "#24" in row.tracked_in and row.link == 24
@@ -99,7 +99,7 @@ def test_instructions_come_from_the_row_when_it_cites_no_runbook(tmp_path: Path)
     assert row.instruction_sources == [] and row.missing == []
     short = rows["pre-production:7"]  # `runbook §2` resolves to the one runbook the file names
     assert short.instruction_sources == [f"{RUNBOOK} §2"]
-    assert short.instructions.startswith("## 2. Apply the edge file (Nick, on penguin)")
+    assert short.instructions.startswith("## 2. Apply the edge file (Operator, on edge-node)")
     assert "kubectl apply -f -" in short.instructions
 
 
@@ -107,10 +107,10 @@ def test_errata_rows_keep_their_person_success_and_links(tmp_path: Path) -> None
     root, fdir = build(tmp_path)
     rows = by_id(land.rows(root, fdir))
     fourteen = rows[eid(14)]
-    assert fourteen.source == ERRATA and fourteen.person == "Nick"
+    assert fourteen.source == ERRATA and fourteen.person == "Operator"
     assert fourteen.title.startswith("`k3s-slave-1` drained and uncordoned")
     assert fourteen.rationale == "the brief's timeline"
-    assert fourteen.success.startswith("Nick confirms nothing in")
+    assert fourteen.success.startswith("Operator confirms nothing in")
     assert fourteen.instructions == "" and fourteen.instruction_sources == [] and fourteen.missing == []
     assert fourteen.link == rows[eid(15)].link == 28
     six = rows[eid(6)]  # `runbook §5`: the errata's preamble names the runbook
@@ -118,7 +118,7 @@ def test_errata_rows_keep_their_person_success_and_links(tmp_path: Path) -> None
     assert six.instructions.startswith("## 5. What stage does not have yet") and six.link == 33
     sixteen = rows[eid(16)]  # cites a runbook that is not in the tree: a gap, never invented steps
     assert sixteen.instructions == "" and sixteen.instruction_sources == []
-    assert sixteen.missing == ["common/runbooks/krang-bringup.md §3"] and sixteen.link == 30
+    assert sixteen.missing == ["common/runbooks/compute-node-bringup.md §3"] and sixteen.link == 30
     assert rows[eid(17)].link == 29
     assert rows[eid(12)].link == 27 and rows[eid(12)].owned_by == "007-alchemy"
 
@@ -167,7 +167,7 @@ def test_a_row_owned_by_an_intent_is_marked_from_a_pre_merge_item_too(tmp_path: 
 
 def test_an_unknown_phase_token_is_refused_naming_the_row_and_the_allowed_set(tmp_path: Path) -> None:
     text = (FIX / "pre-production-checklist.md").read_text()
-    text += "| 8 | Rehearse a restore | needs the backup first | Nick | runbook §5 | a restore worked once | mid-launch · open |\n"
+    text += "| 8 | Rehearse a restore | needs the backup first | Operator | runbook §5 | a restore worked once | mid-launch · open |\n"
     root, fdir = build(tmp_path, pre_production=text)
     with pytest.raises(land.LandError) as caught:
         land.rows(root, fdir)
@@ -188,7 +188,7 @@ def test_an_unreadable_record_is_refused_naming_the_path(tmp_path: Path) -> None
 
 def test_rows_naming_another_feature_belong_to_it(tmp_path: Path) -> None:
     text = (FIX / "pre-production-checklist.md").read_text()
-    text += ("| 8 | Seed the ladder file, for feature `022-ci-cd-throughput` | the ladder starts in shadow | Nick | "
+    text += ("| 8 | Seed the ladder file, for feature `022-ci-cd-throughput` | the ladder starts in shadow | Operator | "
              "`dkify ci ladder` | the file is on main | open |\n")
     root, fdir = build(tmp_path, pre_production=text)
     ids = {row.id for row in land.rows(root, fdir)}
@@ -200,10 +200,10 @@ def test_two_errata_files_give_distinct_errata_row_ids(tmp_path: Path) -> None:
     two rows stay distinct instead of collapsing into one issue."""
     first = (f"# Dispositions of 2026-11-04\n\n4 November 2026 · feature `{FEATURE}`\n\n"
              "| # | Item | State | Owner | Evidence | Closes when | Tracked in |\n|---|---|---|---|---|---|---|\n"
-             "| 1 | The first file's row one | person decision | Nick | the first list | Nick confirms | — |\n")
+             "| 1 | The first file's row one | person decision | Operator | the first list | Operator confirms | — |\n")
     second = (f"# Dispositions of 2026-11-05\n\n5 November 2026 · feature `{FEATURE}`\n\n"
               "| # | Item | State | Owner | Evidence | Closes when | Tracked in |\n|---|---|---|---|---|---|---|\n"
-              "| 1 | The second file's row one | person decision | Nick | the second list | Nick confirms | — |\n")
+              "| 1 | The second file's row one | person decision | Operator | the second list | Operator confirms | — |\n")
     root, fdir = build(tmp_path, errata=first, errata_name="common/errata/dispositions-2026-11-04.md")
     (root / "common/errata/dispositions-2026-11-05.md").write_text(second)
     errata = [row for row in land.rows(root, fdir) if row.source.startswith("common/errata/")]

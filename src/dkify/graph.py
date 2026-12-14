@@ -210,6 +210,8 @@ class Graph:
             for row in rows:
                 if row.kind != "code" or not row.files:
                     continue
+                if all(f.startswith(("docs/", ".dk/")) for f in row.files):
+                    continue  # documentation or operational evidence artifacts carry no unit tests
                 if any(_is_test_path(f) for f in row.files):
                     continue  # the row carries its own tests (/dk-tasks: same row or a [needs:] row)
                 if any(self.by_id[d].kind == "test" for d in row.needs if d in self.by_id):

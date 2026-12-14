@@ -91,7 +91,7 @@ def test_a_fresh_tree_creates_eleven_issues_with_marker_label_references_and_sec
     assert set(by_row) == {"pre-production:1", "pre-production:2", "pre-production:6", "pre-production:4", "pre-production:5",
                            "pre-production:7", eid(6), eid(14), eid(15), eid(16), eid(17)}
     one = by_row["pre-production:1"]
-    assert one["body"].startswith("<!-- dk-land:019-open-work-closeout:pre-production:1 -->\n**Phase**: `pre-launch`   **Owner**: Nick   **From**: feature `019-open-work-closeout`")
+    assert one["body"].startswith("<!-- dk-land:019-open-work-closeout:pre-production:1 -->\n**Phase**: `pre-launch`   **Owner**: Operator   **From**: feature `019-open-work-closeout`")
     assert one["title"].startswith("pre-launch: Replace the cluster's `ghcr-pull` Secret") and one["labels"] == [{"name": "pre-launch"}]
     refs = next(line for line in one["body"].splitlines() if line.startswith("**References**: "))
     assert "Intent [`.dk/intents/019-open-work-closeout.md`](https://github.com/data-kinetic/dk/blob/main/.dk/intents/019-open-work-closeout.md) v1.0.1" in refs
@@ -99,12 +99,12 @@ def test_a_fresh_tree_creates_eleven_issues_with_marker_label_references_and_sec
     assert "[`common/runbooks/hub-stage-operations.md`](https://github.com/data-kinetic/dk/blob/main/common/runbooks/hub-stage-operations.md) §8" in refs
     for heading in ("## Rationale", "## Instructions", "## Success criteria"):
         assert heading in one["body"]
-    assert "### 8. Credentials (Nick)" in one["body"] and "rollout restart deploy/os-api" in one["body"]
+    assert "### 8. Credentials (Operator)" in one["body"] and "rollout restart deploy/os-api" in one["body"]
     assert "- [ ] the PAT is revoked at github.com/settings/tokens" in one["body"]
     assert one["body"].rstrip().endswith(land.FOOTER)
     assert by_row["pre-production:7"]["labels"] == [{"name": "post-launch"}]
     assert "none recorded; see `common/errata/open-work-dispositions-2026-11-04.md` row 14" in by_row[eid(14)]["body"]
-    assert "`common/runbooks/krang-bringup.md §3` (not in the tree)" in by_row[eid(16)]["body"]
+    assert "`common/runbooks/compute-node-bringup.md §3` (not in the tree)" in by_row[eid(16)]["body"]
     assert "### 5. What stage does not have yet" in by_row[eid(6)]["body"]
     # the rows gained their links, one line each, and the files still parse to the same rows
     text = (root / PRE_PRODUCTION).read_text()

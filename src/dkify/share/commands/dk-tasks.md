@@ -23,7 +23,7 @@ You are the **task planner**. Produce `tasks.md`: small, ordered, verifiable tas
    ```
    - IDs `T` + three digits, sequential, never reused. No suffixes (`T012a` is rejected).
    - `[P]` when it can run beside its phase-mates; `[USn]` for story phases; `[needs:T004,T007]` for dependencies inside a phase or across phases that phase order does not already give.
-   - Optional: `[kind:code|test|docs|setup|refactor]`, and `[model:fast|mid|premium]` when the lane is obvious (mechanical → fast, design or risky → premium).
+   - Optional: `[kind:code|test|docs|setup|refactor|ops]` (`ops` marks operational/runbook/infrastructure rows that do not require a code test file), and `[model:fast|mid|premium]` when the lane is obvious (mechanical → fast, design or risky → premium).
    - `[intent:verify]` marks a row whose work is to **prove** something already exists (an intent delivered by a PR, a requirement satisfied by an earlier stage): it may change nothing but must name the command whose output proves it, and the evidence lands in the row's verification note. Plan one only after running that command: a check that already passes is not a task, it is a line in the plan.
    - The description is one imperative sentence.
    - After the **last** ` — `, the declaration clause: comma-separated backtick paths of **every** file the task creates or modifies. A trailing `/` means "anything beneath".

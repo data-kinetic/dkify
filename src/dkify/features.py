@@ -161,9 +161,15 @@ def create(project: Path, short_name: str, *, branch: bool = True, brief: Path |
     slug = slugify(short_name)
     if not slug:
         raise FeatureError(f"{short_name!r} has no usable characters for a feature name")
-    numbers = [int(f.split("-", 1)[0]) for f in all_features(project)] + taken_numbers(project)
+    existing_dirs = [int(f.split("-", 1)[0]) for f in all_features(project)]
+    numbers = existing_dirs + taken_numbers(project)
     wanted = brief_number(brief)
-    if wanted is not None and wanted not in numbers:
+    cur_branch = current_branch(project)
+    reuse_branch = False
+    if wanted is not None and wanted not in existing_dirs and cur_branch and (m := FEATURE_REF.match(cur_branch)) and int(m[1]) == wanted:
+        name = cur_branch
+        reuse_branch = True
+    elif wanted is not None and wanted not in numbers:
         name = f"{wanted:03d}-{slug}"  # the feature is the intent's work: it carries the intent's number (#975, #988)
     else:
         if wanted is not None:
@@ -175,7 +181,7 @@ def create(project: Path, short_name: str, *, branch: bool = True, brief: Path |
         emit.warn(f"{project} is not a git repository: creating {name} without a branch "
                   f"(it is recorded as the active feature instead)")
         branch = False
-    if branch:  # its own session (`dkify.proc`): a post-checkout hook ends with it on a signal
+    if branch and not reuse_branch:  # its own session (`dkify.proc`): a post-checkout hook ends with it on a signal
         from dkify import proc
 
         code, _, err, _ = proc.run(["git", "switch", "-c", name], cwd=project, watchdog=False)

@@ -14,6 +14,32 @@ the next publish, and the publish refuses to run when the trees have diverged.
 
 The split keeps history: `git subtree split -P packages/py/dkify` replays every commit that touched
 the package, so `git log`, `git blame` and `git bisect` in the standalone repo name the same changes.
+`publish-dkify.yml` also verifies that the requested `ref` is an ancestor of `origin/main` before splitting
+(`git merge-base --is-ancestor`), so unmerged or feature-branch commits are never published.
+
+## Clean squashed public initial commit (before flipping visibility to public)
+
+While `data-kinetic/dkify` is `internal`/`private`, `git subtree split` preserves the historical monorepo
+commits under `packages/py/dkify` — including pre-scrub `.dk/` specs, internal fixture text, and earlier
+Apache-2.0 metadata. Before flipping `data-kinetic/dkify` from `internal` to `public`, the repository owner
+may replace `main` with a **single clean squashed commit** of the scrubbed `v3.26.0` (or later) tree so no
+pre-scrub internal history is reachable on the public remote:
+
+```bash
+# Run from a clean clone of data-kinetic/dkify at the published, scrubbed release tree:
+git checkout --orphan public-main
+git add -A
+git commit -m "chore: initial public release of dkify v3.26.0 (MIT / MIT-0)"
+git branch -M public-main main
+# Owner action: push to the fresh public repository (or force-push before opening visibility),
+# verify no old tags/branches remain reachable, and then flip visibility to public.
+```
+
+> **Note on subsequent `publish-dkify` runs:** `git subtree split` enforces fast-forward pushes against
+> `data-kinetic/dkify`'s `main`. Once `data-kinetic/dkify` is cut over to an orphan squashed baseline,
+> subsequent publishes from the monorepo either need a single-commit snapshot push (e.g. `git commit-tree`
+> parented on `dkify/main`) or a fresh `publish-dkify` sync mode that appends new release trees onto the
+> public `main` history rather than replaying pre-scrub monorepo ancestors.
 
 ## Publishing a release
 
