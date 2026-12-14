@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 FIXTURES = Path(__file__).resolve().parents[1] / "unit" / "fixtures" / "telemetry"
 MISSING = "dk.org"
 UNKNOWN = "dk.runid"
@@ -196,9 +198,11 @@ def test_an_inline_configmap_reports_the_values_own_line(dk, make_repo):
 
 
 def test_the_generated_tenant_config_satisfies_the_contract(dk, make_repo):
-    repo = make_repo("empty")
     hub = Path(__file__).resolve().parents[5]
     generated = hub / "infra" / "platform" / "observability" / "tenant" / "collector" / "configmap.yaml"
+    if not generated.is_file():
+        pytest.skip("monorepo-only: requires infra/platform/observability collector configmap from the dk monorepo")
+    repo = make_repo("empty")
     (repo / "generated.yaml").write_text(generated.read_text(encoding="utf-8"), encoding="utf-8")
     res = dk("telemetry", "check", "generated.yaml", cwd=repo)
     assert res.returncode == 0, res.stdout

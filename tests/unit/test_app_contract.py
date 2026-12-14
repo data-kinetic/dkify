@@ -68,13 +68,18 @@ def schema_of(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _v1_1_0_schema() -> Path:
+    return CANONICAL if CANONICAL.is_file() else VENDORED
+
+
 def test_one_file_is_three_copies_and_they_are_the_same_bytes():
-    assert CANONICAL.read_bytes() == VENDORED.read_bytes(), "the canonical file and dkify's packaged copy"
-    assert CANONICAL.read_bytes() == V1_1_0_ASSET.read_bytes(), "and the v1.1.0 asset the corpus publishes"
+    assert VENDORED.read_bytes() == V1_1_0_ASSET.read_bytes(), "dkify's packaged copy and the v1.1.0 corpus asset"
+    if CANONICAL.is_file():
+        assert CANONICAL.read_bytes() == VENDORED.read_bytes(), "the canonical file and dkify's packaged copy"
 
 
 def test_a_v1_1_0_declaration_with_role_identifiers_validates():
-    assert app.check(declaration("platform-v1.1.0", ROLES), schema_of(CANONICAL), None) == []
+    assert app.check(declaration("platform-v1.1.0", ROLES), schema_of(_v1_1_0_schema()), None) == []
 
 
 def test_the_same_declaration_pinned_to_a_v1_0_0_release_is_refused():
@@ -84,7 +89,7 @@ def test_the_same_declaration_pinned_to_a_v1_0_0_release_is_refused():
 
 def test_the_bump_is_additive_so_a_declaration_without_the_field_validates_under_both():
     plain = declaration("platform-v1.1.0")
-    assert app.check(plain, schema_of(CANONICAL), None) == []
+    assert app.check(plain, schema_of(_v1_1_0_schema()), None) == []
     assert app.check(plain.replace(b"platform-v1.1.0", b"platform-v1.0.0"), schema_of(V1_0_0_ASSET), None) == []
 
 

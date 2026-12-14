@@ -73,6 +73,7 @@ def test_with_no_target_the_highest_intent_is_checked():
     assert result.get("intent") == expected, f"no target must check {expected}: {result}"
 
 
+@needs_intents
 def test_a_target_that_is_neither_a_file_nor_a_number_exits_two():
     code, out, _ = run("intent", "check", "no-such-intent")
     assert code == 2 and "neither a file nor an intent number" in out

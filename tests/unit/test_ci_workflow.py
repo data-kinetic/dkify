@@ -25,6 +25,10 @@ import pytest
 import yaml
 
 WORKFLOW = Path(__file__).resolve().parents[5] / ".github" / "workflows" / "ci.yml"
+pytestmark = pytest.mark.skipif(
+    not WORKFLOW.is_file(),
+    reason="monorepo-only: requires .github/workflows/ci.yml from the dk monorepo",
+)
 DOCS_ONLY = ["docs/readme.md", ".dk/specs/006-replay-under-six/spec.md", "_attic/roadmap.md", "common/plan/x.md"]
 CODE = "packages/py/dkify/src/dkify/gates.py"
 TOOLS = "tools/scripts/checkset.mjs"

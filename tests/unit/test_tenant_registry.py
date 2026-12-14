@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 from dkify import config, tenants
 from dkify.validate import is_secret
@@ -17,6 +18,10 @@ from jsonschema import Draft202012Validator
 
 HUB = Path(__file__).resolve().parents[5]
 REGISTRY = HUB / "registry" / "tenants.yaml"
+pytestmark = pytest.mark.skipif(
+    not REGISTRY.is_file(),
+    reason="monorepo-only: requires registry/tenants.yaml from the dk monorepo",
+)
 SCHEMA = HUB / "registry" / "tenants.schema.json"
 TREE = HUB / "infra" / "generated" / "tenants"
 MANAGED_ROLES = (HUB / "infra" / "platform" / "cnpg" / "roles" / "dk-platform" / "shared"

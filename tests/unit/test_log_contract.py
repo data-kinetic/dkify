@@ -18,6 +18,10 @@ from jsonschema import Draft202012Validator
 HUB = Path(__file__).resolve().parents[5]
 LOG_SCHEMA = HUB / "schemas" / "dk.log.v1.json"
 METRICS = HUB / "schemas" / "dk.metrics.v1.json"
+pytestmark = pytest.mark.skipif(
+    not LOG_SCHEMA.is_file(),
+    reason="monorepo-only: requires schemas/dk.log.v1.json from the dk monorepo",
+)
 
 NAME = re.compile(r"^dk_[a-z][a-z0-9_]*$")
 LABEL = re.compile(r"^[a-z][a-z0-9_]*$")

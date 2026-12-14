@@ -2,6 +2,15 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## Unreleased
+
+- **Standalone CI parity for `data-kinetic/dkify`.** Guarded monorepo-coupled tests (`test_ci_workflow.py`,
+  `test_publish_workflow.py`, `test_hub_app_toml.py`, `test_log_contract.py`, `test_schema_copies.py`,
+  `test_tenant_registry.py`, `test_registry_render.py`, `test_registry_render_cli.py`, `test_app_pin_cli.py`,
+  `test_app_contract.py`, `test_ci_ladder.py`, `test_workflow.py`, `test_telemetry_cli.py`, and
+  `test_intent_cli.py`) so tests requiring `data-kinetic/dk` monorepo root files skip cleanly in standalone
+  `data-kinetic/dkify` checkouts while continuing to run in full inside the monorepo.
+
 ## 3.26.0 (2026-12-13)
 
 - **Open-source readiness under `MIT AND MIT-0`.** Switched dkify-owned code, documentation, and the vendored

@@ -14,11 +14,17 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from dkify import app
 
 HUB = Path(__file__).resolve().parents[5]
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "dkav3-conformance"
 CANONICAL_APP = HUB / "schemas" / "dkav3.app.v1.json"
+pytestmark = pytest.mark.skipif(
+    not CANONICAL_APP.is_file(),
+    reason="monorepo-only: requires schemas/dkav3.app.v1.json from the dk monorepo",
+)
 CANONICAL_VERDICT = HUB / "schemas" / "dkav3.verdict.v1.json"
 VENDORED_APP = Path(app.__file__).resolve().parent / "share" / "contracts" / app.SCHEMA_FILE
 RELEASED_APP = HUB / ".dk" / "platform" / app.SCHEMA_FILE

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from dkify import cli, gitsrc, lock
 
 STEPS = (
@@ -152,6 +154,8 @@ def test_an_uncached_plugin_refuses_the_plan(tmp_path, capsys):
 
 def test_the_hub_workflow_still_plans(capsys):
     directory = HUB / "workflows" / "attention"
+    if not directory.is_dir():
+        pytest.skip("monorepo-only: requires workflows/attention from the dk monorepo")
     assert cli.main(["workflow", "plan", str(directory)]) == 0
     assert "1. read — fast/" in capsys.readouterr().out
     assert "openrouter/" not in (directory / "workflow.yaml").read_text()

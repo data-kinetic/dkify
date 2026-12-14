@@ -14,6 +14,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 DEFAULTS = {
@@ -79,16 +80,20 @@ HOST_REQUEST = '[[requests]]\nkind = "host"\nname = "board"\nreason = "the opera
 
 def renderable(dk, make_repo) -> Path:
     """A renderable project: the fixture rows and declarations, under a verified release."""
+    platform_schema = HUB / ".dk" / "platform" / "dkav3.app.v1.schema.json"
+    tenants_schema = HUB / "registry" / "tenants.schema.json"
+    if not platform_schema.is_file() or not tenants_schema.is_file():
+        pytest.skip("monorepo-only: requires .dk/platform and registry/tenants.schema.json from the dk monorepo")
     repo = make_repo("empty")
     dk.init(repo)
-    schema_bytes = (HUB / ".dk" / "platform" / "dkav3.app.v1.schema.json").read_bytes()
+    schema_bytes = platform_schema.read_bytes()
     sums = "".join([
         f"{hashlib.sha256(PLATFORM).hexdigest()}  platform.json\n",
         f"{hashlib.sha256(schema_bytes).hexdigest()}  dkav3.app.v1.schema.json\n",
     ])
     platform_sha, schema_sha = (line.split()[0] for line in sums.splitlines())
     (repo / "registry").mkdir()
-    shutil.copy(HUB / "registry" / "tenants.schema.json", repo / "registry" / "tenants.schema.json")
+    shutil.copy(tenants_schema, repo / "registry" / "tenants.schema.json")
     shutil.copy(FIX / "tenants.yaml", repo / "registry" / "tenants.yaml")
     for tenant in ("ops", "bl"):
         cached = (repo / ".dk" / "cache" / "declarations"

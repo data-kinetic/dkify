@@ -57,6 +57,8 @@ def result(results: list[dict], cid: str) -> dict:
 def test_the_seeded_ladder_holds_017s_selection_in_shadow_with_the_fixed_horizons(project: Project) -> None:
     """The hub's own `.dk/ci/ladder.json`, as T009 seeds it (FR-012, FR-016)."""
     hub = Path(__file__).resolve().parents[5] / LADDER
+    if not hub.is_file():
+        pytest.skip("monorepo-only: requires .dk/ci/ladder.json from the dk monorepo")
     ladder = json.loads(hub.read_text())
     assert ladder["schema"] == "dk.ci-ladder.v1"
     sel = entry(ladder, "selection-017")

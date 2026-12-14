@@ -26,9 +26,12 @@ INDEX = {RELEASE: {"SHA256SUMS": SUMS, "mismatched": []}}
 def project(tmp_path: Path, *, registry: str = "tenants.yaml",
             apps: tuple[str, ...] = ("ops", "bl")) -> Path:
     """A temp project holding the copied schema, one tenants file and the given declarations."""
+    schema_src = REPO / "registry" / "tenants.schema.json"
+    if not schema_src.is_file():
+        pytest.skip("monorepo-only: requires registry/tenants.schema.json from the dk monorepo")
     root = tmp_path / "project"
     (root / "registry" / "apps").mkdir(parents=True)
-    shutil.copy(REPO / "registry" / "tenants.schema.json",
+    shutil.copy(schema_src,
                 root / "registry" / "tenants.schema.json")
     shutil.copy(FIX / registry, root / "registry" / "tenants.yaml")
     for name in apps:

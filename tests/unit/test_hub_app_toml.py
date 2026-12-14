@@ -16,12 +16,18 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from dkify import app
 
 HUB = Path(__file__).resolve().parents[5]
 APP_TOML = HUB / ".dk" / "app.toml"
 PLATFORM = HUB / ".dk" / "platform"
 CANONICAL = HUB / "schemas" / "dkav3.app.v1.json"
+pytestmark = pytest.mark.skipif(
+    not APP_TOML.is_file(),
+    reason="monorepo-only: requires .dk/app.toml from the dk monorepo",
+)
 
 
 def test_the_hub_declares_itself_and_validates():

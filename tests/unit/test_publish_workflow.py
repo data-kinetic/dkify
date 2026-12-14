@@ -16,6 +16,10 @@ import pytest
 import yaml
 
 WORKFLOW = Path(__file__).resolve().parents[5] / ".github" / "workflows" / "publish.yml"
+pytestmark = pytest.mark.skipif(
+    not WORKFLOW.is_file(),
+    reason="monorepo-only: requires .github/workflows/publish.yml from the dk monorepo",
+)
 SMOKE = Path(__file__).resolve().parents[5] / "tools" / "scripts" / "image-smoke.sh"
 SMOKE_NAME = "image-smoke.sh"
 
