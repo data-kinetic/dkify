@@ -2,7 +2,7 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
-## Unreleased
+## 3.26.0 (2026-12-13)
 
 - **Open-source readiness under `MIT AND MIT-0`.** Switched dkify-owned code, documentation, and the vendored
   `dkav3` schema/conformance corpus from Apache-2.0 to the **MIT License** (`LICENSE` byte-identical to
