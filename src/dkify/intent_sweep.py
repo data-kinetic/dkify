@@ -11,12 +11,16 @@ refs the way the intent allocator reads them (`git ls-tree <ref>:.dk/specs`), so
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import cached_property
 from pathlib import Path
 
 from dkify import emit, paths
 
+_PROOF_FILES = ("tasks.md", "stage-status.md", "memory/blockers.md")
+_LANDING_FILE = "memory/land.json"
 PERSON_SET = ("deferred", "superseded")
 NUMBER = re.compile(r"^(\d{3,})-")
 ACTIVE = re.compile(r"^\*\*Status\*\*:\s*Active\b", re.M)
@@ -236,6 +240,52 @@ def _newer(project: Path, current: str, other: str) -> str:
         return current
 
 
+@dataclass
+class _SweepRefs:
+    """Share successful Git discovery within one sweep. Retry failed reads on the next feature."""
+
+    project: Path
+    in_git: bool = False
+    branches: list[str] = field(default_factory=list)
+    trees: dict[str, set[str]] = field(default_factory=dict)
+
+    def available(self) -> bool:
+        if not self.in_git:
+            self.in_git = paths.git_root(self.project) is not None
+        return self.in_git
+
+    @cached_property
+    def changed_proof(self) -> set[str] | None:
+        """Dirty evidence relative to .dk/specs, including ignored files and both sides of renames."""
+        patterns = [f":(glob).dk/specs/*/{path}" for path in (*_PROOF_FILES, _LANDING_FILE)]
+        out = paths.git(self.project, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames",
+                        "--untracked-files=all", "--ignored", "--", *patterns)
+        if out is None:
+            return None
+        return {entry[3:].rpartition(".dk/specs/")[2] for entry in out.split("\0") if entry}
+
+    def clean_proof(self, name: str, landing: str | None) -> bool:
+        changed = self.changed_proof
+        if changed is None or any(f"{name}/{path}" in changed for path in _PROOF_FILES):
+            return False
+        if landing and f"{name}/{_LANDING_FILE}" in changed:
+            # land pr saves its checkpoint before sweeping. A squash can have a different SHA,
+            # but the recorded commit must contain the same feature as the local committed tree.
+            if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", landing):
+                return False
+            return paths.git(self.project, "diff", "--no-ext-diff", "--quiet", "HEAD", landing,
+                             "--", f":(literal).dk/specs/{name}") is not None
+        return True
+
+    def contains(self, ref: str, name: str) -> bool:
+        if ref not in self.trees:
+            out = paths.git(self.project, "ls-tree", "--name-only", f"{ref}:.dk/specs")
+            if out is None:
+                return False
+            self.trees[ref] = set(out.split())
+        return name in self.trees[ref]
+
+
 def find_feature(project: Path, name: str) -> str | None | bool:
     """Where the folder is: None for the checkout, a ref name, or False when no ref has it.
 
@@ -243,17 +293,19 @@ def find_feature(project: Path, name: str) -> str | None | bool:
     remote-tracking branch. The newer commit wins (#76): a stale local branch must not shadow the
     remote's newer `tasks.md` and stage status, or the sweep derives a state the refs no longer
     prove."""
+    return _find_feature(_SweepRefs(project), name)
+
+
+def _find_feature(view: _SweepRefs, name: str) -> str | None | bool:
+    project = view.project
     if (project / ".dk" / "specs" / name).is_dir():
         return None
-    if paths.git_root(project) is None:
+    if not view.available():
         return False
-    candidates = refs(project)
-    ordered = sorted(candidates, key=lambda r: (r.split("/")[-1] != name, r.startswith("origin/"), r))
-    holders = []
-    for ref in ordered:
-        listed = (paths.git(project, "ls-tree", "--name-only", f"{ref}:.dk/specs") or "").split()
-        if name in listed:
-            holders.append(ref)
+    if not view.branches:
+        view.branches = refs(project)
+    ordered = sorted(view.branches, key=lambda r: (r.split("/")[-1] != name, r.startswith("origin/"), r))
+    holders = [ref for ref in ordered if view.contains(ref, name)]
     if not holders:
         return False
     best = holders[0]
@@ -264,9 +316,14 @@ def find_feature(project: Path, name: str) -> str | None | bool:
 
 def evidence(project: Path, name: str, default: str | None) -> Evidence | None:
     """The folder's proof, from the checkout or the first ref that holds it; None when nothing has it."""
+    return _evidence(_SweepRefs(project), name, default)
+
+
+def _evidence(view: _SweepRefs, name: str, default: str | None) -> Evidence | None:
     from dkify import stage, tasks
 
-    where = find_feature(project, name)
+    project = view.project
+    where = _find_feature(view, name)
     if where is False:
         return None
     ref = where
@@ -288,10 +345,10 @@ def evidence(project: Path, name: str, default: str | None) -> Evidence | None:
     last = merged = None
     landing = None
     pr = None
-    if paths.git_root(project) is not None:
+    if view.available():
         out = paths.git(project, "log", "-1", "--format=%H", ref or "HEAD", "--", rel)
         last = out.strip() if out and out.strip() else None
-        land_text = _read(project, ref, f"{rel}/memory/land.json")
+        land_text = _read(project, ref, f"{rel}/{_LANDING_FILE}")
         if land_text:
             import json
 
@@ -303,7 +360,7 @@ def evidence(project: Path, name: str, default: str | None) -> Evidence | None:
                 landing = str(record["merged"])
             if isinstance(record, dict) and record.get("pr") is not None:
                 pr = int(record["pr"])
-        if default:
+        if default and (ref is not None or view.clean_proof(name, landing)):
             if landing:
                 merged = is_ancestor(project, landing, default)
             elif last:
@@ -454,6 +511,7 @@ def sweep(project: Path, *, dry_run: bool = True, github: bool = False,
         write_scope = {f"{int(x):03d}" if str(x).isdigit() and len(str(x)) < 3 else str(x).split("-", 1)[0] for x in only}
     elif not dry_run and not allow_all and in_git and is_linked_worktree(project):
         write_scope = _worktree_intent_ids(project, [(iid, doc) for iid, _, doc in parsed_docs])
+    view = _SweepRefs(project, in_git)
     cache: dict[str, Evidence | None] = {}
     states: list[State] = []
     day = intent.today()
@@ -466,7 +524,7 @@ def sweep(project: Path, *, dry_run: bool = True, github: bool = False,
         found = []
         for name in names:
             if name not in cache:
-                cache[name] = evidence(project, name, default)
+                cache[name] = _evidence(view, name, default)
             found.append(cache[name])
         derived, lines, violation = derive(doc, found, names)
         if not names:  # #989: a fix delivered by PRs has no feature folder for the refs to prove anything from
@@ -1001,39 +1059,46 @@ def _priority(state: State, waiting: list[str]) -> tuple[tuple, str]:
 
 
 def recommend(project: Path, report: Report, *, index: dict[str, list[str]] | None = None) -> Recommendation:
-    """Rank only ready intents with complete dependencies. Never start, plan or merge anything."""
+    """Rank unambiguous ready intents with complete, unambiguous dependencies. Never start, plan or merge anything."""
     if index is None:
         index = _dependant_index(report)
-    by_id = {s.id: s for s in report.states}
+    counts = Counter(s.id for s in report.states)
+    by_id = {s.id: s for s in report.states if counts[s.id] == 1}
     eligible: list[State] = []
-    excluded: list[tuple[str, str]] = []
+    exclusions: dict[str, str] = {}
     for s in report.states:
         if s.derived != "ready":
             continue
+        if counts[s.id] > 1:
+            exclusions[s.id] = f"duplicate intent ID {s.id} ({counts[s.id]} files)"
+            continue
         if s.missing:
-            excluded.append((s.id, ", ".join(s.missing)))
+            exclusions[s.id] = ", ".join(s.missing)
             continue
         why = []
         for d in s.depends_on:
             did = _dependency_id(d)
             dep = by_id.get(did or "")
-            if dep is None:
+            if did and counts[did] > 1:
+                why.append(f"{did} ambiguous (duplicate intent ID)")
+            elif dep is None:
                 why.append(f"{did or d} unknown (no intent file)")
             elif dep.derived != "complete":
                 why.append(f"{did} {dep.derived}")
         if why:
-            excluded.append((s.id, "depends on " + "; ".join(why)))
+            exclusions[s.id] = "depends on " + "; ".join(why)
         else:
             eligible.append(s)
+    excluded = list(exclusions.items())
     if not eligible:
         ready = [s.id for s in report.states if s.derived == "ready"]
+        summary = "none eligible" if len(counts) < len(report.states) else "none with every dependency complete"
         why = ("no `ready` intent" if not ready else
-               f"{len(ready)} ready intent(s), none with every dependency complete: " + "; ".join(f"{i} {r}" for i, r in excluded))
-        return Recommendation(None, why, "", [], excluded, dict(excluded))
+               f"{len(ready)} ready intent(s), {summary}: " + "; ".join(f"{i} {r}" for i, r in excluded))
+        return Recommendation(None, why, "", [], excluded, exclusions)
     priorities = {s.id: _priority(s, index.get(s.id, [])) for s in eligible}
     ranked = sorted(eligible, key=lambda s: priorities[s.id][0])
-    reasons = dict(excluded)
-    reasons.update({iid: why for iid, (_, why) in priorities.items()})
+    reasons = exclusions | {iid: why for iid, (_, why) in priorities.items()}
     best = ranked[0]
     waiting = index.get(best.id, [])
     reason = (f"ready with every dependency complete; {reasons[best.id]}; "
