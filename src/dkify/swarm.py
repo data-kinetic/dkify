@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -123,6 +124,20 @@ def _rel(project: Path, path: Path) -> str:
         return str(path.relative_to(project))
     except ValueError:
         return str(path)
+
+
+def _lane_policy(wt: Path) -> str | None:
+    path = wt / ".dk/config.local.toml"
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() and not path.is_symlink() else None
+
+
+def _lane_dirty(wt: Path, lane: dict) -> bool:
+    policy = _lane_policy(wt)
+    if not policy or policy != lane.get("policy_sha256"):
+        return True
+    # The generated local config can be untracked in projects without DK's ignore rules.
+    changes = git(wt, "status", "--porcelain", "--untracked-files=all", "-z").stdout
+    return any(line and line != "?? .dk/config.local.toml" for line in changes.split("\0"))
 
 
 def _dirty(project: Path) -> bool:
@@ -560,7 +575,7 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
         brief = rdir / tid / "brief.md"
         _write_text(brief, brief_text(m, feature_dir, row, lane, wt, verify_ms, over))
         board_append(project, run, task=tid, lane=lane, worktree=str(wt), branch=br, brief=str(brief),
-                     status="prepared", wave=label, created_start=started, created_end=time.time())
+                     status="prepared", wave=label, policy_sha256=_lane_policy(wt), created_start=started, created_end=time.time())
         emit.event("swarm.worktree", f"  {tid}: worktree {_rel(project, wt)} on {br}", run=run, task=tid,
                    worktree=str(wt), branch=br)
         out.append({"task": tid, "lane": lane, "agent": f"dk-worker-{lane}", "worktree": str(wt),
@@ -1028,7 +1043,7 @@ def merge(project: Path, m: dict) -> int:
         candidate = git(project, "rev-parse", "--verify", f"refs/heads/{lane['branch']}", check=False)
         attempt = lane["attempt"]
         if (candidate.returncode or candidate.stdout.strip() != lane.get("commit")
-                or attempt.get("swarm_run") != m["run"] or _dirty(wt)
+                or attempt.get("swarm_run") != m["run"] or _lane_dirty(wt, lane)
                 or git(wt, "rev-parse", "HEAD").stdout.strip() != lane["commit"]
                 or git(project, "merge-base", "--is-ancestor", m["base"], lane["commit"], check=False).returncode):
             raise SwarmError(f"{tid}: stale or missing verified candidate, retaining the lane")
