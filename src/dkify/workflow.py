@@ -18,10 +18,13 @@ the project, not about the directory that holds workflow.yaml.
 from __future__ import annotations
 
 import argparse
+import fcntl
+import hashlib
+import os
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from dkify import (
@@ -388,34 +391,47 @@ def _stub_step(project: Path, item: Planned) -> tuple[dict, str]:
     return _row(item, state="ran", exit_code=0, seconds=seconds), ""
 
 
-def _one_step(project: Path, item: Planned, execute) -> tuple[dict, str]:
-    """One step, and for `on_failure: retry` exactly one more attempt. `attempts` counts them."""
-    row, why = execute(project, item)
-    if row["state"] != "failed" or item.step.on_failure != "retry":
-        return row, why
-    spent = row["seconds"]
-    row, why = execute(project, item)
-    row["attempts"] = 2
-    row["seconds"] = round(spent + row["seconds"], 3)
-    if row["state"] == "failed":
-        why = f"still failing after a retry: {why}"
-    return row, why
+def _one_step(project: Path, item: Planned, execute, before) -> tuple[dict, str]:
+    """A known gate failure can retry once, sharing the original wall-clock budget."""
+    budget = _budget(item)
+    deadline = time.monotonic() + budget if budget is not None else None
+    for attempt in (1, 2):
+        before(item, attempt)
+        remaining = _left(deadline)
+        if remaining is not None:
+            if remaining <= 0:
+                return (_row(item, state="failed", exit_code=None, seconds=budget, attempts=attempt - 1,
+                             reason="budget"), "step budget exhausted")
+            item = replace(item, step=replace(item.step, budget={**item.step.budget, "minutes": remaining / 60}))
+        row, why = execute(project, item)
+        if attempt == 2:
+            row.update(attempts=2, seconds=round(spent + row["seconds"], 3))
+            return row, f"still failing after a retry: {why}" if why else ""
+        if row["state"] != "failed" or row["reason"] != "gate" or item.step.on_failure != "retry":
+            return row, why
+        spent = row["seconds"]
 
 
-def _walk(project: Path, steps: list[Planned], execute) -> list[dict]:
-    """Every step in declared order; a failed `stop` or `retry` step leaves the rest `skipped`."""
-    rows: list[dict] = []
-    stopped = False
-    for index, item in enumerate(steps, 1):
+def _walk(project: Path, steps: list[Planned], execute, rows=None, save=None) -> list[dict]:
+    rows = [] if rows is None else rows
+
+    def before(item, attempt):
+        if save:
+            save(rows, {"step": item.step.id, "attempt": attempt})
+
+    stopped = any(r["state"] == "failed" and s.step.on_failure != "continue" for r, s in zip(rows, steps))
+    for index, item in enumerate(steps[len(rows):], len(rows) + 1):
         if stopped:
             rows.append(_row(item, state="skipped", exit_code=None, seconds=0.0, attempts=0))
             emit.say(f"{index}. {item.step.id} — skipped")
-            continue
-        row, why = _one_step(project, item, execute)
-        rows.append(row)
-        detail = f" — {why}" if why else f" (exit {row['exit']}, {row['seconds']}s)"
-        emit.say(f"{index}. {item.step.id} — {row['state']}{detail}")
-        stopped = row["state"] == "failed" and item.step.on_failure != "continue"
+        else:
+            row, why = _one_step(project, item, execute, before)
+            rows.append(row)
+            detail = f" — {why}" if why else f" (exit {row['exit']}, {row['seconds']}s)"
+            emit.say(f"{index}. {item.step.id} — {row['state']}{detail}")
+            stopped = row["state"] == "failed" and item.step.on_failure != "continue"
+        if save:
+            save(rows, None)
     return rows
 
 
@@ -429,13 +445,51 @@ def _walk_gates(project: Path, steps: list[Planned]) -> list[dict]:
     return _walk(project, steps, _stub_step)
 
 
-def _record(project: Path, workflow: Workflow, rows: list[dict],
-            executor: dict) -> tuple[str, Path]:
-    run_id = runlog.new_run_id()
-    path = runlog.run_dir(project, run_id) / RECORD
-    runlog.write_json(path, {"run_id": run_id, "workflow": workflow.name, "executor": executor,
-                             "steps": rows})
-    return run_id, path
+def _journal(project, workflow, steps, executor, stub, resume):
+    run_id = resume if resume is not None else runlog.new_run_id()
+    if not re.fullmatch(r"[0-9]{8}T[0-9]{6}-[0-9a-f]{6}", run_id):
+        raise WorkflowError(["invalid workflow run id"])
+    path = runlog.runs_dir(project) / run_id / RECORD
+    if resume is not None and not path.is_file():
+        raise WorkflowError(["no workflow record for this run"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    identity = {"plan": as_data(workflow, steps), "executor": executor, "stub": stub,
+                "head": paths.git(project, "rev-parse", "HEAD") or ""}
+    fingerprint = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+    def save(rows, current):
+        runlog.write_json(path, {"run_id": run_id, "workflow": workflow.name, "executor": executor,
+                                 "fingerprint": fingerprint, "in_flight": current, "steps": rows})
+        with path.open("rb") as stream:
+            os.fsync(stream.fileno())
+        fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    with path.with_suffix(".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise WorkflowError(["workflow run already active"]) from None
+        rows = []
+        if resume is not None:
+            try:
+                prior = json.loads(path.read_text())
+                rows = prior["steps"]
+                if (prior["run_id"] != run_id or prior["fingerprint"] != fingerprint
+                        or [r["step"] for r in rows] != [s.step.id for s in steps[:len(rows)]]
+                        or any(r["state"] not in ("ran", "failed", "skipped") for r in rows)):
+                    raise WorkflowError(["workflow identity or completed prefix changed"])
+                if prior["in_flight"] is not None:
+                    raise WorkflowError(["uncertain step: reconcile its effects before any retry"])
+            except (KeyError, TypeError, json.JSONDecodeError):
+                raise WorkflowError(["invalid or legacy workflow journal"]) from None
+        elif path.exists():
+            raise WorkflowError(["workflow id already exists"])
+        save(rows, None)
+        return run_id, path, _walk(project, steps, _stub_step if stub else _execute_step, rows, save)
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -455,9 +509,11 @@ def cmd_run(args: argparse.Namespace) -> int:
                      "steps": as_data(workflow, steps)["steps"]},
                     "\n".join(plan_lines(steps)))
         return 0
-    rows = _walk_gates(project, steps) if args.stub else _execute(project, steps)
     executor = _executor()
-    run_id, path = _record(project, workflow, rows, executor)
+    try:
+        run_id, path, rows = _journal(project, workflow, steps, executor, args.stub, getattr(args, "resume", None))
+    except WorkflowError as exc:
+        return _fail(exc)
     failed = sum(1 for row in rows if row["state"] == "failed")
     emit.result({"run_id": run_id, "path": str(path), "executor": executor, "steps": rows},
                 f"workflow {workflow.name}: {len(rows)} step(s), {failed} failed — {path}")
@@ -475,6 +531,7 @@ def register(sub) -> None:
     pl.add_argument("directory", metavar="DIR", help="the workflow directory holding workflow.yaml")
     rn = ws.add_parser("run", help="walk the steps in order; --stub runs only the gates")
     rn.add_argument("directory", metavar="DIR", help="the workflow directory holding workflow.yaml")
+    rn.add_argument("--resume", metavar="RUN", help="resume a matching workflow at a settled step boundary")
     rn.add_argument("--stub", action="store_true",
                     help="run each gate and record the walk; no model is called")
     rn.add_argument("--dry-run", action="store_true",

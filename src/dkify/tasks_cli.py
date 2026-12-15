@@ -19,6 +19,7 @@ def _common(p: argparse.ArgumentParser) -> None:
 def register(sub) -> None:
     p = sub.add_parser("tasks", help="every row of tasks.md with its state (landed, awaiting_merge, held, waiting, runnable)")
     _common(p)
+    p.add_argument("--execution", action="store_true", help="include worker capacity, human rows and recovery holds")
     p.set_defaults(fn=cmd_tasks)
 
     p = sub.add_parser("graph", help="dependency graph: check, waves, blast radius, critical path, why")
@@ -120,8 +121,24 @@ def _tasks(args, project: Path, feature_dir: Path, view) -> int:
     human = "\n".join([f"{view.feature}", *_table(view), "", summary(counts)]
                       + [f"{', '.join(t)} ticked, but swarm {r} is {line}" for r, t, line in held]
                       + ([merged] if merged else []))
-    emit.result({**view.as_dict(), "unverified": [{"run": r, "tasks": t} for r, t, _ in held],
-                 "merge_unverified": merged}, human)
+    payload = {**view.as_dict(), "unverified": [{"run": r, "tasks": t} for r, t, _ in held],
+               "merge_unverified": merged}
+    if getattr(args, "execution", False):
+        from dkify import config, state
+
+        cap = config.choice(config.load(project)[0], "swarm.max_workers", 4) or 4
+        workers, manual = swarm.worker_wave(view, view.ids(state.RUNNABLE))
+        active = [m["run"] for m in swarm.manifests(project)
+                  if m.get("feature") == view.feature and m.get("status") in ("prepared", "kept")]
+        blocked = bool(active or held or merged or view.graph.cycles() or cap < 1)
+        waves = [] if blocked else view.graph.waves(cap, landed=view.landed, pending=set(workers))[0]
+        wave = waves[0] if waves else []
+        payload["execution"] = {"schema": "dk.execution.v1", "max_workers": cap, "worker_wave": wave,
+                                "human": manual, "active_runs": active, "held": view.ids(state.HELD),
+                                "awaiting": view.ids(state.AWAITING), "cycles": view.graph.cycles(),
+                                "recovery_runs": [r for r, _, _ in held]}
+        human += f"\nworker wave (cap {cap}): {', '.join(wave) or 'none'}; human: {', '.join(manual) or 'none'}"
+    emit.result(payload, human)
     return 0
 
 

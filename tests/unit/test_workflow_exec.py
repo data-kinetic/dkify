@@ -260,3 +260,34 @@ def test_a_kind_step_still_runs_its_gate(tmp_path, monkeypatch):
     assert cli.main(["workflow", "run", str(root)]) == 1
     [row] = record(root)["steps"]
     assert (row["state"], row["reason"], row["exit"]) == ("failed", "gate", 1)
+
+
+def test_resume_never_replays_completed_or_uncertain_work(tmp_path):
+    root = root_with(tmp_path, ("echo first >> effects", "echo second >> effects"))
+    args = ["workflow", "run", str(root), "--stub"]
+    assert cli.main(args) == 0
+    prior = record(root)
+    resume = args + ["--resume", prior["run_id"]]
+    assert cli.main(resume) == 0
+    assert (root / "effects").read_text() == "first\nsecond\n"
+    path = root / ".dk/runs" / prior["run_id"] / "workflow.json"
+    prior["steps"].pop()
+    prior["in_flight"] = {"step": "step-2", "attempt": 1}
+    path.write_text(json.dumps(prior))
+    assert cli.main(resume) != 0
+    assert (root / "effects").read_text() == "first\nsecond\n"
+    prior["in_flight"] = None
+    path.write_text(json.dumps(prior))
+    (root / "effects").write_text("first\n")
+    assert cli.main(resume) == 0
+    assert (root / "effects").read_text() == "first\nsecond\n"
+    path = root / "workflow.yaml"
+    path.write_text(path.read_text().replace("echo first", "echo other"))
+    assert cli.main(resume) != 0
+
+
+def test_expired_step_budget_never_starts_a_retry(tmp_path):
+    root = root_with(tmp_path, ("echo ran >> effects && sleep 2",), on_failure="retry", minutes=0.01)
+    assert cli.main(["workflow", "run", str(root), "--stub"]) == 1
+    assert (root / "effects").read_text() == "ran\n"
+    assert record(root)["steps"][0]["attempts"] == 1

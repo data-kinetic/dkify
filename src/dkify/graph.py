@@ -223,13 +223,29 @@ class Graph:
                                             f"{', '.join(sorted(stems))}", row.line))
         return found
 
+    def _depths(self, landed: set[str]) -> dict[str, int]:
+        """Length of each remaining dependency chain, even when selecting just the ready frontier."""
+        live = {r.id for r in self.rows if not r.held and r.id not in landed}
+        counts = {t: sum(child in live for child in self.dependents[t]) for t in live}
+        leaves = deque(t for t in live if not counts[t])
+        depth = dict.fromkeys(live, 1)
+        while leaves:
+            child = leaves.popleft()
+            for parent in self.deps[child]:
+                if parent in live:
+                    depth[parent] = max(depth[parent], depth[child] + 1)
+                    counts[parent] -= 1
+                    if not counts[parent]:
+                        leaves.append(parent)
+        return depth
+
     def waves(self, max_size: int | None = None, *, landed: set[str] | None = None,
               pending: set[str] | None = None) -> tuple[list[list[str]], list[str]]:
         """(waves, stuck). Returns ([], []) on a cycle.
 
         `landed` defaults to ticked rows; `pending` to unticked, non-held rows. A pending
         row enters the first wave after all its dependencies are landed or scheduled.
-        Greedy, in id order, skipping a row that conflicts with one already in the wave
+        Longest remaining chains first under a cap, then id order, skipping a row that conflicts with one already in the wave
         (it spills to a later wave). Rows that can never become ready are returned as
         `stuck` — never emitted as a final wave.
         """
@@ -242,16 +258,17 @@ class Graph:
         unmet = {t: sum(1 for d in self.deps[t] if d not in landed) + len(self.missing.get(t, ()))
                  for t in remaining}
         ready = {t for t, n in unmet.items() if n == 0}
+        depth = self._depths(landed) if max_size else {}
         waves: list[list[str]] = []
         while ready:
             wave: list[str] = []
-            for tid in sorted(ready, key=id_key):
+            for tid in sorted(ready, key=lambda task: (-depth.get(task, 0), id_key(task))):
                 if max_size and len(wave) >= max_size:
                     break
                 if any(other in self.conflicts[tid] for other in wave):
                     continue
                 wave.append(tid)
-            waves.append(wave)
+            waves.append(sorted(wave, key=id_key))
             for tid in wave:
                 ready.discard(tid)
                 remaining.discard(tid)
