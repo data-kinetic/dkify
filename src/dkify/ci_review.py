@@ -198,8 +198,11 @@ def receipt(repo: str, run: dict) -> dict | None:
         return None
     if not isinstance(document, dict) or type(document.get("run_id")) is not int:
         return None
-    identity = (document.get("repository"), document["run_id"], document.get("event"), document.get("head_sha"))
-    if identity != (repo, run["id"], "merge_group", run["head"]):
+    owner_repo = document.get("repository")
+    if not isinstance(owner_repo, str) or not owner_repo.isascii() or owner_repo.lower() != repo.lower():
+        return None
+    identity = (document["run_id"], document.get("event"), document.get("head_sha"))
+    if identity != (run["id"], "merge_group", run["head"]):
         return None
     return document
 

@@ -378,3 +378,15 @@ def test_corrupt_or_oversized_archives_are_unusable(monkeypatch, damaged):
     monkeypatch.setattr(ci_review, "gh_bytes", lambda *args: bytes(data))
     run = {"id": 51, "head": document["head_sha"], "status": "completed"}
     assert ci_review.receipt("org/repo", run) is None
+
+
+def test_repository_case_is_insensitive_but_head_case_is_exact(project: Path) -> None:
+    path = Path(os.environ["CI_REVIEW_SCENARIO"])
+    source = json.loads(path.read_text())
+    files = source["calls"]["api repos/data-kinetic/dk/actions/artifacts/50010/zip"]["__zip__"]
+    files["proof-receipt.json"]["repository"] = "Data-Kinetic/DK"
+    path.write_text(json.dumps(source))
+    assert 5001 in metrics(project)["metrics"]["proof_p50"]["inputs"]
+    files["proof-receipt.json"]["head_sha"] = files["proof-receipt.json"]["head_sha"].upper()
+    path.write_text(json.dumps(source))
+    assert 5001 in metrics(project)["no_receipt"]
