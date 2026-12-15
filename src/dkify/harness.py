@@ -181,7 +181,7 @@ def _clean_env() -> dict[str, str]:
     return env
 
 
-def describe(project: Path, command: tuple[str, ...]) -> tuple[list[list[str]] | None, str]:
+def describe(project: Path, command: tuple[str, ...], *, declarations: dict | None = None) -> tuple[list[list[str]] | None, str]:
     from dkify import proc
 
     argv = [*command, "--describe", "--json"]
@@ -210,6 +210,8 @@ def describe(project: Path, command: tuple[str, ...]) -> tuple[list[list[str]] |
     problems = contract_problems(doc)
     if problems:
         return failed("--describe --json does not match dk.app-harness-cli.v1: " + "; ".join(problems))
+    if declarations is not None:
+        declarations.update({c["name"]: c["execution"] for c in _commands(doc) if "execution" in c})
     return [c["name"].split(" ") for c in _commands(doc)], ""
 
 
@@ -220,6 +222,25 @@ def _commands(doc: dict) -> list:
     prefix = f"{doc['name']}-" if isinstance(doc.get("name"), str) else ""
     return [{**v, "name": v["id"].removeprefix(prefix)} if isinstance(v, dict) and isinstance(v.get("id"), str)
             else {} for v in doc["verbs"]]
+
+
+def _execution_valid(value: object) -> bool:
+    """Names reference external schemas and evidence. Never evaluate supplied paths or grant permissions."""
+    def label(v):
+        return isinstance(v, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}", v)
+
+    labels = ("input_schema", "output_schema", "evidence")
+    limits = ("timeout_s", "max_workers")
+    required = {*labels, *limits, "permissions", "effect", "recovery"}
+    if not isinstance(value, dict) or set(value) != required:
+        return False
+    permissions = value["permissions"]
+    return (all(label(value[k]) for k in labels)
+            and all(type(value[k]) is int and value[k] > 0 for k in limits)
+            and value["effect"] in ("read", "workspace", "external")
+            and value["recovery"] in ("never", "idempotent", "readback")
+            and isinstance(permissions, list) and all(label(item) for item in permissions)
+            and len(permissions) == len(set(permissions)))
 
 
 def contract_problems(doc: object) -> list[str]:
@@ -234,24 +255,35 @@ def contract_problems(doc: object) -> list[str]:
     if has and not isinstance(doc[has], list):
         problems.append(f"{has} must be a list")
     elif has:
+        names = set()
         for i, c in enumerate(_commands(doc)):
             if not (isinstance(c, dict) and isinstance(c.get("name"), str) and CLI_COMMAND_NAME.match(c["name"])):
                 problems.append(f"commands[{i}].name must be space-separated lowercase words")
             elif "description" in c and not isinstance(c["description"], str):
                 problems.append(f"commands[{i}].description must be a string")
+            elif c["name"] in names:
+                problems.append(f"commands[{i}].name is ambiguous")
+            elif "execution" in c and not _execution_valid(c["execution"]):
+                problems.append(f"commands[{i}].execution requires schemas, effect, permissions, limits, recovery and evidence")
+            else:
+                names.add(c["name"])
     return problems
 
 
 def cli_check(project: Path, command: tuple[str, ...] | None, skills: list[tuple[str, str]]) -> dict:
     if command is None:
         return _check("d", na="no cli block")
-    described, why = describe(project, command)
+    declarations = {}
+    described, why = describe(project, command, declarations=declarations)
     if described is None:
         return _check("d", [why])
     failures = [f"skill {verb}: {' '.join(run)!r} is not in --describe"
                 for verb, body in skills for run in named_commands(body, command)
                 if longest_match(run, described) is None]
-    return _check("d", failures)
+    result = _check("d", failures)
+    if declarations:
+        result["declared_execution"] = declarations
+    return result
 
 
 
