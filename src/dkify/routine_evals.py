@@ -53,18 +53,53 @@ def cap(project: Path, key: str) -> float:
     return float(value)
 
 
-def spent_today(project: Path, now: float) -> float:
+class _History:
+    """Index the append-only log once per routine run, refreshing after local or concurrent writes."""
+
+    def __init__(self, project: Path) -> None:
+        self.project = project
+        self.stamp: tuple | None = None
+        self.rows: dict[str | None, list[dict]] = {}
+
+    def clear(self) -> None:
+        self.rows.clear()
+        self.stamp = None
+
+    def read(self, suite: str | None = None) -> list[dict]:
+        path = evals.results_path(self.project)
+        try:
+            stat = path.stat()
+        except OSError:
+            # Preserve the reader's handling of missing files and errors. Never serve stale evidence.
+            self.clear()
+            return evals.read_rows(self.project, suite=suite)
+        stamp = (path, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        if stamp != self.stamp:
+            # Sample before reading so a concurrent append invalidates the next lookup.
+            self.clear()
+            rows = evals.read_rows(self.project)
+            self.rows[None] = rows
+            for row in rows:
+                name = row.get("suite")
+                if isinstance(name, str):
+                    self.rows.setdefault(name, []).append(row)
+            self.stamp = stamp
+        return self.rows.get(suite, [])
+
+
+def spent_today(project: Path, now: float, *, history: _History | None = None) -> float:
+    rows = history.read() if history is not None else evals.read_rows(project)
     day = time.strftime("%Y-%m-%d", time.gmtime(now))
-    return sum(float(r["metrics"].get("cost_usd", 0.0)) for r in evals.read_rows(project)
+    return sum(float(r["metrics"].get("cost_usd", 0.0)) for r in rows
                if str(r.get("ts", "")).startswith(day))
 
 
-def due(project: Path, suite: dict, now: float) -> bool:
+def due(project: Path, suite: dict, now: float, *, history: _History | None = None) -> bool:
     every = CADENCE_S.get(str(suite.get("cadence")))
     if every is None:
         return False
-    rows = [r for r in evals.read_rows(project, suite=suite["name"]) if r.get("variant") == suite.get("baseline")]
-    last = max((_epoch(r.get("ts")) for r in rows), default=0.0)
+    rows = history.read(suite["name"]) if history is not None else evals.read_rows(project, suite=suite["name"])
+    last = max((_epoch(r.get("ts")) for r in rows if r.get("variant") == suite.get("baseline")), default=0.0)
     return now - last >= every
 
 
@@ -211,7 +246,7 @@ def open_pr(project: Path, run: routine.Run, gh: GitHub, prefix: str, cause: str
 
 
 def _run(project: Path, run: routine.Run, name: str, variant: str | None, left: float, budget: float,
-         label: str, prefix: str | None = None) -> float:
+         label: str, prefix: str | None = None, *, history: _History) -> float:
     """Run a suite inside what is left of the cap; record it as a source. Returns what it spent."""
     allowed = min(left, budget)
     if allowed <= 0:
@@ -220,6 +255,8 @@ def _run(project: Path, run: routine.Run, name: str, variant: str | None, left: 
     if run.dry_run:
         run.sources.append({"name": label, "status": "ok", "detail": f"would run (up to ${allowed:.2f})"})
         return 0.0
+    # The writer reads the entire log under its own lock. Release our copy first.
+    history.clear()
     try:
         summary = evals.run_suite(project, name, variant, budget_usd=allowed, run_prefix=prefix)
     except evals.EvalError as exc:
@@ -237,7 +274,8 @@ def run_evals(project: Path, repo: str, source_dir: Path | None = None, dry_run:
     now = time.time() if now is None else now
 
     def work(run: routine.Run) -> None:
-        left = cap(project, "evals") - spent_today(project, now)
+        history = _History(project)
+        left = cap(project, "evals") - spent_today(project, now, history=history)
         run.sources.append({"name": "budget", "status": "ok", "detail": f"${max(left, 0):.2f} left today"})
         found: list[dict] = []
         suites = {}
@@ -256,8 +294,9 @@ def run_evals(project: Path, repo: str, source_dir: Path | None = None, dry_run:
             suites[name] = suite
             if not suite.get("runner"):
                 run.sources.append({"name": f"suite:{name}", "status": "ok", "detail": "no runner: not run"})
-            elif due(project, suite, now):
-                left -= _run(project, run, name, None, left, float(suite["budget_usd"]), f"suite:{name}")
+            elif due(project, suite, now, history=history):
+                left -= _run(project, run, name, None, left, float(suite["budget_usd"]), f"suite:{name}",
+                             history=history)
             else:
                 run.sources.append({"name": f"suite:{name}", "status": "ok", "detail": "not due"})
         decisions: dict[str, tuple[str, str]] = {}
@@ -278,10 +317,10 @@ def run_evals(project: Path, repo: str, source_dir: Path | None = None, dry_run:
             variant = str(exp["variant"])
             prefix = run_prefix(exp)
             if suite.get("runner") and not any(r.get("variant") == variant and str(r.get("run", "")).startswith(prefix)
-                                               for r in evals.read_rows(project, suite=suite["name"])):
+                                               for r in history.read(suite["name"])):
                 left -= _run(project, run, suite["name"], variant, left, float(exp.get("budget_usd") or 0),
-                             f"experiment:{stem}", prefix)
-            decision = decide(exp, suite, evals.read_rows(project, suite=suite["name"]), now)
+                             f"experiment:{stem}", prefix, history=history)
+            decision = decide(exp, suite, history.read(suite["name"]), now)
             if decision:
                 decisions[exp["path"]] = decision
                 if decision[0] == "graduated":
