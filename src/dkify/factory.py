@@ -83,6 +83,13 @@ def _digest(doc: intent.Document) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _check_dependencies(state: intent_sweep.State, report: intent_sweep.Report) -> None:
+    for dependency in state.depends_on:
+        parent = intent_sweep._dependency_id(dependency)
+        if [s.derived for s in report.states if s.id == parent] != ["complete"]:
+            raise Refused("a planning dependency is unresolved or ambiguous")
+
+
 def _pick(project: Path, requested: str | None, planned: dict) -> intent.Document:
     report = intent_sweep.sweep(project)
     queue = intent_sweep.recommend(project, report)
@@ -102,6 +109,7 @@ def _pick(project: Path, requested: str | None, planned: dict) -> intent.Documen
             if requested:
                 raise Refused("a spike follows the research workflow, outside staged planning")
             continue
+        _check_dependencies(matches[0], report)
         doc = intent.Document(path)
         if (doc.meta.get("id") != iid or doc.meta.get("status") != "ready"
                 or intent.first_violation(doc) or doc.meta.get("features")):
@@ -114,7 +122,7 @@ def _recover(project: Path, iid: str, pending: dict) -> tuple[intent.Document, s
     saved = pending.get(iid)
     if (not isinstance(saved, dict) or saved.get("worktree") != str(project)
             or saved.get("host") != os.uname().nodename):
-        raise Refused("no expired plan to resume in this worktree")
+        raise Refused("no interrupted plan to resume in this worktree")
     report = intent_sweep.sweep(project)
     matches = [s for s in report.states if s.id == iid]
     if len(matches) != 1 or matches[0].path.name != saved.get("brief"):
@@ -124,9 +132,7 @@ def _recover(project: Path, iid: str, pending: dict) -> tuple[intent.Document, s
     if (doc.meta.get("status") not in ("ready", "in-progress") or state.derived != "in-progress"
             or state.kind == "spike" or intent.first_violation(doc) or _digest(doc) != saved.get("digest")):
         raise Refused("resume needs the original eligible brief and its unfinished feature")
-    for dependency in state.depends_on:
-        if [s.derived for s in report.states if s.id == dependency.split("-", 1)[0]] != ["complete"]:
-            raise Refused("a planning dependency is unresolved")
+    _check_dependencies(state, report)
     links = intent_sweep.spec_links(project).get(state.path.name, [])
     if len(links) != 1 or (doc.meta["features"] and doc.meta["features"] != links):
         raise Refused("resume requires exactly one matching local specification")
@@ -179,6 +185,10 @@ def finish(project: Path, token: str, reason: str | None = None) -> dict:
         if reason is not None:
             if not reason.strip():
                 raise Refused("abandon requires a reason")
+            if intent_sweep.spec_links(project).get(record["brief"]):
+                record.setdefault("pending", {})[record["intent"]] = {
+                    k: record[k] for k in ("worktree", "host", "brief", "digest")
+                }
             record.update(state="abandoned", reason=reason.strip())
         else:
             brief = project / ".dk/intents" / record["brief"]
@@ -188,6 +198,11 @@ def finish(project: Path, token: str, reason: str | None = None) -> dict:
             if (intent.first_violation(doc) or _digest(doc) != record["digest"]
                     or doc.meta.get("status") not in ("ready", "in-progress")):
                 raise Refused("intent changed during planning")
+            report = intent_sweep.sweep(project)
+            current = [s for s in report.states if s.id == record["intent"]]
+            if len(current) != 1 or current[0].path != brief:
+                raise Refused("claimed intent is unavailable or ambiguous")
+            _check_dependencies(current[0], report)
             matches = intent_sweep.spec_links(project).get(record["brief"], [])
             if len(matches) != 1:
                 raise Refused("expected one feature naming the claimed intent in its spec header")
@@ -215,7 +230,10 @@ def run(args) -> int:
         return 2
     try:
         if args.action == "status":
+            from dkify import factory_build
+
             result = status(root)
+            result["build"] = factory_build.status(root)
         elif args.done or args.abandon is not None:
             result = finish(root, args.claim, args.abandon)
         elif args.claim is not None:
@@ -232,14 +250,17 @@ def run(args) -> int:
 
 
 def register(sub) -> None:
-    parser = sub.add_parser("factory", help="coordinate local feature planning")
+    from dkify import factory_build
+
+    parser = sub.add_parser("factory", help="coordinate local planning and bounded build stages")
     verbs = parser.add_subparsers(dest="action", required=True)
     plan = verbs.add_parser("plan", help="claim the next intent, finish a plan or record a blocker")
     group = plan.add_mutually_exclusive_group()
     group.add_argument("--intent", help="choose this eligible intent ID instead of the queue head")
-    group.add_argument("--resume", metavar="ID", help="reclaim an expired partial plan in its original worktree")
+    group.add_argument("--resume", metavar="ID", help="reclaim an interrupted partial plan in its original worktree")
     group.add_argument("--done", action="store_true", help="release after verifying the feature and its stage pointer")
     group.add_argument("--abandon", metavar="REASON", help="release with a named blocker")
     plan.add_argument("--claim", help="the current planning claim ID for --done or --abandon")
     plan.set_defaults(fn=run)
-    verbs.add_parser("status", help="inspect the local planning lane").set_defaults(fn=run)
+    verbs.add_parser("status", help="inspect the local planning and build lanes").set_defaults(fn=run)
+    factory_build.register(verbs)
