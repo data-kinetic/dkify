@@ -4,8 +4,8 @@ import json
 from dataclasses import replace
 
 import pytest
+from dkify import proc, tenants
 from dkify import registry_checks as checks
-from dkify import tenants, watch
 
 SHA = "b" * 40
 ROW = tenants.Row(
@@ -43,19 +43,21 @@ def github(monkeypatch):
     }
     calls = []
 
-    def fake(*args):
-        assert args[:3] == ("api", "--hostname", "github.com")
-        path = args[3]
+    def fake(args, *, cwd, timeout):
+        assert args[:4] == ["gh", "api", "--hostname", "github.com"]
+        assert cwd is None and timeout == 120
+        path = args[4]
         calls.append(path)
         if path.startswith("repos/org/two/"):
-            raise watch.GhError("private fixture error")
-        return {
+            return 1, b"", b"private fixture error", False
+        body = {
             "repos/org/one/commits/release%2Ftest": commit,
             f"repos/org/one/commits/{SHA}/check-runs?per_page=100": listing,
             f"repos/org/one/commits/{SHA}/status?per_page=100": status,
         }[path]
+        return 0, json.dumps(body).encode(), b"", False
 
-    monkeypatch.setattr(watch, "gh", fake)
+    monkeypatch.setattr(proc, "run", fake)
     return commit, listing, status, calls
 
 
@@ -194,3 +196,32 @@ def test_command_filters_before_reading_and_returns_hold_on_missing_checks(
     assert json.loads(capsys.readouterr().out)["tenants"][0]["problems"] == [
         "no_checks"
     ]
+
+
+def test_interruptible_batches_are_bounded_and_preserve_order(github, monkeypatch):
+    batches = []
+    original = proc.fan_out
+
+    def record(fn, batch):
+        batches.append(len(batch))
+        return original(fn, batch)
+
+    monkeypatch.setattr(proc, "fan_out", record)
+    rows = [replace(ROW, id=f"tenant-{n}") for n in range(7)]
+    result = checks.report(rows)
+    assert result["ok"] and batches == [3, 3, 1]
+    assert [r["tenant"] for r in result["tenants"]] == [row.id for row in rows]
+
+
+def test_timeout_drops_output_and_prevents_followup_reads(monkeypatch):
+    calls = []
+
+    def timeout(args, **kwargs):
+        calls.append(args)
+        return 0, b"private fixture", b"private error", True
+
+    monkeypatch.setattr(proc, "run", timeout)
+    result = checks.report([ROW])
+    assert not result["ok"] and len(calls) == 1
+    assert result["tenants"][0]["problems"] == ["unavailable"]
+    assert "private" not in json.dumps(result)

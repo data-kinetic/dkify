@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
-from concurrent.futures import ThreadPoolExecutor
+from itertools import batched
 from urllib.parse import quote
 
-from dkify import config, emit, paths, tenants, watch
+from dkify import config, emit, paths, proc, tenants
 
 
 def read(endpoint: str) -> dict:
-    value = watch.gh("api", "--hostname", "github.com", endpoint)
+    code, stdout, _, timed_out = proc.run(
+        ["gh", "api", "--hostname", "github.com", endpoint], cwd=None, timeout=120
+    )
+    if code or timed_out:
+        raise OSError
+    value = json.loads(stdout)
     if not isinstance(value, dict):
         raise TypeError
     return value
@@ -112,15 +118,16 @@ def observe(row: tenants.Row) -> dict:
             "attention": sorted(attention),
             "problems": problems,
         }
-    except watch.GhError:
+    except OSError:
         return {**result, "problems": ["unavailable"]}
     except (KeyError, TypeError, ValueError, RecursionError):
         return {**result, "problems": ["incomplete_or_mismatched"]}
 
 
 def report(rows: list[tenants.Row]) -> dict:
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        items = list(pool.map(observe, rows))
+    items = []
+    for batch in batched(rows, 3):
+        items.extend(proc.fan_out(observe, list(batch)))
     return {
         "schema": "dk.registry-checks.v1",
         "tenants": items,
