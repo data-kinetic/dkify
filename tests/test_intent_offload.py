@@ -85,7 +85,7 @@ def offload(*argv: str) -> int:
     return cli.main(["intent", "offload", *argv])
 
 
-DELIVER = ("--repo", "data-kinetic/dk", "--base", "main")
+DELIVER = ("--repo", "data-kinetic/dk", "--base", "a" * 40)
 
 
 # ----------------------------------------------------------------------------- offload
@@ -99,7 +99,7 @@ def test_a_checked_intent_is_posted_verbatim_and_printed(tmp_path, monkeypatch, 
     assert "0f9c-uuid" in out and "dkify intent status 0f9c-uuid" in out
     method, target, body, key = recorder.calls[0]
     assert (method, target) == ("POST", "/v1/intents")
-    assert body == {"repository": "data-kinetic/dk", "base": "main", "body": path.read_text(encoding="utf-8")}
+    assert body == {"repository": "data-kinetic/dk", "base": "a" * 40, "body": path.read_text(encoding="utf-8")}
     assert key == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -268,3 +268,21 @@ def test_status_without_an_id_is_still_the_board(monkeypatch, capsys) -> None:
     assert "not a dkify project" in capsys.readouterr().out
     assert cli.main(["intent", "status", "--write"]) == 2  # the board's flag is still parsed and still the board
     assert "not a dkify project" in capsys.readouterr().out
+
+
+def test_resolve_branch_and_preview_without_writes(tmp_path, monkeypatch, capsys):
+    path = write(tmp_path)
+    row = {"fullName": "data-kinetic/dk", "id": "repo1", "defaultBranch": "main"}
+    detail = {**row, "headSha": "a" * 40, "stale": False, "profile": {"commitSha": "a" * 40}}
+    args = (str(path), "--repo", row["fullName"], "--base", "main")
+    client = install(monkeypatch, [row], detail)
+    assert offload(*args, "--dry-run") == 0
+    assert [call[0] for call in client.calls] == ["GET", "GET"]
+    assert DOCUMENT not in capsys.readouterr().out
+    client = install(monkeypatch, [row], detail, {"id": "intent1"})
+    assert offload(*args) == 0
+    assert client.calls[-1][2]["base"] == "a" * 40
+    for stale in ({"stale": True}, {"headSha": None}, {"fullName": "other/repo"}, {"defaultBranch": "dev"}):
+        client = install(monkeypatch, [row], {**detail, **stale})
+        assert offload(*args) == 2
+        assert all(call[0] == "GET" for call in client.calls)

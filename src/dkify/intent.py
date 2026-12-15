@@ -641,8 +641,9 @@ def register(sub) -> None:
                                                 "that watches it")
     offload.add_argument("target", metavar="FILE", help="the intent to deliver: it must pass `dkify intent check` first")
     offload.add_argument("--repo", metavar="OWNER/NAME", help="the repository (default: this checkout's `origin`)")
-    offload.add_argument("--base", metavar="BRANCH",
+    offload.add_argument("--base", metavar="BRANCH_OR_SHA",
                          help="the branch to deliver against (default: origin's default branch, else this checkout's)")
+    offload.add_argument("--dry-run", action="store_true", help="check the profile and show the request without posting")
     offload.set_defaults(fn=run_offload)
     sweep = actions.add_parser("sweep", help="derive every intent's status from the tree and the refs, and rewrite "
                                              "status: and updated: to match (exit 1 while anything changes unless --exit-zero)")
@@ -683,7 +684,7 @@ def run_status(args) -> int:
 
 
 def run_offload(args) -> int:
-    return offload(args.target, args.repo, args.base)
+    return offload(args.target, args.repo, args.base, dry_run=args.dry_run)
 
 
 def closed(doc: Document) -> str | None:
@@ -1073,7 +1074,27 @@ def post_intent(client, body: dict, key: str, project: Path | None):
         return client.post("/v1/intents", body, idempotency_key=key)
 
 
-def offload(path, repo: str | None = None, base: str | None = None) -> int:
+def resolve_base(client, repository: str, requested: str) -> str:
+    """Resolve a branch only through this tenant's current, profiled default branch."""
+    listed = client.get("/v1/repositories")
+    rows = listed.get("repositories") if isinstance(listed, dict) else listed
+    matches = [row for row in rows or [] if isinstance(row, dict)
+               and str(row.get("fullName")).casefold() == repository.casefold()]
+    if len(matches) != 1 or not INTENT_ID.fullmatch(str(matches[0].get("id") or "")):
+        raise IntentError(f"cannot identify {repository}: run dkify onboard --repo {repository}")
+    row = client.get(f"/v1/repositories/{matches[0]['id']}")
+    if not isinstance(row, dict) or str(row.get("fullName")).casefold() != repository.casefold():
+        raise IntentError("repository detail does not match the requested repository")
+    head = row.get("headSha")
+    profile = row.get("profile")
+    if (not isinstance(head, str) or not re.fullmatch("[a-f0-9]{40}", head)
+            or not isinstance(profile, dict) or head != profile.get("commitSha")
+            or row.get("stale") is not False or requested not in (head, row.get("defaultBranch"))):
+        raise IntentError("base is not the current profiled default head: check the branch and refresh the profile")
+    return head
+
+
+def offload(path, repo: str | None = None, base: str | None = None, *, dry_run: bool = False) -> int:
     """Deliver one intent: the module's own check first (so a refused file never reaches the network), then the file's
     bytes with the repository and the base, then the id and the command that watches it."""
     from dkify import api, onboard
@@ -1098,10 +1119,20 @@ def offload(path, repo: str | None = None, base: str | None = None) -> int:
             emit.event("error", "no base branch to deliver against: pass `--base <branch>` outside a checkout", log=False)
             return 2
         base = default_base(project)
-    body = {"repository": repository_name, "base": base, "body": doc.text}
-    key = hashlib.sha256(doc.path.read_bytes()).hexdigest()  # the same file twice is the same intent
+    key = hashlib.sha256(doc.text.encode("utf-8")).hexdigest()
     try:
-        answer = post_intent(api.client(), body, key, project)
+        client = api.client()
+        if dry_run or not re.fullmatch("[a-f0-9]{40}", base):
+            base = resolve_base(client, repository_name, base)
+        if dry_run:
+            emit.result({"dry_run": True, "repository": repository_name, "base": base, "sha256": key,
+                         "dispatch": "unconfirmed"}, f"{repository_name} at {base} — no request posted")
+            return 0
+        body = {"repository": repository_name, "base": base, "body": doc.text}
+        answer = post_intent(client, body, key, project)
+        if isinstance(answer, dict) and (answer.get("base", base) != base or
+                str(answer.get("repository", repository_name)).casefold() != repository_name.casefold()):
+            raise IntentError("existing intent belongs to a different base or repository")
     except api.ApiConfigError as exc:
         emit.event("error", str(exc), log=False)
         return 2
