@@ -20,7 +20,7 @@ from dkify import ci_review
 from test_ci_queue import FIXTURES, NOW, SCENARIO, git
 
 STUB = """\
-import io, json, os, sys, zipfile
+import json, os, sys
 path = os.environ["CI_REVIEW_SCENARIO"]
 scenario = json.load(open(path))["calls"]
 state_path = path + ".state"
@@ -55,6 +55,8 @@ if isinstance(resp, dict) and "__seq__" in resp:
     state[match] = i + 1
     json.dump(state, open(state_path, "w"))
 if isinstance(resp, dict) and "__zip__" in resp:
+    import io, zipfile
+
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for name, body in resp["__zip__"].items():
@@ -114,7 +116,8 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
     bindir = tmp_path / "bin"
     bindir.mkdir()
     stub = bindir / "gh"
-    stub.write_text(f"#!{sys.executable}\n" + textwrap.dedent(STUB))
+    # Each review starts many gh processes. The recorder only needs the standard library.
+    stub.write_text(f"#!{sys.executable} -S\n" + textwrap.dedent(STUB))
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("CI_REVIEW_SCENARIO", str(scenario))
@@ -124,6 +127,25 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
 
     emit.configure(json_mode=False, project=root)
     return Project(root, scenario)
+
+
+def test_review_stub_keeps_sequence_state_across_json_zip_and_text(project: Project) -> None:
+    import io
+    import zipfile
+
+    project.extend({"api fixture/*": {"__seq__": [
+        {"ready": False}, {"__zip__": {"receipt.json": {"ready": True}}}, {"__text__": "done"},
+    ]}})
+    assert ci_review.gh_json("api", "fixture/status") == {"ready": False}
+    archive = ci_review.gh_bytes("api", "fixture/archive")
+    assert archive is not None
+    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+        assert json.loads(bundle.read("receipt.json")) == {"ready": True}
+    assert ci_review.gh_bytes("api", "missing") is None
+    assert ci_review.gh_bytes("api", "fixture/result") == b"done"
+    assert ci_review.gh_bytes("api", "fixture/result") == b"done"
+    assert project.calls() == ["api fixture/status", "api fixture/archive", "api missing",
+                               "api fixture/result", "api fixture/result"]
 
 
 def section(text: str, heading: str) -> str:
