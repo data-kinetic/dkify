@@ -260,6 +260,7 @@ def extension(name: str):
 COMMAND_MODULES = (
     "upgrade",         # upgrade --check|--ref|--path: reinstall, or report the difference
     "intent",          # intent create|check|split|submit
+    "factory",         # factory plan|status
     "tasks_cli",       # tasks, graph
     "stage",           # stage status|next|close
     "taskrun",         # task begin|verify|abandon
@@ -293,6 +294,7 @@ BUILTIN_COMMANDS = frozenset({
 COMMAND_MODULES_BY_VERB: dict[str, str] = {
     "upgrade": "upgrade",
     "intent": "intent",
+    "factory": "factory",
     "tasks": "tasks_cli",
     "graph": "tasks_cli",
     "stage": "stage",

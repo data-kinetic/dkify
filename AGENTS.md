@@ -70,6 +70,7 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 - `/dk-clarify` — Find the ambiguities in a feature spec that would cause rework, ask about them one at a time, and record the answers in the spec.
 - `/dk-constitution` — Establish the project's principles, conventions and quality bar, and turn its non-negotiables into enforced tags.
 - `/dk-debug` — Find and fix problems — a reported bug, a failed dkify run, or a whole-app audit — by reproducing first, fixing the cause, proving the fix, and drafting issues for what is left.
+- `/dk-factory-plan` — Claim one ready Factory intent, plan it through stage initialization and release with evidence or a named blocker.
 - `/dk-factory-prereview` — Propose missing Factory scores for ready intents and verify the evidence without changing human decisions.
 - `/dk-harness` — Author or extend this app's harness — the repo-local skills (and optional CLI) that teach every agent how to operate this app — then verify it renders and its CLI contract holds.
 - `/dk-implement` — Implement a feature's pending tasks in this session, one at a time — begin, do exactly that task, verify. Green commits; red is rolled back and fixed or escalated.

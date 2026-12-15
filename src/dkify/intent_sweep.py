@@ -396,6 +396,27 @@ def pr_state(project: Path, number: int) -> str | None:
     return out.decode(errors="replace").strip() if code == 0 else None
 
 
+def spec_links(project: Path) -> dict[str, list[str]]:
+    """Index explicit input headers once. Body examples and incidental references do not claim a brief."""
+    from dkify import features
+
+    links: dict[str, list[str]] = {}
+    for name in features.all_features(project):
+        spec = features.specs_dir(project) / name / "spec.md"
+        if not spec.is_file() or spec.is_symlink() or spec.parent.is_symlink():
+            continue
+        with spec.open(encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                if line.startswith("## "):
+                    break
+                if not line.startswith(("**Input**:", "**Intent**:")):
+                    continue
+                if match := re.search(r"(?<![\w.-])\.dk/intents/([0-9]{3,}-[a-z0-9-]+\.md)\b", line):
+                    links.setdefault(match[1], []).append(name)
+                    break
+    return links
+
+
 def sweep(project: Path, *, dry_run: bool = True, github: bool = False,
           only: set[str] | list[str] | None = None, allow_all: bool = False) -> Report:
     """Derive every intent's state; apply `status:` and `updated:` unless `dry_run`; report every change with evidence.
@@ -436,8 +457,11 @@ def sweep(project: Path, *, dry_run: bool = True, github: bool = False,
     cache: dict[str, Evidence | None] = {}
     states: list[State] = []
     day = intent.today()
+    links = spec_links(project)
     for iid, path, doc in parsed_docs:
         raw = doc.meta.get("features")
+        if raw == [] and doc.meta.get("status") in ("draft", "ready", "in-progress"):
+            raw = links.get(path.name, [])
         names = [str(n) for n in raw] if isinstance(raw, list) else ([str(raw)] if raw else [])
         found = []
         for name in names:

@@ -228,6 +228,10 @@ mode = "auto"
 # /dk-build in Codex: workspace-write (the default: .git stays read-only, so every `task verify`, `swarm prepare` and `swarm merge` asks you to approve it) or danger-full-access (unattended orchestration: the lead stops and asks you to relaunch Codex with `--sandbox danger-full-access`; workers inherit it, so nothing they run is sandboxed).
 codex_sandbox = "workspace-write"
 
+[factory]
+# A planning lane spans multiple CLI invocations. Expired owners cannot release a replacement.
+claim_ttl_s = 21600
+
 [routines]
 # The dk-routine-* skills this repo runs on a schedule (e.g. ["triage", "security"]). Empty: none is scheduled; a person may still run one by hand.
 enabled = []

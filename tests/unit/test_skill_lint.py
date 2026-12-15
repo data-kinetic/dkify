@@ -24,6 +24,7 @@ CLI = {
     "config": {"show", "get", "set", "unset", "explain"},
     "feature": {"new", "use", "rename", "show"},
     "intent": {"create", "check", "split", "submit", "sweep", "status"},
+    "factory": {"plan", "status"},
     "ground": {"status"},
     "model": {"init", "render", "show"},
     "gates": {"list", "run"},
@@ -75,7 +76,7 @@ def test_bodies_exist():
     names = {p.stem for p in BODIES}
     expected = {
         "dk-constitution", "dk-specify", "dk-clarify", "dk-plan", "dk-tasks", "dk-analyze", "dk-stage",
-        "dk-implement", "dk-swarm", "dk-auto", "dk-build", "dk-checklist", "dk-debug", "dk-taskstoissues",
+        "dk-implement", "dk-swarm", "dk-auto", "dk-build", "dk-factory-plan", "dk-factory-prereview", "dk-checklist", "dk-debug", "dk-taskstoissues",
         "dk-harness", "dk-model", "lessons-learned",
     }
     assert expected <= names, f"missing: {sorted(expected - names)}"
