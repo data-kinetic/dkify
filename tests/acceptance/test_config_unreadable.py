@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git, snapshot
+from conftest import snapshot
 from test_hooks import AGENTS, EDIT_FIXTURE, edit, payload
 from test_task_loop import FEATURE, GEN_TASKS, TASKS_REL
 from test_task_loop import make_repo as make_task_repo
@@ -55,12 +55,9 @@ def quiet(res, home: Path) -> None:
 
 
 @pytest.fixture
-def project(dk, make_repo) -> Path:
+def project(config_project) -> Path:
     """On `main` with a plan for this branch: the plan gate lets a code edit through until the config breaks."""
-    repo = make_repo("python")
-    dk.init(repo)
-    git(repo, "add", "-A")
-    git(repo, "commit", "-qm", "dkify init")
+    repo = config_project
     (repo / ".dk" / "plans").mkdir(exist_ok=True)
     (repo / ".dk" / "plans" / "2026-10-09-work.md").write_text("# Plan\n")
     return repo

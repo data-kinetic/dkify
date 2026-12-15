@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git, snapshot
+from conftest import snapshot
 from test_hooks import AGENTS, edit
 from test_task_loop import FEATURE, GEN_TASKS, TASKS_REL
 from test_task_loop import make_repo as make_task_repo
@@ -35,12 +35,8 @@ def plant(repo: Path, key: str, toml: str) -> str:
 
 
 @pytest.fixture
-def project(dk, make_repo) -> Path:
-    repo = make_repo("python")
-    dk.init(repo)
-    git(repo, "add", "-A")
-    git(repo, "commit", "-qm", "dkify init")
-    return repo
+def project(config_project) -> Path:
+    return config_project
 
 
 def test_every_enumerated_key_is_misspelt_here() -> None:

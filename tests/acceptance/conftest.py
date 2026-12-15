@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -215,6 +216,38 @@ def make_repo(tmp_path: Path):
         return build_repo(tmp_path / (name or f"repo-{kind}"), kind)
 
     return make
+
+
+_CONFIG_SEED = pytest.StashKey[Path]()
+
+
+@pytest.fixture
+def config_seed(request, tmp_path_factory) -> Path:
+    """Initialise once per worker, inside the function-scoped Git isolation guards."""
+    stash = request.config.stash
+    if _CONFIG_SEED not in stash:
+        root = tmp_path_factory.mktemp("config-seed")
+        cli = Dk(root)
+        repo = build_repo(root / "repo-python", "python")
+        cli.init(repo)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "dkify init")
+        # A link or an embedded checkout path could redirect writes back into the seed.
+        for tree in (repo, cli.home, cli.user_home):
+            for path in (tree, *tree.rglob("*")):
+                assert not path.is_symlink(), path
+                if path.is_file():
+                    assert os.fsencode(root) not in path.read_bytes(), path
+        stash[_CONFIG_SEED] = root
+    return stash[_CONFIG_SEED]
+
+
+@pytest.fixture
+def config_project(config_seed, dk, tmp_path) -> Path:
+    """Each config case gets private files, including the Git index and both homes."""
+    shutil.copytree(config_seed / "dkhome", dk.home)
+    shutil.copytree(config_seed / "userhome", dk.user_home, dirs_exist_ok=True)
+    return shutil.copytree(config_seed / "repo-python", tmp_path / "repo-python")
 
 
 @pytest.fixture(params=KINDS)

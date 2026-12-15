@@ -56,12 +56,19 @@ def plant(repo: Path, key: str, toml: str) -> str:
 
 
 @pytest.fixture
-def project(dk, make_repo) -> Path:
-    repo = make_repo("python")
-    dk.init(repo)
-    git(repo, "add", "-A")
-    git(repo, "commit", "-qm", "dkify init")
-    return repo
+def project(config_project) -> Path:
+    return config_project
+
+
+def test_config_cases_have_private_worktrees_indexes_and_homes(dk, project, config_seed):
+    before = snapshot(config_seed, skip=())
+    assert git(project, "status", "--porcelain") == ""
+    (project / ".dk" / "config.toml").write_text("stack = 'python'")
+    git(project, "add", ".dk/config.toml")
+    assert git(project, "diff", "--cached", "--name-only").strip() == ".dk/config.toml"
+    (dk.home / "config.toml").write_text("stack = 'node'")
+    (dk.user_home / "marker").touch()
+    assert snapshot(config_seed, skip=()) == before
 
 
 def test_the_defaults_have_typed_keys_of_every_kind() -> None:
