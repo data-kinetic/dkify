@@ -9,13 +9,13 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-import yaml
-
 from dkify import config, emit, paths, tenants
 
 
 def inventory(project: Path) -> dict:
     """Use the render inputs to detect a missing generated file, including non-tenant apps."""
+    import yaml
+
     cfg, _ = config.load(project)
     rows, errors = tenants.rows(project, cfg)
     if errors:
@@ -154,6 +154,8 @@ def _unique(pairs: list[tuple[str, object]]) -> dict:
 
 
 def run(args: argparse.Namespace) -> int:
+    import yaml
+
     project = paths.find_project()
     if project is None:
         emit.event("error", "registry health needs a dkify project", log=False)
