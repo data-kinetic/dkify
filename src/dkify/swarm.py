@@ -806,6 +806,26 @@ def lane_gated(project: Path, m: dict) -> bool:
     return any(a.get("swarm_run") == m["run"] and a.get("lane_gates") for a in runlog.attempts(project, m["feature"]))
 
 
+def verification_identity(project: Path, cfg: dict) -> str:
+    """Bind a full verdict to the resolved checks and verifier without storing config or commands."""
+    import platform
+
+    from dkify import __version__, build_receipt, gates
+
+    stack, checks = gates.configured(project, cfg)
+    build = build_receipt()
+    if build == {}:
+        raise SwarmError("invalid dkify build stamp")
+    digest = hashlib.sha256()
+    for source in sorted(Path(__file__).parent.glob("*.py")):
+        digest.update(source.name.encode())
+        digest.update(hashlib.sha256(source.read_bytes()).digest())
+    subject = {"build": build, "version": __version__, "code": digest.hexdigest(),
+               "platform": [platform.system(), platform.machine(), platform.python_version()],
+               "stack": stack, "gates": [gate.as_dict() for gate in checks], "config": cfg}
+    return hashlib.sha256(json.dumps(subject, sort_keys=True, default=str).encode()).hexdigest()
+
+
 def full_gates(project: Path, m: dict, cfg: dict) -> dict:
     """Every configured gate on the merged head (#666), on a clean tree only: uncommitted or untracked work that is not
     the swarm's is never judged with it (825). The verdict is the manifest's `full_gates`: `error` until the gates
@@ -825,6 +845,7 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
             changed: list[str] | None = gates.working_changes(project, m["base"])
         except gates.GitError:
             changed = None
+        verdict["identity"] = verification_identity(project, cfg)
         with gates.task_run(project, cfg, context):
             results = gates.run_all(project, gates.configured(project, cfg)[1], run_id=m["run"], changed=changed,
                                     context=context, cfg=cfg)
@@ -835,6 +856,10 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
         verdict["gates"].append(tags_run)
         if not tags_run["passed"] and verdict["verdict"] == "pass":
             verdict.update(verdict="fail", failed="tags", reason=tags_run["reason"], exit=1)
+        from dkify import config
+
+        if verification_identity(project, config.load(project)[0]) != verdict["identity"]:
+            raise SwarmError("verification configuration or build changed during the run")
         if _dirty(project) or git(project, "rev-parse", "HEAD").stdout.strip() != verdict["head"]:
             raise SwarmError("the tree or HEAD changed during verification")
     except proc.Signalled:
@@ -890,10 +915,15 @@ def push(project: Path, m: dict) -> int:
         raise SwarmError("the tree has uncommitted or untracked changes; a push sends the committed head the gates "
                          "judged: commit or stash them first")
     head = git(project, "rev-parse", "HEAD").stdout.strip()
+    from dkify import config
+
     proof = m.get("full_gates") or {}
     if proof.get("verdict") != "pass" or proof.get("head") != head:
         raise SwarmError("no passing full gates for this head")
+    if proof.get("identity") != verification_identity(project, config.load(project)[0]):
+        raise SwarmError("verification configuration or build changed since the full gates")
     git(project, "push", "--porcelain", "origin", f"{head}:refs/heads/{branch}")
+    git(project, "branch", f"--set-upstream-to=origin/{branch}", branch, check=False)
     m["pushed"] = {"branch": branch, "sha": head, "at": _now()}
     save_manifest(project, m)
     emit.result({"run": m["run"], "branch": branch, "sha": head},
