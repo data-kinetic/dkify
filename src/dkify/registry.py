@@ -96,3 +96,14 @@ def register(sub: argparse._SubParsersAction) -> None:
                         help="clone each row's declaration at its ref into the render's cache")
     f.add_argument("--only", metavar="<tenant-id>", help="fetch one tenant's declaration")
     f.set_defaults(fn=cmd_fetch)
+    health = rsub.add_parser("health", help="compare a local Argo CD Application list with the hub's declared state")
+    health.add_argument("--applications", required=True, metavar="JSON", help="ApplicationList JSON file, or - for stdin")
+    health.add_argument("--revision", required=True, help="expected hub Git commit (40 lowercase hex characters)")
+    health.add_argument("--max-age", type=int, default=900, help="maximum reconciliation age in seconds (default 900)")
+    health.set_defaults(fn=cmd_health)
+
+
+def cmd_health(args: argparse.Namespace) -> int:
+    from dkify import registry_health
+
+    return registry_health.run(args)
