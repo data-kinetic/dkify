@@ -114,13 +114,23 @@ def reasons(
     return problems
 
 
+def _complete_page(metadata: object) -> bool:
+    """A missing cursor alone cannot override evidence of unseen Applications."""
+    if not isinstance(metadata, dict):
+        return False
+    remaining = metadata.get("remainingItemCount", 0)
+    return (
+        metadata.get("continue", "") == "" and type(remaining) is int and remaining == 0
+    )
+
+
 def report(
     wanted: dict, snapshot: dict, revision: str, now: datetime, max_age: int
 ) -> dict:
     if not re.fullmatch("[0-9a-f]{40}", revision) or max_age <= 0 or not wanted:
         raise ValueError
-    if not isinstance(snapshot["items"], list) or (snapshot.get("metadata") or {}).get(
-        "continue"
+    if not isinstance(snapshot["items"], list) or not _complete_page(
+        snapshot.get("metadata", {})
     ):
         raise ValueError
     observed = {}

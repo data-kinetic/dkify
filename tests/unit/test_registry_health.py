@@ -136,6 +136,43 @@ def test_matching_singular_fields_do_not_mask_conflicts(field, value, reason):
     assert "private" not in json.dumps(result)
 
 
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"remainingItemCount": 1},
+        {"continue": "", "remainingItemCount": 2},
+        {"continue": "cursor", "remainingItemCount": 0},
+        {"remainingItemCount": -1},
+        {"remainingItemCount": False},
+        {"remainingItemCount": 0.0},
+        {"remainingItemCount": "0"},
+        {"continue": False},
+        [],
+    ],
+)
+def test_invalid_page_cannot_hide_behind_all_expected_apps(metadata):
+    wanted = {"tenant-one": (application()["spec"], "example/one")}
+    with pytest.raises(ValueError):
+        health.report(
+            wanted, {"metadata": metadata, "items": [application()]}, SHA, NOW, 300
+        )
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {},
+        {"continue": ""},
+        {"remainingItemCount": 0},
+        {"continue": "", "remainingItemCount": 0},
+    ],
+)
+def test_complete_page_preserves_result(metadata):
+    wanted = {"tenant-one": (application()["spec"], "example/one")}
+    snapshot = {"metadata": metadata, "items": [application()]}
+    assert health.report(wanted, snapshot, SHA, NOW, 300) == evaluate(application())
+
+
 def test_refuse_truncated_lists_or_invalid_targets():
     wanted = {"tenant-one": (application()["spec"], "example/one")}
     for metadata, sha, age in [
@@ -271,9 +308,14 @@ def test_invalid_json_never_echoes_live_data(project, monkeypatch, capsys):
         lambda root: {"tenant-one": (application()["spec"], "example/one")},
     )
     args = argparse.Namespace(applications="-", revision=SHA, max_age=300)
-    for raw in ('{"items": [], "items": [], "detail": "private note"}', "private note"):
+    for raw in (
+        '{"items": [], "items": [], "detail": "private note"}',
+        "private note",
+        '{"items": [], "metadata": {"remainingItemCount": 1, "resourceVersion": "private note"}}',
+    ):
         monkeypatch.setattr("sys.stdin", io.StringIO(raw))
         assert health.run(args) == 2
-        assert "private note" not in capsys.readouterr().out
+        out, err = capsys.readouterr()
+        assert "private note" not in out + err
     monkeypatch.setattr("sys.stdin", io.StringIO('{"items": []}'))
     assert health.run(args) == 1
