@@ -815,3 +815,26 @@ def test_a_plugin_may_require_other_plugins(tmp_path, needs, ok):
     assert (entry is not None) is ok, problems
     if ok and "slack" in needs:
         assert entry.requires_plugins == ("slack",)
+
+
+def test_execution_requirements_are_optional_and_unambiguous(project):
+    metadata = {"input_schema": "job.v1", "output_schema": "receipt.v1", "effect": "external",
+                "permissions": ["draft:create"], "timeout_s": 30, "max_workers": 1,
+                "recovery": "readback", "evidence": "draft.v1"}
+    row = {"name": "submit", "execution": metadata}
+    doc = {"contract": "dk.app-harness-cli.v1", "commands": [row, {"name": "status"}]}
+    assert harness.contract_problems(doc) == []
+    assert harness.contract_problems({**doc, "commands": [row, row]})
+    for problem in ({"max_workers": True}, {"timeout_s": 0}, {"effect": "unknown"}, {"permissions": [["bad"]]},
+                    {"recovery": "always"}, {"input_schema": ""}, {"unknown": "extra"}):
+        assert harness.contract_problems({**doc, "commands": [{**row, "execution": {**metadata, **problem}}]})
+    from jsonschema import Draft202012Validator
+
+    schema = Path(__file__).resolve().parents[2] / "schemas" / "dk.app-harness-cli.v1.json"
+    validator = Draft202012Validator(json.loads(schema.read_text()))
+    validator.validate(doc)
+    assert not validator.is_valid({**doc, "commands": [{"name": "submit", "execution": {}}]})
+    script = project / "describe.py"
+    script.write_text(f"print({json.dumps(doc)!r})")
+    check = harness.cli_check(project, (sys.executable, str(script)), [])
+    assert check["declared_execution"] == {"submit": metadata}

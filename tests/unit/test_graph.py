@@ -169,3 +169,13 @@ def test_backticked_path_with_spaces_is_a_file_and_a_rejected_span_is_reported()
     found = [d for d in bad.check() if d.code == "TASK-PATH"]
     assert len(found) == 1 and "docs/a|b.md" in found[0].message and found[0].line == 1
     assert not any(d.code == "TASK-PATH" for d in graph("- [ ] T001 Run — `pytest -q`\n").check())
+
+
+def test_long_chain_starts_before_low_id_independent_work():
+    text = "".join(f"- [ ] T{i:03d} work\n" for i in range(1, 6))
+    text += "".join(f"- [ ] T{i:03d} [needs:T{i-1:03d}] next\n" for i in range(6, 10))
+    g = graph(text)
+    waves, stuck = g.waves(2)
+    assert len(waves) == 5 and not stuck
+    assert waves[0] == ["T001", "T005"]
+    assert g.waves(2, pending=set(g.ids[:5]))[0][0] == waves[0]
