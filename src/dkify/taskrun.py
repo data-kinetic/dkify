@@ -675,6 +675,21 @@ def _record(project: Path, snap: dict, row, outcome: str, **extra: object) -> di
         fields["wave"] = int(wave) if wave.isdigit() else wave
     if os.environ.get("DKIFY_SWARM_RUN"):
         fields["swarm_run"] = os.environ["DKIFY_SWARM_RUN"]
+    elif project.parent.name == "worktrees" and project.name == snap["task"]:
+        # Native callers can run the full gates without exporting the shell brief.
+        # Only the lead's prepared manifest can bind their attempt to this wave.
+        lead = paths.connection_root(project)
+        run = project.parent.parent.name
+        directory = runlog.runs_dir(lead) / run
+        if lead != project and (directory / "worktrees" / snap["task"]).resolve() == project.resolve():
+            try:
+                manifest = json.loads((directory / "swarm.json").read_text())
+            except (OSError, ValueError):
+                manifest = {}
+            if (manifest.get("status") == "prepared" and manifest.get("run") == run
+                    and snap["task"] in manifest.get("tasks", []) and manifest.get("feature") == snap["feature"]
+                    and manifest.get("base") == snap.get("pre_sha")):
+                fields.update(swarm_run=run, wave=manifest["wave"])
     if detect_agent() == "claude" and os.environ.get("CLAUDE_CODE_SESSION_ID"):
         fields["agent_session_id"] = os.environ["CLAUDE_CODE_SESSION_ID"]
     fields.update(extra)
