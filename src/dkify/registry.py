@@ -101,9 +101,18 @@ def register(sub: argparse._SubParsersAction) -> None:
     health.add_argument("--revision", required=True, help="expected hub Git commit (40 lowercase hex characters)")
     health.add_argument("--max-age", type=int, default=900, help="maximum reconciliation age in seconds (default 900)")
     health.set_defaults(fn=cmd_health)
+    checks = rsub.add_parser("checks", help="observe GitHub checks at each tenant declaration ref")
+    checks.add_argument("--only", metavar="tenant-id", help="observe just one registry row")
+    checks.set_defaults(fn=cmd_checks)
 
 
 def cmd_health(args: argparse.Namespace) -> int:
     from dkify import registry_health
 
     return registry_health.run(args)
+
+
+def cmd_checks(args: argparse.Namespace) -> int:
+    from dkify import registry_checks
+
+    return registry_checks.run(args)
