@@ -208,3 +208,101 @@ def test_when_nothing_is_eligible_the_exclusions_still_reach_the_board(tmp_path:
     data = intent_sweep.board(root, intent_sweep.sweep(root, dry_run=True))
     resume = intent_sweep.render_board(data).split("## Resume", 1)[1]
     assert "- Next: none eligible — " in resume and "- Not eligible: " in resume and "021 (depends on 005 in-progress)" in resume
+
+
+def test_queue_ranks_ready_intents_without_writing_priority(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    files = intents(root)
+    for iid, size, value, impact in [("020", "L", 3, 3), ("021", "S", 1, 2), ("022", "M", 2, 2)]:
+        for key, field in [("complexity", size), ("value", str(value)), ("impact", str(impact))]:
+            set_line(files[iid], key, field)
+    set_line(files["018"], "now", "true")  # still waiting on two missing intents
+    before = {i: f.read_bytes() for i, f in files.items()}
+    data = intent_sweep.board(root)
+    rows = {row["id"]: row for row in data["intents"]}
+    assert data["next"]["candidates"] == ["021", "020", "022"]
+    assert [rows[i]["rank"] for i in data["next"]["candidates"]] == [1, 2, 3]
+    assert "S" in rows["021"]["why"] and "3/1" in rows["021"]["why"]
+    assert rows["018"]["rank"] is None and "008 unknown" in rows["018"]["why"]
+    assert before == {i: f.read_bytes() for i, f in files.items()}
+
+    set_line(files["023"], "depends_on", '["022-ci-cd-throughput", "022-ci-cd-throughput"]')
+    data = intent_sweep.board(root)
+    assert data["next"]["candidates"] == ["021", "022", "020"]
+    assert "1 dependant" in next(row["why"] for row in data["intents"] if row["id"] == "022")
+    set_line(files["020"], "now", "true")
+    assert intent_sweep.board(root)["next"]["candidates"] == ["020", "021", "022"]
+
+
+def test_legacy_appetite_is_the_fallback_for_an_incomplete_score(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    files = intents(root)
+    set_line(files["021"], "impact", "3")
+    assert intent_sweep.board(root)["next"]["candidates"] == ["021", "020", "022"]
+    for key, field in [("complexity", "L"), ("value", "1"), ("impact", "1")]:
+        set_line(files["022"], key, field)
+    assert intent_sweep.board(root)["next"]["candidates"] == ["022", "021", "020"]
+    set_line(files["020"], "now", "true")
+    assert intent_sweep.board(root)["next"]["candidates"] == ["020", "022", "021"]
+
+
+@pytest.mark.parametrize(("field", "bad"), [("now", '"true"'), ("impact", "true"), ("value", "4"),
+                                          ("complexity", "XL"), ("impact", "0")])
+def test_bad_rank_input_is_a_shape_violation(tmp_path: Path, field: str, bad: str) -> None:
+    path = intents(build(tmp_path))["021"]
+    set_line(path, field, bad)
+    assert intent.rule_schema(intent.Document(path)) is not None
+
+
+def test_long_ids_do_not_borrow_a_shorter_intents_dependency_proof(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    files = intents(root)
+    long_id = files["021"].with_name("0021-long.md")
+    long_id.write_text(files["021"].read_text().replace('id: "021"', 'id: "0021"'))
+    git(root, "add", str(long_id))
+    set_line(files["020"], "depends_on", '["0021-long"]')
+    data = intent_sweep.board(root)
+    assert "0021" in data["next"]["candidates"]
+    assert "020" not in data["next"]["candidates"]
+
+
+def test_a_missing_feature_cannot_reenter_the_queue_as_urgent(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    path = intents(root)["021"]
+    set_line(path, "status", "ready")
+    set_line(path, "features", '["021-missing"]')
+    set_line(path, "now", "true")
+    set_line(path, "complexity", "[S]")
+    data = intent_sweep.board(root)
+    row = next(row for row in data["intents"] if row["id"] == "021")
+    assert row["rank"] is None and "021-missing" in row["why"]
+    assert "021" not in data["next"]["candidates"]
+
+
+def test_every_ready_item_can_be_blocked(tmp_path: Path) -> None:
+    report = intent_sweep.Report(True, [
+        intent_sweep.State("123", Path("123-later.md"), "ready", "ready", [], depends_on=["1234-first"], now=True)
+    ], None, "", None)
+    board = intent_sweep.board(tmp_path, report)
+    assert board["next"]["intent"] is None
+    assert board["intents"][0]["rank"] is None
+    assert "1234 unknown" in board["intents"][0]["why"]
+
+
+def test_status_and_sweep_accept_a_repo_with_only_four_digit_intents(tmp_path: Path, monkeypatch) -> None:
+    from argparse import Namespace
+
+    root = build(tmp_path)
+    files = intents(root)
+    directory = files["021"].parent
+    text = files["021"].read_text().replace('id: "021"', 'id: "1000"')
+    git(root, "rm", "-q", *[str(f) for f in files.values()])
+    path = directory / "1000-first.md"
+    directory.mkdir(exist_ok=True)
+    path.write_text(text)
+    git(root, "add", str(path))
+    (root / ".dk/config.toml").touch()
+    monkeypatch.chdir(root)
+    assert intent_sweep.cmd_status(Namespace(write=False)) == 0
+    assert intent_sweep.cmd_sweep(Namespace(dry_run=True, write_board=False, exit_zero=True)) == 0
+    assert intent_sweep.board(root)["next"]["candidates"] == ["1000"]

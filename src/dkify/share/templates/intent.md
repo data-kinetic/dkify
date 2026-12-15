@@ -8,6 +8,11 @@ created: "<YYYY-MM-DD>"
 updated: "<YYYY-MM-DD>"
 version: "1.0.0"
 appetite: "<the budget, not an estimate: e.g. one PR, one stage, ~3 PRs>"
+# Optional Factory ranking fields. Record the evidence under ## Pre-review.
+# complexity: M  # S, M or L
+# value: 2       # customer value from 1 to 3
+# impact: 2      # market impact from 1 to 3
+# now: true      # only a person may set this flag
 features: []
 ---
 

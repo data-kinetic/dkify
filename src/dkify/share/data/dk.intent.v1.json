@@ -56,6 +56,24 @@
       "enum": ["one PR", "one stage", "two stages", "three stages"],
       "description": "The budget, not an estimate: it decides the word count `check` enforces."
     },
+    "complexity": {
+      "enum": ["S", "M", "L"],
+      "description": "Estimated effort in one, two or three units."
+    },
+    "value": {
+      "type": "integer",
+      "enum": [1, 2, 3],
+      "description": "Customer value."
+    },
+    "impact": {
+      "type": "integer",
+      "enum": [1, 2, 3],
+      "description": "Market impact."
+    },
+    "now": {
+      "type": "boolean",
+      "description": "Only a person may set this immediate priority flag. Dependencies still apply."
+    },
     "features": {
       "type": "array",
       "items": {

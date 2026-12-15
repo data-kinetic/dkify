@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 
 from dkify import emit, paths
@@ -104,6 +105,11 @@ class State:
     appetite: str = ""
     depends_on: list[str] = field(default_factory=list)
     applied: bool = False        # this sweep wrote the change: the file no longer lags the evidence
+
+    now: bool = False
+    complexity: str = ""
+    value: int | None = None
+    impact: int | None = None
 
     @property
     def changed(self) -> bool:
@@ -421,10 +427,10 @@ def sweep(project: Path, *, dry_run: bool = True, github: bool = False,
             doc = intent.Document(path)
         except intent.IntentError as exc:
             raise SweepError(str(exc)) from None
-        parsed_docs.append((path.name[:3], path, doc))
+        parsed_docs.append((path.name.split("-", 1)[0], path, doc))
     write_scope: set[str] | None = None
     if only is not None:
-        write_scope = {f"{int(x):03d}" if str(x).isdigit() else str(x)[:3] for x in only}
+        write_scope = {f"{int(x):03d}" if str(x).isdigit() and len(str(x)) < 3 else str(x).split("-", 1)[0] for x in only}
     elif not dry_run and not allow_all and in_git and is_linked_worktree(project):
         write_scope = _worktree_intent_ids(project, [(iid, doc) for iid, _, doc in parsed_docs])
     cache: dict[str, Evidence | None] = {}
@@ -462,7 +468,9 @@ def sweep(project: Path, *, dry_run: bool = True, github: bool = False,
         depends = doc.meta.get("depends_on")
         state = State(iid, path, str(doc.meta.get("status") or "draft"), derived, lines, [e for e in found if e is not None],
                       missing, numbering, violation, str(doc.meta.get("title") or ""), str(doc.meta.get("kind") or ""),
-                      str(doc.meta.get("appetite") or ""), [str(d) for d in depends] if isinstance(depends, list) else [])
+                      str(doc.meta.get("appetite") or ""), [str(d) for d in depends] if isinstance(depends, list) else [],
+                      now=doc.meta.get("now") is True, complexity=doc.meta.get("complexity", ""),
+                      value=doc.meta.get("value"), impact=doc.meta.get("impact"))
         states.append(state)
         if state.changed:
             if write_scope is not None and iid not in write_scope:
@@ -501,7 +509,7 @@ def cmd_sweep(args) -> int:
     if paths.git_root(project) is None:
         emit.event("error", "intent sweep reads the refs, and this directory is not a git repository", log=False)
         return 2
-    if not list((project / ".dk" / "intents").glob("0*.md")):
+    if not any(NUMBER.match(p.name) for p in (project / ".dk" / "intents").glob("*.md")):
         emit.event("error", "no intents: .dk/intents/ holds nothing to sweep", log=False)
         return 3
     try:
@@ -633,6 +641,9 @@ def board(project: Path, report: Report | None = None) -> dict:
     """The board as data (`dk.intent-board.v1`); a dry-run sweep supplies the evidence when none is given. Reads only."""
     if report is None:
         report = sweep(project, dry_run=True)
+    index = _dependant_index(report)
+    rec = recommend(project, report, index=index)
+    ranks = {iid: rank for rank, iid in enumerate(rec.candidates, 1)}
     present = {s.id for s in report.states}
     intents = []
     blockers = []
@@ -644,6 +655,8 @@ def board(project: Path, report: Report | None = None) -> dict:
                         "blockers": sum(e.blockers for e in feats), "held": sum(len(e.held) for e in feats),
                         "last_pr": next((e.pr for e in feats if e.pr), None),
                         "paths": [f".dk/specs/{e.feature}" for e in in_checkout]})
+        if s.derived == "ready":
+            intents[-1].update(rank=ranks.get(s.id), why=rec.reasons[s.id])
         for e in feats:
             for tid in e.held:
                 reason = e.held_reasons.get(tid, "held")
@@ -662,8 +675,8 @@ def board(project: Path, report: Report | None = None) -> dict:
             "intents": intents, "reserved": reserved(project, present), "mapped": mapped_rows(project, present),
             "blockers": blockers, "parked": parked(project),
             "drift": [s.id for s in report.states if s.lagging],
-            "path": [p.as_dict() for p in cleanup_path(project, report)],
-            "next": (rec.as_dict() if (rec := recommend(project, report)) else None), "sources": sources}
+            "path": [p.as_dict() for p in cleanup_path(project, report, index=index)],
+            "next": rec.as_dict(), "sources": sources}
 
 
 def _plain(text: object) -> str:
@@ -774,7 +787,7 @@ def cmd_status(args) -> int:
     if paths.git_root(project) is None:
         emit.event("error", "intent status reads the refs, and this directory is not a git repository", log=False)
         return 2
-    if not list((project / ".dk" / "intents").glob("0*.md")):
+    if not any(NUMBER.match(p.name) for p in (project / ".dk" / "intents").glob("*.md")):
         emit.event("error", "no intents: .dk/intents/ holds nothing to show", log=False)
         return 3
     try:
@@ -824,6 +837,7 @@ class Recommendation:
     command: str
     candidates: list[str] = field(default_factory=list)       # every eligible intent, in the rule's order
     excluded: list[tuple[str, str]] = field(default_factory=list)
+    reasons: dict[str, str] = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {"intent": self.intent, "reason": self.reason, "command": self.command, "candidates": self.candidates,
@@ -835,14 +849,24 @@ def appetite_rank(text: str) -> int:
 
 
 def _dependency_id(value: str) -> str | None:
-    m = re.match(r"^\s*(\d{3})", str(value))
+    m = re.match(r"^\s*(\d{3,})", str(value))
     return m[1] if m else None
 
 
+def _dependant_index(report: Report) -> dict[str, list[str]]:
+    """One pass over the edges, preserving report order and counting each dependant once."""
+    index: dict[str, list[str]] = {}
+    for state in report.states:
+        if state.derived in ("complete", "superseded"):
+            continue
+        for parent in {_dependency_id(d) for d in state.depends_on}:
+            if parent and parent != state.id:
+                index.setdefault(parent, []).append(state.id)
+    return index
+
+
 def dependants(report: Report, intent_id: str) -> list[str]:
-    """The other intents (any state but complete or superseded) that list this one in `depends_on`."""
-    return [s.id for s in report.states if s.id != intent_id and s.derived not in ("complete", "superseded")
-            and any(_dependency_id(d) == intent_id for d in s.depends_on)]
+    return _dependant_index(report).get(intent_id, [])
 
 
 def prs_since(project: Path, e: Evidence) -> int | None:
@@ -891,17 +915,19 @@ def releasable(project: Path, e: Evidence, reason: str, today: str) -> tuple[str
     return "hold", ["no count or date in the reason: a person releases it"]
 
 
-def cleanup_path(project: Path, report: Report) -> list[PathItem]:
+def cleanup_path(project: Path, report: Report, *, index: dict[str, list[str]] | None = None) -> list[PathItem]:
     """FR-007: per in-progress intent its remaining rows (ordered by how many, then appetite, then what it unblocks),
     then every hold with whether its condition is met, then the blockers only a person can clear. Proposes only."""
     from dkify import intent
 
+    if index is None:
+        index = _dependant_index(report)
     today = report.date or intent.today()
     rows: list[PathItem] = []
     holds: list[PathItem] = []
     people: list[PathItem] = []
     for s in report.states:
-        waiting = dependants(report, s.id)
+        waiting = index.get(s.id, [])
         for e in s.features:
             if s.derived == "in-progress" and e.open:
                 remaining = sorted(set(e.open) | set(e.held), key=lambda t: int(t[1:]) if t[1:].isdigit() else 0)
@@ -927,20 +953,41 @@ def cleanup_path(project: Path, report: Report) -> list[PathItem]:
                                        f"{s.id}: {e.feature} {entry['id']} — {_plain(entry['title'])}: {_plain(entry['needs'] or 'a person decides')}",
                                        [f"active in .dk/specs/{e.feature}/memory/blockers.md"], 1, ""))
     by_id = {s.id: s for s in report.states}
-    rows.sort(key=lambda p: (p.remaining, appetite_rank(by_id[p.intent].appetite), -len(dependants(report, p.intent)), p.intent))
+    rows.sort(key=lambda p: (p.remaining, appetite_rank(by_id[p.intent].appetite), -len(index.get(p.intent, [])), p.intent))
     holds.sort(key=lambda p: (p.kind != "releasable-hold", p.intent, p.id or ""))
     people.sort(key=lambda p: (p.intent, p.id or ""))
     return rows + holds + people
 
 
-def recommend(project: Path, report: Report) -> Recommendation | None:
-    """FR-008: among `ready` intents whose every dependency is `complete`, the smallest appetite, then the most
-    dependants, then the lowest id; the reason written. Never starts, plans or merges anything."""
+def _priority(state: State, waiting: list[str]) -> tuple[tuple, str]:
+    """Use exact fractions for scoring. Unreviewed work retains the appetite order."""
+    cost = {"S": 1, "M": 2, "L": 3}.get(state.complexity)
+    score: Fraction | int
+    if cost and state.value is not None and state.impact is not None:
+        total = int(state.value + state.impact)
+        score = Fraction(total, cost)
+        basis = f"value {state.value} + impact {state.impact} over {state.complexity} = {total}/{cost}"
+    else:
+        score = -appetite_rank(state.appetite)
+        basis = f"incomplete score, appetite {state.appetite or 'unset'}"
+    key = (not state.now, -score, -len(waiting), int(state.id), state.id)
+    noun = "dependant" if len(waiting) == 1 else "dependants"
+    why = f"now={str(state.now).lower()}, {basis}, {len(waiting)} {noun}, id {state.id}"
+    return key, why
+
+
+def recommend(project: Path, report: Report, *, index: dict[str, list[str]] | None = None) -> Recommendation:
+    """Rank only ready intents with complete dependencies. Never start, plan or merge anything."""
+    if index is None:
+        index = _dependant_index(report)
     by_id = {s.id: s for s in report.states}
     eligible: list[State] = []
     excluded: list[tuple[str, str]] = []
     for s in report.states:
         if s.derived != "ready":
+            continue
+        if s.missing:
+            excluded.append((s.id, ", ".join(s.missing)))
             continue
         why = []
         for d in s.depends_on:
@@ -958,14 +1005,14 @@ def recommend(project: Path, report: Report) -> Recommendation | None:
         ready = [s.id for s in report.states if s.derived == "ready"]
         why = ("no `ready` intent" if not ready else
                f"{len(ready)} ready intent(s), none with every dependency complete: " + "; ".join(f"{i} {r}" for i, r in excluded))
-        return Recommendation(None, why, "", [], excluded)
-    ranked = sorted(eligible, key=lambda s: (appetite_rank(s.appetite), -len(dependants(report, s.id)), s.id))
+        return Recommendation(None, why, "", [], excluded, dict(excluded))
+    priorities = {s.id: _priority(s, index.get(s.id, [])) for s in eligible}
+    ranked = sorted(eligible, key=lambda s: priorities[s.id][0])
+    reasons = dict(excluded)
+    reasons.update({iid: why for iid, (_, why) in priorities.items()})
     best = ranked[0]
-    waiting = dependants(report, best.id)
-    reason = (f"ready with every dependency complete; appetite {best.appetite or 'unset'}"
-              f"{' (the smallest of ' + str(len(ranked)) + ' eligible)' if len(ranked) > 1 else ''}; "
-              + (f"unblocks {', '.join(waiting)}" if waiting else "unblocks nothing yet")
-              + (f"; ties broken by the lowest id" if len(ranked) > 1 and appetite_rank(ranked[1].appetite) == appetite_rank(best.appetite)
-                 and len(dependants(report, ranked[1].id)) == len(waiting) else ""))
+    waiting = index.get(best.id, [])
+    reason = (f"ready with every dependency complete; {reasons[best.id]}; "
+              + (f"unblocks {', '.join(waiting)}" if waiting else "unblocks nothing yet"))
     command = f"/dk-auto .dk/intents/{best.path.name}"
-    return Recommendation(best.id, reason, command, [s.id for s in ranked], excluded)
+    return Recommendation(best.id, reason, command, [s.id for s in ranked], excluded, reasons)
