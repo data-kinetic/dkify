@@ -753,6 +753,13 @@ def _prereview(project: Path, doc: Document) -> Violation | None:
     base = Document.from_text(doc.path, original)
     if (base.meta.get("status") != "ready" or base.meta.get("features") or first_violation(base)):
         return refuse("HEAD must contain a shape-clean ready intent without a feature")
+    from dkify import intent_sweep
+
+    try:
+        if intent_sweep.spec_links(project).get(doc.path.name):
+            return refuse("an existing specification already names this intent")
+    except OSError:
+        return refuse("cannot verify the specification links")
     if doc.meta.get("now") != base.meta.get("now"):
         return refuse("only a person may change now")
 

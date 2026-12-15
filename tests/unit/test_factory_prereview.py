@@ -114,3 +114,17 @@ def test_nested_project_uses_its_own_committed_intent(tmp_path: Path, monkeypatc
     assert check(candidate) == 0
     candidate.write_text(proposal)
     assert check(candidate) == 1
+
+
+def test_linked_spec_prevents_review_even_with_empty_feature_list(tmp_path: Path, monkeypatch) -> None:
+    path, proposal = fixture(tmp_path, monkeypatch)
+    root = path.parents[2]
+    folder = root / ".dk/specs/099-review-started"
+    folder.mkdir()
+    spec = folder / "spec.md"
+    spec.write_text(f"# Feature\n\n**Input**: `.dk/intents/{path.name}`\n")
+    git(root, "add", str(spec))
+    git(root, "commit", "-qm", "start planning")
+    path.write_text(proposal)
+    assert check(path, prereview=False) == 0
+    assert check(path) == 1
