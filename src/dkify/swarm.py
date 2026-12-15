@@ -921,7 +921,7 @@ def push(project: Path, m: dict) -> int:
     if proof.get("verdict") != "pass" or proof.get("head") != head:
         raise SwarmError("no passing full gates for this head")
     if proof.get("identity") != verification_identity(project, config.load(project)[0]):
-        raise SwarmError("verification configuration or build changed since the full gates")
+        raise SwarmError(f"verification configuration or build changed since the full gates. Run dkify swarm merge --run {m['run']}")
     git(project, "push", "--porcelain", "origin", f"{head}:refs/heads/{branch}")
     git(project, "branch", f"--set-upstream-to=origin/{branch}", branch, check=False)
     m["pushed"] = {"branch": branch, "sha": head, "at": _now()}
@@ -1053,10 +1053,14 @@ def merge(project: Path, m: dict) -> int:
     if not m["tasks"]:  # #943: a run that lists no lane has nothing to merge, and never reports a success
         raise SwarmError(f"swarm {m['run']} lists no lanes: nothing to merge. `dkify swarm prepare` a wave, or "
                          f"`dkify swarm abort --run {m['run']}` closes this run")
-    if m.get("status") == "unverified":  # merged, ticked, red on the full gates: run them again on the committed HEAD
+    proof = m.get("full_gates") or {}
+    refresh = (m.get("status") == "merged" and proof.get("head") == git(project, "rev-parse", "HEAD").stdout.strip()
+               and proof.get("identity") != verification_identity(project, config.load(project)[0]))
+    if m.get("status") == "unverified" or refresh:
         if _dirty(project):
             raise SwarmError("the tree has uncommitted or untracked changes; the full gates judge the committed head: "
                              "commit or stash them first")
+        m["status"] = "unverified"  # full_gates persists this hold before executing any command
         verified = full_gates(project, m, config.load(project)[0])
         m["status"] = "merged" if verified["verdict"] == "pass" else "unverified"
         save_manifest(project, m)

@@ -127,3 +127,19 @@ def test_unverified_push_is_refused(world):
     with pytest.raises(swarm.SwarmError, match="unverified"):
         swarm.push(project, manifest(project, status="unverified"))
     assert not remote_head(remote)
+
+
+def test_merge_refreshes_invalidated_receipt_before_push(world):
+    project, remote = world
+    m = manifest(project)
+    head = git(project, "rev-parse", "HEAD").strip()
+    m.update(tasks=["T001"], base=head)
+    identity = m["full_gates"]["identity"]
+    m["full_gates"]["identity"] = "old"
+    swarm.save_manifest(project, m)
+    with pytest.raises(swarm.SwarmError, match="swarm merge"):
+        swarm.push(project, m)
+    assert swarm.merge(project, m) == 0
+    assert m["full_gates"]["identity"] == identity
+    assert m["full_gates"]["head"] == head
+    assert swarm.push(project, m) == 0 and remote_head(remote) == head
