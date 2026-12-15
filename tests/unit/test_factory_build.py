@@ -134,6 +134,60 @@ def test_unmerged_closure_and_stage_handoff(root):
     assert lane.build(root)["feature"] == SECOND
 
 
+def two_stages(root):
+    path = root / ".dk/specs" / FIRST / "stage-status.md"
+    path.write_text(path.read_text() + "\n## Stage 2 — Verify ⏳\n")
+    return path
+
+
+def land_first(root, path, glyph):
+    # The owner sees the closure, but still has a waiting stage in its checkout.
+    waiting = (path.read_text().replace("planned", "in-progress").replace("pointer**: Stage 1", "pointer**: Stage 2")
+               .replace("Build ⏳", "Build ✅"))
+    path.write_text(waiting.replace("Verify ⏳", f"Verify {glyph}"))
+    git(root, "add", ".dk/specs")
+    git(root, "commit", "-qm", "land stage one")
+    path.write_text(waiting)
+
+
+@pytest.mark.parametrize("glyph", ["⏸", "⛔"])
+@pytest.mark.parametrize("expired", [False, True])
+def test_default_branch_hold_preserves_owner_until_release(root, monkeypatch, glyph, expired):
+    path = two_stages(root)
+    current = lane.build(root)
+    held = lane.report(root, current["claim"], 1, result="red")
+    land_first(root, path, glyph)
+    if expired:
+        now = time.time() + 21601
+        monkeypatch.setattr(lane.time, "time", lambda: now)
+    args = {"resume": FIRST} if expired else {"claim": held["claim"]}
+    saved = lane._file(root).read_bytes()
+    with pytest.raises(factory.Refused, match="on hold on the default branch"):
+        lane.build(root, **args)
+    assert lane._file(root).read_bytes() == saved
+    assert lane.status(root)["rounds"] == 1
+
+    git(root, "add", ".dk/specs")
+    git(root, "commit", "-qm", "release stage two")
+    second = lane.build(root, **args)
+    assert second["stage"] == 2 and second["rounds"] == 0 and second["claim"] != held["claim"]
+
+
+def test_selection_skips_a_landed_hold_but_can_claim_another_feature(root):
+    another(root)
+    land_first(root, two_stages(root), "⛔")
+    with pytest.raises(factory.Refused, match="not eligible"):
+        lane.build(root, feature=FIRST)
+    assert lane.build(root)["feature"] == SECOND
+
+
+def test_in_progress_on_default_branch_is_not_a_hold(root):
+    path = two_stages(root)
+    held = lane.build(root)
+    land_first(root, path, "🔄")
+    assert lane.build(root, claim=held["claim"])["stage"] == 2
+
+
 @pytest.mark.parametrize("bad", ["", "bogus", "## Stage 1 — Duplicate ⏳", "**Current stage pointer**: Stage 2"])
 def test_invalid_stage_cannot_take_lane(root, bad):
     path = root / ".dk/specs" / FIRST / "stage-status.md"

@@ -15,6 +15,8 @@ from pathlib import Path
 from dkify import config, emit, factory, features, intent, intent_sweep, paths, stage
 from dkify.factory import Refused
 
+HOLD = ("⏸", "⛔")
+
 
 def _file(project: Path) -> Path:
     file = factory._file(project).with_name("build.json")
@@ -113,10 +115,10 @@ def _shape(sf: stage.StageFile | None) -> int | None:
     return current.number
 
 
-def _landed(project: Path, name: str, sf: stage.StageFile) -> None:
-    """Read the actual stage file on the default branch. A local checkmark or unrelated SHA cannot close it."""
+def _landed_on_hold(project: Path, name: str, sf: stage.StageFile) -> bool:
+    """Verify closed stages and check the next stage in the same default-branch snapshot."""
     if not any(s.closed for s in sf.stages):
-        return
+        return False
 
     def layout(plan):
         return [(s.number, s.title, s.closed) for s in plan.stages]
@@ -125,9 +127,9 @@ def _landed(project: Path, name: str, sf: stage.StageFile) -> None:
     text = branch and paths.git(project, "show", f"{branch}:./.dk/specs/{name}/{stage.FILE}")
     if text:
         landed = stage.parse_text(text)
-        _shape(landed)
+        pointer = _shape(landed)
         if layout(landed) == layout(sf):
-            return
+            return pointer is not None and landed.stage(pointer).glyph in HOLD
     raise Refused(f"closed stages for {name} are not verified on the default branch")
 
 
@@ -185,9 +187,10 @@ def _select(project: Path, record: dict, requested: str | None) -> dict:
                     or name not in links.get(item.path.name, []) or evidence.ref or evidence.blockers):
                 continue
             sf, pointer, digest = _plan(project, item.path, name, report.states)
-            if pointer is None or sf.stage(pointer).glyph in ("⏸", "⛔"):
+            if pointer is None or sf.stage(pointer).glyph in HOLD:
                 continue
-            _landed(project, name, sf)
+            if _landed_on_hold(project, name, sf):
+                continue
             record.update(feature=name, intent=item.id, brief=item.path.name, stage=pointer, rounds=0, digest=digest)
             _issue(project, record)
             _remember(record, name, "build")
@@ -225,7 +228,8 @@ def build(project: Path, *, feature: str | None = None, claim: str | None = None
             sf, pointer = _current(project, record)
             if pointer is not None and not expired and (claim is None or pointer == record["stage"]):
                 raise Refused("build lane occupied, use --claim after stage closure")
-            _landed(project, name, sf)
+            if _landed_on_hold(project, name, sf):
+                raise Refused(f"stage {pointer} of {name} is on hold on the default branch")
             if not expired:
                 _check_owner(project, record, record["claim"])
             if pointer is None:
@@ -233,7 +237,7 @@ def build(project: Path, *, feature: str | None = None, claim: str | None = None
                 record["completed"].append(name)
                 record = _select(project, _idle(record), None)
             else:
-                if pointer < record["stage"] or sf.stage(pointer).glyph in ("⏸", "⛔"):
+                if pointer < record["stage"] or sf.stage(pointer).glyph in HOLD:
                     raise Refused("stage moved backwards or is on hold")
                 if pointer != record["stage"]:
                     record.update(stage=pointer, rounds=0)
@@ -253,7 +257,7 @@ def report(project: Path, claim: str, number: int, *, result: str | None = None,
         # A human stop remains possible after a prerequisite fails or local closure awaits a merge.
         if reason is None:
             sf, pointer = _current(project, record)
-            if pointer != number or sf.stage(number).glyph in ("⏸", "⛔"):
+            if pointer != number or sf.stage(number).glyph in HOLD:
                 raise Refused("report does not match the current open stage")
         if reason is not None:
             if result is not None or not reason.strip():
