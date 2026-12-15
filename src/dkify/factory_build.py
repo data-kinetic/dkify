@@ -79,10 +79,12 @@ def _remember(record: dict, name: str, event: str) -> None:
     record["history"] = [*record["history"][-63:], entry]
 
 
-def _check_owner(project: Path, record: dict, claim: str) -> None:
-    if (record["state"] != "held" or not claim or claim != record["claim"]
+def _check_owner(project: Path, record: dict, claim: str, *, stopping: bool = False) -> None:
+    # A named stop can release an expired claim, never advance it or replace a successor.
+    allowed = ("held", "expired") if stopping else ("held",)
+    if (record["state"] not in allowed or not claim or claim != record["claim"]
             or record["worktree"] != str(project) or record["host"] != os.uname().nodename
-            or record["expires"] <= time.time()):
+            or (not stopping and record["expires"] <= time.time())):
         raise Refused("only the current build owner may report or advance")
 
 
@@ -245,7 +247,7 @@ def report(project: Path, claim: str, number: int, *, result: str | None = None,
     file = _file(project)
     with factory._exclusive(file):
         record = _read(file)
-        _check_owner(project, record, claim)
+        _check_owner(project, record, claim, stopping=reason is not None and result is None)
         if number != record["stage"]:
             raise Refused("report does not match the claimed stage")
         # A human stop remains possible after a prerequisite fails or local closure awaits a merge.
@@ -263,7 +265,7 @@ def report(project: Path, claim: str, number: int, *, result: str | None = None,
             record["rounds"] += 1
             if record["rounds"] == 3:
                 reason = f"red-after-3-rounds: {number}"
-        _check_owner(project, record, claim)
+        _check_owner(project, record, claim, stopping=reason is not None and result is None)
         name = record["feature"]
         _remember(record, name, reason or result or "block")
         if reason:

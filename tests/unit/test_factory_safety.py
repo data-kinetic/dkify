@@ -61,8 +61,12 @@ def test_abandoned_partial_plan_is_reserved_and_resumable(tmp_path: Path) -> Non
         factory.claim(sibling, "021")
     other = factory.claim(sibling, "020")
     factory.finish(sibling, other["claim"], reason="pause before spec")
+    visible = factory.status(sibling)["pending"]["021"]
+    assert visible["worktree"] == str(root) and set(visible) == {"host", "worktree"}
     resumed = factory.claim(root, resume="021")
     assert resumed["command"] == "/dk-auto --resume 099-different-number"
     with pytest.raises(factory.Refused):
         factory.finish(root, held["claim"])
     assert factory.finish(root, resumed["claim"])["state"] == "done"
+
+    assert not factory.status(root)["pending"]

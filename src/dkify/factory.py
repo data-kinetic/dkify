@@ -73,7 +73,13 @@ def _load(file: Path) -> dict:
 
 
 def status(project: Path) -> dict:
-    return {key: value for key, value in _load(_file(project)).items() if key not in ("claim", "pending")}
+    record = _load(_file(project))
+    record.pop("claim", None)
+    record["pending"] = {
+        iid: {field: saved.get(field) for field in ("host", "worktree")}
+        for iid, saved in record.get("pending", {}).items()
+    }
+    return record
 
 
 def _digest(doc: intent.Document) -> str:

@@ -305,3 +305,28 @@ def test_extra_stage_on_default_branch_prevents_false_completion(root):
     with pytest.raises(factory.Refused, match="default branch"):
         lane.build(root, claim=held["claim"])
     assert lane.status(root)["feature"] == FIRST
+
+
+def test_only_expired_owner_can_release_broken_plan_to_blocker(root, tmp_path, monkeypatch):
+    another(root)
+    other = tmp_path / "other"
+    git(root, "worktree", "add", "-q", "--detach", str(other))
+    (other / ".dk/config.toml").touch()
+    first = lane.build(root)
+    live = lane.report(root, first["claim"], 1, result="red")
+    (root / ".dk/specs" / FIRST / "stage-status.md").unlink()
+    now = time.time() + 21601
+    monkeypatch.setattr(lane.time, "time", lambda: now)
+    with pytest.raises(factory.Refused):
+        lane.build(root, resume=FIRST)
+    for path, token, stage in [(other, live["claim"], 1), (root, first["claim"], 1), (root, live["claim"], 2)]:
+        with pytest.raises(factory.Refused):
+            lane.report(path, token, stage, reason="missing stage")
+    with pytest.raises(factory.Refused):
+        lane.report(root, live["claim"], 1, result="green")
+    assert lane.status(root)["state"] == "expired"
+    assert lane.report(root, live["claim"], 1, reason="missing stage")["state"] == "blocked"
+    assert lane.build(root)["feature"] == SECOND
+    with pytest.raises(factory.Refused):
+        lane.report(root, live["claim"], 1, reason="stale")
+    assert lane.status(root)["blockers"] == {FIRST: "missing stage"}
