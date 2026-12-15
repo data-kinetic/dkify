@@ -14,10 +14,13 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import cached_property
 from pathlib import Path
 
 from dkify import emit, paths
 
+_PROOF_FILES = ("tasks.md", "stage-status.md", "memory/blockers.md")
+_LANDING_FILE = "memory/land.json"
 PERSON_SET = ("deferred", "superseded")
 NUMBER = re.compile(r"^(\d{3,})-")
 ACTIVE = re.compile(r"^\*\*Status\*\*:\s*Active\b", re.M)
@@ -251,6 +254,29 @@ class _SweepRefs:
             self.in_git = paths.git_root(self.project) is not None
         return self.in_git
 
+    @cached_property
+    def changed_proof(self) -> set[str] | None:
+        """Dirty evidence relative to .dk/specs, including ignored files and both sides of renames."""
+        patterns = [f":(glob).dk/specs/*/{path}" for path in (*_PROOF_FILES, _LANDING_FILE)]
+        out = paths.git(self.project, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--no-renames",
+                        "--untracked-files=all", "--ignored", "--", *patterns)
+        if out is None:
+            return None
+        return {entry[3:].rpartition(".dk/specs/")[2] for entry in out.split("\0") if entry}
+
+    def clean_proof(self, name: str, landing: str | None) -> bool:
+        changed = self.changed_proof
+        if changed is None or any(f"{name}/{path}" in changed for path in _PROOF_FILES):
+            return False
+        if landing and f"{name}/{_LANDING_FILE}" in changed:
+            # land pr saves its checkpoint before sweeping. A squash can have a different SHA,
+            # but the recorded commit must contain the same feature as the local committed tree.
+            if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", landing):
+                return False
+            return paths.git(self.project, "diff", "--no-ext-diff", "--quiet", "HEAD", landing,
+                             "--", f":(literal).dk/specs/{name}") is not None
+        return True
+
     def contains(self, ref: str, name: str) -> bool:
         if ref not in self.trees:
             out = paths.git(self.project, "ls-tree", "--name-only", f"{ref}:.dk/specs")
@@ -322,7 +348,7 @@ def _evidence(view: _SweepRefs, name: str, default: str | None) -> Evidence | No
     if view.available():
         out = paths.git(project, "log", "-1", "--format=%H", ref or "HEAD", "--", rel)
         last = out.strip() if out and out.strip() else None
-        land_text = _read(project, ref, f"{rel}/memory/land.json")
+        land_text = _read(project, ref, f"{rel}/{_LANDING_FILE}")
         if land_text:
             import json
 
@@ -334,7 +360,7 @@ def _evidence(view: _SweepRefs, name: str, default: str | None) -> Evidence | No
                 landing = str(record["merged"])
             if isinstance(record, dict) and record.get("pr") is not None:
                 pr = int(record["pr"])
-        if default:
+        if default and (ref is not None or view.clean_proof(name, landing)):
             if landing:
                 merged = is_ancestor(project, landing, default)
             elif last:

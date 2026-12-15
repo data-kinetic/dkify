@@ -99,3 +99,116 @@ def test_duplicate_ids_cannot_be_recommended_or_satisfy_dependencies(
     blocked = intent_sweep.recommend(tmp_path, report)
     assert blocked.intent is None and not blocked.command and not blocked.candidates
     assert "001" in blocked.reason and "duplicate" in blocked.reason
+
+
+@pytest.mark.parametrize("filename", ["tasks.md", "stage-status.md"])
+@pytest.mark.parametrize("change", ["unstaged", "staged", "untracked", "ignored"])
+def test_only_committed_local_completion_can_unlock_a_dependency(
+    tmp_path: Path, filename: str, change: str
+) -> None:
+    root = build(tmp_path)
+    path = root / ".dk/specs" / TOPIC / filename
+    done = path.read_text()
+    if change in {"untracked", "ignored"}:
+        path.unlink()
+        if change == "ignored":
+            (root / ".gitignore").write_text(f"/.dk/specs/{TOPIC}/{filename}\n")
+    else:
+        path.write_text(done.replace("[x]", "[ ]", 1).replace("state**: done", "state**: in-progress"))
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "no committed completion evidence")
+    path.write_text(done)
+    if change == "staged":
+        git(root, "add", str(path))
+
+    states = by_id(intent_sweep.sweep(root))
+    assert states["003"].features[0].finished
+    assert states["003"].features[0].merged is None
+    assert states["003"].derived == "in-progress"
+    assert states["004"].derived == "complete"
+
+    git(root, "add", "-f", str(path))
+    git(root, "commit", "-qm", "commit the local evidence")
+    assert by_id(intent_sweep.sweep(root))["003"].derived == "complete"
+
+
+def test_deleting_an_open_stage_does_not_complete_a_feature(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    stage = root / ".dk/specs" / TOPIC / "stage-status.md"
+    stage.write_text(stage.read_text().replace("state**: done", "state**: in-progress"))
+    git(root, "commit", "-qam", "open stage")
+    stage.unlink()
+    assert intent_sweep.evidence(root, TOPIC, "main").merged is None
+
+
+def test_one_failed_status_check_withholds_only_checkout_proof(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = build(tmp_path)
+    original = paths.git
+    checks = []
+
+    def no_status(project, *args, **kwargs):
+        if "status" in args:
+            checks.append(args)
+            return None
+        return original(project, *args, **kwargs)
+
+    monkeypatch.setattr(paths, "git", no_status)
+    states = by_id(intent_sweep.sweep(root))
+    assert len(checks) == 1 and "--no-optional-locks" in checks[0]
+    assert states["003"].derived == states["004"].derived == "in-progress"
+    assert states["023"].features[0].merged is False
+
+
+def test_uncommitted_blocker_removal_cannot_supply_clean_evidence(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    blocker = root / ".dk/specs" / TOPIC / "memory/blockers.md"
+    blocker.parent.mkdir(exist_ok=True)
+    blocker.write_text("## B001 — Waiting\n**Status**: Active\n")
+    git(root, "add", str(blocker))
+    git(root, "commit", "-qm", "active blocker")
+    blocker.write_text("## B001 — Waiting\n**Status**: Resolved\n")
+    assert by_id(intent_sweep.sweep(root))["003"].derived == "in-progress"
+
+
+def test_local_landing_checkpoint_requires_matching_merged_feature(tmp_path: Path) -> None:
+    from dkify import land
+
+    root = build(tmp_path)
+    feature = root / ".dk/specs" / TOPIC
+    old = git(root, "rev-parse", "main")
+    git(root, "checkout", "-qb", "work")
+    tasks = feature / "tasks.md"
+    tasks.write_text(tasks.read_text().replace("Row 1 ", "Changed row 1 "))
+    git(root, "commit", "-qam", "new evidence")
+    head = git(root, "rev-parse", "HEAD")
+
+    # An old main SHA is an ancestor but does not contain this feature revision.
+    land.save_state(feature, pr=42, state="merged", head=head, merged=old)
+    assert by_id(intent_sweep.sweep(root))["003"].derived == "in-progress"
+
+    # Land saves its checkpoint before sweeping, including after a squash merge.
+    git(root, "checkout", "-q", "main")
+    git(root, "merge", "--squash", "work")
+    git(root, "commit", "-qm", "squash the feature")
+    merged = git(root, "rev-parse", "HEAD")
+    git(root, "checkout", "-q", "work")
+    land.save_state(feature, pr=42, state="merged", head=head, merged=merged)
+    state = by_id(intent_sweep.sweep(root))["003"]
+    assert state.derived == "complete" and state.features[0].landing == merged
+
+
+def test_factory_waits_for_committed_dependency_evidence(tmp_path: Path) -> None:
+    from dkify import factory
+    from test_factory import project
+
+    root = project(tmp_path)
+    path = root / ".dk/specs/019-open-work-closeout/tasks.md"
+    done = path.read_text()
+    path.write_text(done.replace("[x]", "[ ]", 1))
+    git(root, "commit", "-qam", "reopen a task for 019")
+    path.write_text(done)
+    with pytest.raises(factory.Refused, match="not eligible"):
+        factory.claim(root, "020")
+    assert factory.status(root)["state"] == "idle"
+    git(root, "commit", "-qam", "finish 019")
+    assert factory.claim(root, "020")["intent"] == "020"
