@@ -30,9 +30,12 @@ NOW = datetime(2026, 11, 5, 0, 0, tzinfo=timezone.utc)
 
 # The stub answers a gh call by its canonical key: the argv without the arguments that choose fields, pages or the repo.
 STUB = """\
-import io, json, os, sys, zipfile
+import json, os, sys
 scenario = json.load(open(os.environ["CI_REVIEW_SCENARIO"]))["calls"]
 argv = sys.argv[1:]
+if argv[:2] == ["run", "list"]:
+    with open(os.environ["CI_REVIEW_SCENARIO"] + ".listing", "w") as fh:
+        json.dump(argv, fh)
 drop_next = {"--json", "--limit", "-R", "--repo", "-H", "--jq", "-q", "--method", "-X", "-f", "-F", "--created"}
 keep, skip = [], False
 for a in argv:
@@ -53,6 +56,8 @@ if key not in scenario:
     sys.exit(1)
 resp = scenario[key]
 if isinstance(resp, dict) and "__zip__" in resp:
+    import io, zipfile
+
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for name, body in resp["__zip__"].items():
@@ -82,7 +87,8 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     bindir = tmp_path / "bin"
     bindir.mkdir()
     stub = bindir / "gh"
-    stub.write_text(f"#!{sys.executable}\n" + textwrap.dedent(STUB))
+    # Hundreds of short-lived gh processes per full listing. The stub needs only the standard library.
+    stub.write_text(f"#!{sys.executable} -S\n" + textwrap.dedent(STUB))
     stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
     scenario = tmp_path / "scenario.json"   # a copy per test: the stub's call log sits beside it, never shared across xdist workers
@@ -236,24 +242,35 @@ def test_a_rebuild_run_is_credited_to_one_red_entry_only(project: Path, tmp_path
     assert result["metrics"]["rebuilds_per_red_entry"]["value"] == 0.5 and "credited once" in result["metrics"]["rebuilds_per_red_entry"]["method"]
 
 
+def assert_listing_window() -> None:
+    argv = json.loads(Path(os.environ["CI_REVIEW_SCENARIO"] + ".listing").read_text())
+    assert argv[argv.index("--created") + 1] == ">=2026-10-29"
+    assert argv[argv.index("--limit") + 1] == "200"
+
+
 def test_the_listing_asks_for_the_window_and_a_listing_at_the_limit_is_named(project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """T014 (judge on T002): `gh run list` is asked for runs created since the window's start, and 200 answers are a note."""
     result = metrics(project)
     assert result["notes"] == []
-    raw = Path(os.environ["CI_REVIEW_SCENARIO"] + ".calls").read_text()
-    assert "--created" not in raw, "the stub strips the flag; the call carried it (see the argv the stub dropped)"
+    assert_listing_window()
+    assert all("--created" not in call for call in calls())
     scenario = json.loads((FIXTURES / "scenario.json").read_text())
     runs = scenario["calls"]["run list --workflow ci.yml --event merge_group"]
     base = next(r for r in runs if r["databaseId"] == 5006)
+    expected = set()
     for i in range(200 - len(runs)):
         runs.append(dict(base, databaseId=9000 + i, headBranch=f"gh-readonly-queue/main/pr-{900 + i}-" + "d" * 40))
-    for i in range(200 - 7):
-        scenario["calls"][f"api repos/data-kinetic/dk/actions/runs/{9000 + i}/artifacts"] = {"total_count": 0, "artifacts": []}
-        scenario["calls"][f"api repos/data-kinetic/dk/issues/{900 + i}/timeline"] = []
+        artifacts = f"api repos/data-kinetic/dk/actions/runs/{9000 + i}/artifacts"
+        timeline = f"api repos/data-kinetic/dk/issues/{900 + i}/timeline"
+        scenario["calls"][artifacts] = {"total_count": 0, "artifacts": []}
+        scenario["calls"][timeline] = []
+        expected.update((artifacts, timeline))
     big = tmp_path / "big.json"
     big.write_text(json.dumps(scenario))
     monkeypatch.setenv("CI_REVIEW_SCENARIO", str(big))
     full = metrics(project)
+    assert_listing_window()
+    assert expected <= set(calls())
     assert len(full["runs"]) == 199 and full["notes"] and "limit of 200" in full["notes"][0]
 
 
