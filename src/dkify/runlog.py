@@ -29,6 +29,8 @@ Readers: `dkify report`, the dashboard, `nudge`, `watch`; dkify-ops syncs the js
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import json
 import os
 import secrets
@@ -75,7 +77,7 @@ def write_json(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
-def _dicts(lines: list[str]) -> list[dict]:
+def _dicts(lines: Iterable[str]) -> list[dict]:
     rows = []
     for raw in lines:
         try:
@@ -124,8 +126,13 @@ def record_attempt(project: Path, **fields: object) -> dict:
 
 
 def attempts(project: Path, feature: str | None = None) -> list[dict]:
-    return [line for line in read_jsonl(runs_dir(project) / "tasks.jsonl")
-            if feature is None or line.get("feature") == feature]
+    path = runs_dir(project) / "tasks.jsonl"
+    if feature is None or not path.is_file():
+        return read_jsonl(path)
+    # A literal miss is conclusive only without JSON escapes. Always confirm parsed identity.
+    with path.open(encoding="utf-8", errors="replace") as source:
+        selected = (raw for raw in source if feature in raw or "\\" in raw)
+        return [line for line in _dicts(selected) if line.get("feature") == feature]
 
 
 def latest_by_task(project: Path, feature: str) -> dict[str, dict]:

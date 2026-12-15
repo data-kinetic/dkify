@@ -633,14 +633,18 @@ def seed_lane(project: Path, m: dict, wt: Path) -> dict[str, int]:
     if not src.is_dir() or src == dst:
         return {}
     offsets: dict[str, int] = {}
+    cursor = {}
     dst.mkdir(parents=True, exist_ok=True)
     for name in ("tasks.jsonl", "events.jsonl"):
         origin = src / name
         if origin.is_file():
-            (dst / name).write_bytes(origin.read_bytes())
-            offsets[name] = len(origin.read_text(encoding="utf-8", errors="replace").split("\n")[:-1])
+            data = origin.read_bytes()
+            end = data.rfind(b"\n") + 1
+            (dst / name).write_bytes(data[:end])
+            offsets[name] = data.count(b"\n")
+            cursor[name] = end
     if offsets:
-        runlog.write_json(dst / m["run"] / "seed.json", offsets)
+        runlog.write_json(dst / m["run"] / "seed.json", {"bytes": cursor})
     return offsets
 
 
@@ -651,6 +655,7 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
     if not src.is_dir():
         return
     dst = runlog.runs_dir(project)
+    dst.mkdir(parents=True, exist_ok=True)
     marker = dst / m["run"] / tid / "mirror.json"
     offsets = json.loads(marker.read_text()) if marker.is_file() else {}
     if not offsets:  # #942: the lane was seeded from the lead, so the seed's length is where its own lines start
@@ -671,17 +676,29 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
                                 copy_function=_copy_quiet, symlinks=True)  # #847: a link stays a link in the mirror
             except OSError as exc:
                 raise SwarmError(f"{tid}: evidence copy failed, retaining worktree: {exc}") from exc
+    cursor = offsets.get("bytes", {})
     for name in ("tasks.jsonl", "events.jsonl"):
         path = src / name
         if not path.is_file():
             continue
-        lines = path.read_text(encoding="utf-8").split("\n")[:-1]  # complete lines only: a torn tail waits
-        fresh = lines[offsets.get(name, 0):]
-        if fresh:
-            with (dst / name).open("a", encoding="utf-8") as fh:
-                fh.write("\n".join(fresh) + "\n")
-        offsets[name] = len(lines)
-    runlog.write_json(marker, offsets)
+        with path.open("rb") as reader:
+            if name not in cursor:  # migrate legacy line-count markers once
+                for _ in range(offsets.get(name, 0)):
+                    if not reader.readline().endswith(b"\n"):
+                        raise SwarmError(f"{tid}: truncated {name}")
+                cursor[name] = reader.tell()
+            if reader.seek(0, 2) < cursor[name]:
+                raise SwarmError(f"{tid}: truncated {name}")
+            reader.seek(cursor[name])
+            data = reader.read()
+        end = data.rfind(b"\n") + 1
+        if end:
+            with (dst / name).open("ab") as writer:
+                writer.write(data[:end])
+                writer.flush()
+                os.fsync(writer.fileno())
+            cursor[name] += end
+    runlog.write_json(marker, {"bytes": cursor})
 
 
 def remove_worktree(project: Path, m: dict, tid: str, wt: Path) -> tuple[bool, str]:
@@ -789,6 +806,26 @@ def lane_gated(project: Path, m: dict) -> bool:
     return any(a.get("swarm_run") == m["run"] and a.get("lane_gates") for a in runlog.attempts(project, m["feature"]))
 
 
+def verification_identity(project: Path, cfg: dict) -> str:
+    """Bind a full verdict to the resolved checks and verifier without storing config or commands."""
+    import platform
+
+    from dkify import __version__, build_receipt, gates
+
+    stack, checks = gates.configured(project, cfg)
+    build = build_receipt()
+    if build == {}:
+        raise SwarmError("invalid dkify build stamp")
+    digest = hashlib.sha256()
+    for source in sorted(Path(__file__).parent.glob("*.py")):
+        digest.update(source.name.encode())
+        digest.update(hashlib.sha256(source.read_bytes()).digest())
+    subject = {"build": build, "version": __version__, "code": digest.hexdigest(),
+               "platform": [platform.system(), platform.machine(), platform.python_version()],
+               "stack": stack, "gates": [gate.as_dict() for gate in checks], "config": cfg}
+    return hashlib.sha256(json.dumps(subject, sort_keys=True, default=str).encode()).hexdigest()
+
+
 def full_gates(project: Path, m: dict, cfg: dict) -> dict:
     """Every configured gate on the merged head (#666), on a clean tree only: uncommitted or untracked work that is not
     the swarm's is never judged with it (825). The verdict is the manifest's `full_gates`: `error` until the gates
@@ -808,6 +845,7 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
             changed: list[str] | None = gates.working_changes(project, m["base"])
         except gates.GitError:
             changed = None
+        verdict["identity"] = verification_identity(project, cfg)
         with gates.task_run(project, cfg, context):
             results = gates.run_all(project, gates.configured(project, cfg)[1], run_id=m["run"], changed=changed,
                                     context=context, cfg=cfg)
@@ -818,6 +856,10 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
         verdict["gates"].append(tags_run)
         if not tags_run["passed"] and verdict["verdict"] == "pass":
             verdict.update(verdict="fail", failed="tags", reason=tags_run["reason"], exit=1)
+        from dkify import config
+
+        if verification_identity(project, config.load(project)[0]) != verdict["identity"]:
+            raise SwarmError("verification configuration or build changed during the run")
         if _dirty(project) or git(project, "rev-parse", "HEAD").stdout.strip() != verdict["head"]:
             raise SwarmError("the tree or HEAD changed during verification")
     except proc.Signalled:
@@ -873,10 +915,15 @@ def push(project: Path, m: dict) -> int:
         raise SwarmError("the tree has uncommitted or untracked changes; a push sends the committed head the gates "
                          "judged: commit or stash them first")
     head = git(project, "rev-parse", "HEAD").stdout.strip()
+    from dkify import config
+
     proof = m.get("full_gates") or {}
     if proof.get("verdict") != "pass" or proof.get("head") != head:
         raise SwarmError("no passing full gates for this head")
+    if proof.get("identity") != verification_identity(project, config.load(project)[0]):
+        raise SwarmError(f"verification configuration or build changed since the full gates. Run dkify swarm merge --run {m['run']}")
     git(project, "push", "--porcelain", "origin", f"{head}:refs/heads/{branch}")
+    git(project, "branch", f"--set-upstream-to=origin/{branch}", branch, check=False)
     m["pushed"] = {"branch": branch, "sha": head, "at": _now()}
     save_manifest(project, m)
     emit.result({"run": m["run"], "branch": branch, "sha": head},
@@ -1006,10 +1053,14 @@ def merge(project: Path, m: dict) -> int:
     if not m["tasks"]:  # #943: a run that lists no lane has nothing to merge, and never reports a success
         raise SwarmError(f"swarm {m['run']} lists no lanes: nothing to merge. `dkify swarm prepare` a wave, or "
                          f"`dkify swarm abort --run {m['run']}` closes this run")
-    if m.get("status") == "unverified":  # merged, ticked, red on the full gates: run them again on the committed HEAD
+    proof = m.get("full_gates") or {}
+    refresh = (m.get("status") == "merged" and proof.get("head") == git(project, "rev-parse", "HEAD").stdout.strip()
+               and proof.get("identity") != verification_identity(project, config.load(project)[0]))
+    if m.get("status") == "unverified" or refresh:
         if _dirty(project):
             raise SwarmError("the tree has uncommitted or untracked changes; the full gates judge the committed head: "
                              "commit or stash them first")
+        m["status"] = "unverified"  # full_gates persists this hold before executing any command
         verified = full_gates(project, m, config.load(project)[0])
         m["status"] = "merged" if verified["verdict"] == "pass" else "unverified"
         save_manifest(project, m)

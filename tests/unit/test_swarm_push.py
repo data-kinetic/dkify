@@ -43,7 +43,10 @@ def world(tmp_path):
 def manifest(project: Path, *, status: str = "merged", branch: str = "feat") -> dict:
     m = {"schema": "dk.swarm-run.v1", "run": "r1", "feature": "006-replay-under-six", "wave": "1",
          "lead_branch": branch, "status": status}
-    m["full_gates"] = {"head": git(project, "rev-parse", "HEAD").strip(), "verdict": "pass"}
+    from dkify import config
+
+    m["full_gates"] = {"head": git(project, "rev-parse", "HEAD").strip(), "verdict": "pass",
+                       "identity": swarm.verification_identity(project, config.load(project)[0])}
     swarm.save_manifest(project, m)
     return m
 
@@ -108,3 +111,35 @@ def test_the_cli_pushes_the_run(world):
     assert done.returncode == 0, done.stdout + done.stderr
     assert "one push for the wave" in done.stdout
     assert remote_head(remote) == head
+
+
+def test_policy_or_build_drift_prevents_push(world):
+    project, remote = world
+    m = manifest(project)
+    m["full_gates"]["identity"] = "0" * 64
+    with pytest.raises(swarm.SwarmError, match="configuration or build"):
+        swarm.push(project, m)
+    assert not remote_head(remote)
+
+
+def test_unverified_push_is_refused(world):
+    project, remote = world
+    with pytest.raises(swarm.SwarmError, match="unverified"):
+        swarm.push(project, manifest(project, status="unverified"))
+    assert not remote_head(remote)
+
+
+def test_merge_refreshes_invalidated_receipt_before_push(world):
+    project, remote = world
+    m = manifest(project)
+    head = git(project, "rev-parse", "HEAD").strip()
+    m.update(tasks=["T001"], base=head)
+    identity = m["full_gates"]["identity"]
+    m["full_gates"]["identity"] = "old"
+    swarm.save_manifest(project, m)
+    with pytest.raises(swarm.SwarmError, match="swarm merge"):
+        swarm.push(project, m)
+    assert swarm.merge(project, m) == 0
+    assert m["full_gates"]["identity"] == identity
+    assert m["full_gates"]["head"] == head
+    assert swarm.push(project, m) == 0 and remote_head(remote) == head
