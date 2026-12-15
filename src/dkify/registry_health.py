@@ -60,6 +60,16 @@ def inventory(project: Path) -> dict:
     return wanted
 
 
+def _comparison_drift(observed: dict, spec: dict) -> bool:
+    """The hub renders one source without comparison exclusions."""
+    return (
+        observed.get("source") != spec["source"]
+        or observed.get("destination") != spec["destination"]
+        or observed.get("sources") not in (None, [])
+        or observed.get("ignoreDifferences") not in (None, [])
+    )
+
+
 def reasons(
     app: dict, spec: dict, revision: str, now: datetime, max_age: int
 ) -> list[str]:
@@ -67,21 +77,24 @@ def reasons(
     if app["metadata"].get("deletionTimestamp") or app.get("operation"):
         problems.append("transition")
     live = app["spec"]
-    if any(
-        live.get(key) != spec[key]
-        for key in ("project", "source", "destination", "syncPolicy")
-    ) or (live.get("sources") or live.get("ignoreDifferences")):
+    if (
+        live.get("project") != spec["project"]
+        or live.get("syncPolicy") != spec["syncPolicy"]
+        or _comparison_drift(live, spec)
+    ):
         problems.append("spec_drift")
     status = app.get("status") or {}
     sync = status.get("sync") or {}
     compared = sync.get("comparedTo")
-    if compared is not None and any(
-        compared.get(k) != spec[k] for k in ("source", "destination")
-    ):
+    if compared is not None and _comparison_drift(compared, spec):
         problems.append("comparison_drift")
     if sync.get("status") != "Synced":
         problems.append("not_synced")
-    if sync.get("revision") != revision:
+    if sync.get("revision") != revision or sync.get("revisions") not in (
+        None,
+        [],
+        [revision],
+    ):
         problems.append("revision_mismatch")
     if (status.get("health") or {}).get("status") != "Healthy":
         problems.append("not_healthy")

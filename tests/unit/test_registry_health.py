@@ -98,6 +98,44 @@ def test_refuse_drift(path, value, cause):
     assert "never echo me" not in json.dumps(result)
 
 
+@pytest.mark.parametrize("revisions", [None, [], [SHA]])
+def test_consistent_single_source_comparison(revisions):
+    app = application()
+    sync = app["status"]["sync"]
+    sync["comparedTo"] = {
+        "source": app["spec"]["source"],
+        "destination": app["spec"]["destination"],
+        "sources": [],
+        "ignoreDifferences": [],
+    }
+    sync["revisions"] = revisions
+    assert evaluate(app)["ok"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("sources", [{"path": "private"}], "comparison_drift"),
+        ("ignoreDifferences", [{"group": "private"}], "comparison_drift"),
+        ("revisions", ["2" * 40], "revision_mismatch"),
+        ("revisions", [SHA, "2" * 40], "revision_mismatch"),
+        ("revisions", SHA, "revision_mismatch"),
+    ],
+)
+def test_matching_singular_fields_do_not_mask_conflicts(field, value, reason):
+    app = application()
+    sync = app["status"]["sync"]
+    sync["comparedTo"] = {
+        "source": app["spec"]["source"],
+        "destination": app["spec"]["destination"],
+    }
+    target = sync if field == "revisions" else sync["comparedTo"]
+    target[field] = value
+    result = evaluate(app)
+    assert not result["ok"] and result["applications"][0]["problems"] == [reason]
+    assert "private" not in json.dumps(result)
+
+
 def test_refuse_truncated_lists_or_invalid_targets():
     wanted = {"tenant-one": (application()["spec"], "example/one")}
     for metadata, sha, age in [
@@ -144,6 +182,82 @@ def test_inventory_requires_a_render_for_every_source_and_checks_placement(
     (project / "infra/generated/argocd/tenant-one.yaml").unlink()
     with pytest.raises(ValueError):
         health.inventory(project)
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_cli_and_digest_report_comparison_evidence(
+    project, monkeypatch, capsys, conflict
+):
+    from dkify import cli, routine
+
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("DKIFY_HOME", str(project / "home"))
+    monkeypatch.setenv("DKIFY_NO_EVENTS", "1")
+    monkeypatch.setattr(routine, "_head", lambda root: SHA)
+    app = application()
+    spec = app["spec"]
+    monkeypatch.setattr(
+        health, "inventory", lambda root: {"tenant-one": (spec, "example/one")}
+    )
+    stamp = datetime.now(UTC).isoformat()
+    app["status"]["reconciledAt"] = stamp
+    checks = {
+        "event": "result",
+        "schema": "dk.registry-checks.v1",
+        "ts": stamp,
+        "ok": True,
+        "tenants": [
+            {
+                "tenant": "one",
+                "repo": "example/one",
+                "sha": "2" * 40,
+                "passed": 1,
+                "pending": 0,
+                "attention": [],
+                "problems": [],
+            }
+        ],
+    }
+    (project / "registry-checks.json").write_text(json.dumps(checks))
+    if conflict:
+        app["status"]["sync"].update(
+            revisions=["2" * 40],
+            comparedTo={
+                "source": spec["source"],
+                "destination": spec["destination"],
+                "sources": [{"path": "never-echo-this"}],
+            },
+        )
+    (project / "apps.json").write_text(json.dumps({"items": [app]}))
+    health_args = [
+        "--json",
+        "registry",
+        "health",
+        "--applications",
+        "apps.json",
+        "--revision",
+        SHA,
+    ]
+    digest_args = [
+        "--json",
+        "routine",
+        "digest",
+        "--repo",
+        "org/hub",
+        "--from",
+        str(project),
+    ]
+    expected = 1 if conflict else 0
+    assert cli.main(health_args) == expected
+    output = capsys.readouterr().out
+    assert "never-echo-this" not in output
+    (project / "registry-health.json").write_text(output.splitlines()[-1])
+    assert cli.main(digest_args) == expected
+    result = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert not result["actions"] and len(result["findings"]) == expected
+    if conflict:
+        assert "comparison_drift" in result["message"]
+        assert "revision_mismatch" in result["message"]
 
 
 def test_invalid_json_never_echoes_live_data(project, monkeypatch, capsys):
