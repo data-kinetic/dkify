@@ -196,3 +196,55 @@ def test_secondary_reference_in_header_does_not_claim_another_intent(tmp_path: P
     path = root / ".dk/specs/099-different-number/spec.md"
     path.write_text(path.read_text().replace("land-step.md`", "land-step.md`, see `.dk/intents/022-ci-cd-throughput.md`"))
     assert "022-ci-cd-throughput.md" not in intent_sweep.spec_links(root)
+
+
+def test_expired_partial_plan_resumes_after_an_intervening_claim(tmp_path: Path, monkeypatch) -> None:
+    root = project(tmp_path)
+    first = factory.claim(root)
+    spec(root, staged=True)
+    later = time.time() + 21601
+    monkeypatch.setattr(factory.time, "time", lambda: later)
+    second = factory.claim(root, "020")
+    with pytest.raises(factory.Refused):
+        factory.claim(root, resume="021")
+    factory.finish(root, second["claim"], reason="other work")
+    new = factory.claim(root, resume="021")
+    assert new["claim"] != first["claim"]
+    assert new["command"] == "/dk-auto --resume 099-different-number"
+    with pytest.raises(factory.Refused):
+        factory.finish(root, first["claim"])
+    assert factory.finish(root, new["claim"])["feature"] == "099-different-number"
+    with pytest.raises(factory.Refused):
+        factory.claim(root, resume="021")
+
+
+def test_recovery_requires_original_worktree_and_unchanged_brief(tmp_path: Path, monkeypatch) -> None:
+    root = project(tmp_path)
+    sibling = tmp_path / "sibling"
+    git(root, "worktree", "add", "-q", "--detach", str(sibling))
+    (sibling / ".dk/config.toml").touch()
+    factory.claim(root)
+    spec(root, staged=True)
+    spec(sibling, staged=True)
+    later = time.time() + 21601
+    monkeypatch.setattr(factory.time, "time", lambda: later)
+    with pytest.raises(factory.Refused):
+        factory.claim(sibling, resume="021")
+    brief = root / ".dk/intents/021-land-step.md"
+    brief.write_text(brief.read_text().replace("## Outcome", "## Outcome\n\nChanged scope."))
+    with pytest.raises(factory.Refused):
+        factory.claim(root, resume="021")
+    assert factory.status(root)["state"] == "expired"
+
+
+def test_research_spikes_are_not_admitted_for_staged_planning(tmp_path: Path) -> None:
+    from dkify import intent
+
+    root = project(tmp_path)
+    path = root / ".dk/intents/021-land-step.md"
+    path.write_text(path.read_text().replace('kind: "feature"', 'kind: "spike"')
+                    + "\n## Question and exit (kind: spike)\n\nWhich alternative should we use? Record a decision.\n")
+    assert intent.first_violation(intent.Document(path)) is None
+    with pytest.raises(factory.Refused, match="spike"):
+        factory.claim(root, "021")
+    assert factory.claim(root)["intent"] == "020"
