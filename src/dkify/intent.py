@@ -747,7 +747,7 @@ def _prereview(project: Path, doc: Document) -> Violation | None:
     if (doc.path.is_symlink() or doc.path.resolve().parent != directory.resolve()
             or not NUMBER.match(doc.path.name)):
         return refuse("the proposal must be a local numbered intent")
-    original = paths.git(project, "show", f"HEAD:.dk/intents/{doc.path.name}")
+    original = paths.git(project, "show", f"HEAD:./.dk/intents/{doc.path.name}")
     if not original:
         return refuse("the committed intent is unavailable")
     base = Document.from_text(doc.path, original)

@@ -97,3 +97,20 @@ def test_ineligible_or_duplicate_input(tmp_path: Path, monkeypatch, before: str,
         git(path.parent, "commit", "-qm", "ineligible baseline")
     path.write_text(proposal.replace(before, after))
     assert check(path) == 1
+
+
+def test_nested_project_uses_its_own_committed_intent(tmp_path: Path, monkeypatch) -> None:
+    path, proposal = fixture(tmp_path, monkeypatch)
+    root = path.parents[2]
+    nested = root / "packages" / "nested"
+    candidate = nested / ".dk" / "intents" / path.name
+    candidate.parent.mkdir(parents=True)
+    (nested / ".dk/config.toml").touch()
+    candidate.write_text(path.read_text().replace("features: []", "now: false\nfeatures: []"))
+    git(root, "add", str(candidate))
+    git(root, "commit", "-qm", "nested baseline")
+    monkeypatch.chdir(nested)
+    candidate.write_text(proposal.replace(SCORES, "now: false\n" + SCORES))
+    assert check(candidate) == 0
+    candidate.write_text(proposal)
+    assert check(candidate) == 1
