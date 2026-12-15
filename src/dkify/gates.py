@@ -231,7 +231,11 @@ def lane_gates(cfg: dict, gates: list[Gate]) -> list[Gate]:
 
     by_name, picked = {g.name: g for g in gates}, []
     for entry in config.get(cfg, "gates.lane") or []:
-        name, colon, scope = str(entry).partition(":")
+        key = str(entry)
+        name, colon, scope = (key, "", "") if key in by_name else key.rpartition(":")
+        if colon and scope not in ("affected", "changed") and not all(
+                ext.startswith(".") and len(ext) > 1 for ext in scope.split(",")):
+            raise GateConfigError(f"[gates] lane: no gate or valid scope {entry!r}")
         if name not in by_name or colon and not scope:
             raise GateConfigError(f"[gates] lane: no gate {entry!r}; name one from `dkify gates list` (e.g. \"test:changed\")")
         picked.append(replace(by_name[name], changed_only=True if scope == "changed" else scope if scope == "affected"

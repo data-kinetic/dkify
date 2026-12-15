@@ -497,15 +497,17 @@ def prepare(project: Path, args: argparse.Namespace) -> int:
         not_ready = [t for t in wave if t not in runnable or t not in pending]
         if not_ready:
             raise SwarmError(f"not runnable now: {', '.join(not_ready)} (`dkify tasks` says why)")
+        if len(set(wave)) != len(wave) or worker_wave(view, wave)[1]:
+            raise SwarmError("--task requires distinct worker tasks, not [intent:verify] rows")
         clash = [(a, b) for i, a in enumerate(wave) for b in wave[i + 1:]
                  if any(graph_mod.overlaps(x, y) for x in view.tasks[a].row.files for y in view.tasks[b].row.files)]
         if clash:
             raise SwarmError("these tasks declare the same files and cannot share a wave: "
                              + ", ".join(f"{a}/{b}" for a, b in clash))
     else:
-        waves, _ = view.graph.waves(cap, landed=view.landed, pending=pending)
-        wave = [t for t in (waves[0] if waves else []) if t in runnable]
-        wave, hand = worker_wave(view, wave)
+        eligible, hand = worker_wave(view, sorted(pending & runnable, key=graph_mod.id_key))
+        waves, _ = view.graph.waves(cap, landed=view.landed, pending=set(eligible))
+        wave = waves[0] if waves else []
         if hand:
             emit.warn(f"{', '.join(hand)}: [intent:verify] row(s) are not a worker's — no lane was created. Verify "
                       "them in this checkout (`dkify task verify <T>`) when the evidence exists, or defer them",
@@ -604,7 +606,7 @@ def _copy_quiet(src, dst):
     try:
         return shutil.copy2(src, dst)
     except PermissionError:
-        if Path(dst).exists():
+        if Path(dst).is_file() and Path(src).read_bytes() == Path(dst).read_bytes():
             return dst
         raise
 
@@ -639,6 +641,21 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
     if not offsets:  # #942: the lane was seeded from the lead, so the seed's length is where its own lines start
         seed = runlog.runs_dir(wt) / m["run"] / "seed.json"
         offsets = json.loads(seed.read_text()) if seed.is_file() else {}
+
+    def skip_existing(directory, names):
+        here = Path(directory)
+        target = dst / here.relative_to(src)
+        return [name for name in names if name == ".git" or (
+            (here / name).is_symlink() and (target / name).is_symlink()
+            and os.readlink(here / name) == os.readlink(target / name))]
+
+    for child in src.iterdir():  # never `ops/`: a lane has no connection of its own, the lead's is not replaced
+        if child.is_dir() and child.name not in ("current", "ops"):
+            try:  # a nested `.git` is a repo of its own; a read-only copy from the last mirror is not an error
+                shutil.copytree(child, dst / child.name, dirs_exist_ok=True, ignore=skip_existing,
+                                copy_function=_copy_quiet, symlinks=True)  # #847: a link stays a link in the mirror
+            except OSError as exc:
+                raise SwarmError(f"{tid}: evidence copy failed, retaining worktree: {exc}") from exc
     for name in ("tasks.jsonl", "events.jsonl"):
         path = src / name
         if not path.is_file():
@@ -649,13 +666,6 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
             with (dst / name).open("a", encoding="utf-8") as fh:
                 fh.write("\n".join(fresh) + "\n")
         offsets[name] = len(lines)
-    for child in src.iterdir():  # never `ops/`: a lane has no connection of its own, the lead's is not replaced
-        if child.is_dir() and child.name not in ("current", "ops"):
-            try:  # a nested `.git` is a repo of its own; a read-only copy from the last mirror is not an error
-                shutil.copytree(child, dst / child.name, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git"),
-                                copy_function=_copy_quiet, symlinks=True)  # #847: a link stays a link in the mirror
-            except shutil.Error:
-                pass
     runlog.write_json(marker, offsets)
 
 
@@ -793,11 +803,13 @@ def full_gates(project: Path, m: dict, cfg: dict) -> dict:
         verdict["gates"].append(tags_run)
         if not tags_run["passed"] and verdict["verdict"] == "pass":
             verdict.update(verdict="fail", failed="tags", reason=tags_run["reason"], exit=1)
+        if _dirty(project) or git(project, "rev-parse", "HEAD").stdout.strip() != verdict["head"]:
+            raise SwarmError("the tree or HEAD changed during verification")
     except proc.Signalled:
         verdict["verdict"] = "interrupted"
         raise
     except Exception as exc:  # a dirty tree, a config, git or runner fault is no pass
-        verdict.update(reason=str(exc) if isinstance(exc, SwarmError) else f"{type(exc).__name__}: {exc}")
+        verdict.update(verdict="error", reason=str(exc) if isinstance(exc, SwarmError) else f"{type(exc).__name__}: {exc}")
     gates.save_full(project, verdict)  # it also stands for a merge of the default branch (#708)
     emit.event("swarm.full_gates", f"full gates on the merged head: {verdict['verdict']}"
                + (f" — {verdict['reason'] or verdict['failed']}" if verdict["verdict"] != "pass" else ""),
@@ -839,14 +851,17 @@ def push(project: Path, m: dict) -> int:
     if branch != m["lead_branch"]:
         raise SwarmError(f"swarm {m['run']} pushes {m['lead_branch']}, but {branch or 'a detached HEAD'} is checked out; "
                          f"`git switch {m['lead_branch']}` first")
-    if m.get("status") not in ("merged", "unverified"):
+    if m.get("status") != "merged":
         raise SwarmError(f"swarm {m['run']} is {m.get('status') or 'unknown'}; merge the wave first "
                          "(`dkify swarm merge`), then push it once")
     if _dirty(project):
         raise SwarmError("the tree has uncommitted or untracked changes; a push sends the committed head the gates "
                          "judged: commit or stash them first")
     head = git(project, "rev-parse", "HEAD").stdout.strip()
-    git(project, "push", "--porcelain", "-u", "origin", branch)
+    proof = m.get("full_gates") or {}
+    if proof.get("verdict") != "pass" or proof.get("head") != head:
+        raise SwarmError("no passing full gates for this head")
+    git(project, "push", "--porcelain", "origin", f"{head}:refs/heads/{branch}")
     m["pushed"] = {"branch": branch, "sha": head, "at": _now()}
     save_manifest(project, m)
     emit.result({"run": m["run"], "branch": branch, "sha": head},
@@ -1005,10 +1020,25 @@ def merge(project: Path, m: dict) -> int:
     attrib, env = _attribution(project, cfg)
     rows: list[dict] = []
     ticks: list[str] = []
+    # Validate the entire wave before importing any attempt or changing the lead.
+    for tid, lane in state.items():
+        if lane["verified"] != "done" or lane.get("status") == "merged" or lane.get("reported") not in (None, "done"):
+            continue
+        wt = Path(lane["worktree"])
+        candidate = git(project, "rev-parse", "--verify", f"refs/heads/{lane['branch']}", check=False)
+        attempt = lane["attempt"]
+        if (candidate.returncode or candidate.stdout.strip() != lane.get("commit")
+                or attempt.get("swarm_run") != m["run"] or _dirty(wt)
+                or git(wt, "rev-parse", "HEAD").stdout.strip() != lane["commit"]
+                or git(project, "merge-base", "--is-ancestor", m["base"], lane["commit"], check=False).returncode):
+            raise SwarmError(f"{tid}: stale or missing verified candidate, retaining the lane")
+        for gate in attempt.get("gates", []):
+            if gate.get("log") and not (wt / gate["log"]).is_file():
+                raise SwarmError(f"{tid}: missing gate evidence, retaining the lane")
     for tid in m["tasks"]:  # every lane's attempts reach the lead's log before anything merges
         if state[tid].get("worktree") and Path(state[tid]["worktree"]).is_dir():
             mirror(project, m, tid, Path(state[tid]["worktree"]))
-    needs, verified = lane_gated(project, m), None
+    needs, verified, finished = True, None, False
     retained: list[dict] = []
     try:
         for tid in m["tasks"]:  # SERIAL, in wave order: reproducible
@@ -1032,11 +1062,13 @@ def merge(project: Path, m: dict) -> int:
                              summary="not merged: its attempt log does not say done, or its worker reported "
                              f"{lane.get('reported')}")
                 continue
-            ahead = _ahead(project, m["base"], br)
+            ahead = _ahead(project, m["base"], lane["commit"])
+            if ahead is None:
+                raise SwarmError(f"{tid}: cannot inspect verified candidate")
             if not ahead:
                 outcome, sha, found = "merged", None, []
             else:
-                outcome, sha, found = merge_lane(project, m, tid, br, tasks_rel, attrib, env)
+                outcome, sha, found = merge_lane(project, m, tid, lane["commit"], tasks_rel, attrib, env)
             row.update(outcome=outcome, sha=sha, paths=found)
             if outcome != "merged":
                 board_append(project, m["run"], task=tid, status=outcome, paths=found, branch=br)
@@ -1056,7 +1088,7 @@ def merge(project: Path, m: dict) -> int:
                 retained.append({"task": tid, "path": str(wt), "branch": br, "error": why})
                 emit.warn(f"{tid}: worktree {wt} could not be removed: {why}", task=tid, path=str(wt))
             git(project, "branch", "-d", br, check=False)
-        verified = full_gates(project, m, cfg) if needs else None
+        finished = True
     finally:
         tick_sha = None
         ticked = [t for t in ticks if tasks.tick(tasks_md, t)]
@@ -1068,7 +1100,10 @@ def merge(project: Path, m: dict) -> int:
             emit.event("swarm.tick", f"ticked {', '.join(ticked)} in {tick_sha[:12]}", run=m["run"], tasks=ticked)
         final = lanes(project, m)  # #943: the run's status follows the lanes, not this invocation's row list
         unmerged = sorted(t for t, lane in final.items() if lane.get("status") != "merged")
-        m["status"] = run_status(retained=retained, unmerged=unmerged, needs=needs, verdict=m.get("full_gates"))
+        if finished and not unmerged:
+            m["tick_commit"] = tick_sha or m.get("tick_commit")
+            verified = full_gates(project, m, config.load(project)[0])
+        m["status"] = run_status(retained=retained, unmerged=unmerged, needs=needs, verdict=verified)
         m["unmerged"] = unmerged
         m["retained_worktrees"] = retained
         m["tick_commit"] = tick_sha

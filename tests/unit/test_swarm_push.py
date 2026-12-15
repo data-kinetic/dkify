@@ -43,6 +43,7 @@ def world(tmp_path):
 def manifest(project: Path, *, status: str = "merged", branch: str = "feat") -> dict:
     m = {"schema": "dk.swarm-run.v1", "run": "r1", "feature": "006-replay-under-six", "wave": "1",
          "lead_branch": branch, "status": status}
+    m["full_gates"] = {"head": git(project, "rev-parse", "HEAD").strip(), "verdict": "pass"}
     swarm.save_manifest(project, m)
     return m
 

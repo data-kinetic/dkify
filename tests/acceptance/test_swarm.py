@@ -147,9 +147,15 @@ def test_two_waves_happy_path(repo: Repo) -> None:
             assert repo.work(lane, run, wave, {f"{name}.py": f"{name} = 1\n"})["outcome"] == "done"
         status = repo.result("swarm", "status")
         assert status["next"] == f"dkify swarm merge --run {run}"
-        merged = repo.result("swarm", "merge", "--run", run)
+        merged = repo.result("swarm", "merge", "--run", run, expect=1)
         assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [(first, "merged"), (second, "merged")]
-        assert merged["full_gates"] is None  # no [gates] lane: the lanes ran every gate already
+        assert merged["full_gates"]["verdict"] == "error"
+        _assert_user_change(repo)
+        repo.git("restore", "README.md")
+        (repo.root / "scratch.txt").unlink()
+        proof = repo.result("swarm", "merge", "--run", run)["full_gates"]
+        assert proof["verdict"] == "pass" and proof["head"] == merged["tick_commit"]
+        _user_change(repo)
         _assert_user_change(repo)
         # one tick commit touching only tasks.md, after the two merges
         subjects = repo.git("log", "--format=%s", "-3").splitlines()
@@ -349,23 +355,22 @@ def test_a_lanes_non_tick_tasks_edit_is_reported_not_silently_dropped(repo: Repo
     tasks = Path(one["worktree"]) / TASKS_REL
     tasks.write_text(tasks.read_text() + "- [ ] T099 Follow-up the lane found — `z.py`\n")
     _lane_commit(one, "true")
-    merged = repo.dk("swarm", "merge", "--run", run, expect=0)
-    out = merged.stdout + merged.stderr
-    assert "beyond ticks are not merged" in out and "T099 Follow-up the lane found" in out
+    merged = repo.dk("swarm", "merge", "--run", run, expect=2)
+    assert "stale" in merged.stdout + merged.stderr
+    assert "T099" in tasks.read_text()
     text = (repo.root / TASKS_REL).read_text()
-    assert "T099" not in text and "- [x] T001" in text  # the tick still lands; the row does not
+    assert "T099" not in text and "- [ ] T001" in text  # no unverified edit or tick lands
 
 
-def test_a_lane_that_renames_tasks_md_is_a_conflict(repo: Repo) -> None:
+def test_a_post_verify_rename_is_refused_before_merge(repo: Repo) -> None:
     prepared = repo.result("swarm", "prepare")
     run = prepared["run"]
     one, two = prepared["lanes"]
     repo.work(one, run, 1, {"a.py": "a = 1\n"})
     repo.work(two, run, 1, {"b.py": "b = 1\n"})
     _lane_commit(one, "git", "mv", TASKS_REL, TASKS_REL.replace("tasks.md", "tasks-renamed.md"))
-    merged = repo.result("swarm", "merge", "--run", run, expect=None)
-    lane = next(l for l in merged["lanes"] if l["task"] == one["task"])
-    assert lane["outcome"] == "conflict" and any("renamed or deleted" in p for p in lane["paths"])
+    merged = repo.dk("swarm", "merge", "--run", run, expect=2)
+    assert "stale" in merged.stdout + merged.stderr
     assert not (repo.root / TASKS_REL.replace("tasks.md", "tasks-renamed.md")).exists()
 
 
@@ -623,7 +628,8 @@ def test_merge_lands_lanes_beside_foreign_work_and_commits_none_of_it(tmp_path: 
     assert_foreign(repo, planted)  # still there while the lanes work
     for lane, name in zip(prepared["lanes"], "ab"):
         assert repo.work(lane, run, 1, {f"src/{name}.py": f"{name} = 1\n"})["outcome"] == "done"
-    merged = repo.result("swarm", "merge", "--run", run)
+    merged = repo.result("swarm", "merge", "--run", run, expect=1)
+    assert merged["full_gates"]["verdict"] == "error"
     assert [(l["task"], l["outcome"]) for l in merged["lanes"]] == [("T001", "merged"), ("T002", "merged")]
     assert_foreign(repo, planted)
     files = merged_files(repo, base)
@@ -742,3 +748,35 @@ def test_an_older_runs_stash_is_named_not_restored(tmp_path: Path, command: str)
     assert repo.git("stash", "list") == before  # named, never applied or dropped
     assert not (repo.root / "old.txt").exists()
     assert json.loads((repo.root / ".dk/runs" / run / "swarm.json").read_text())["stash_restored"] is False
+
+
+def test_incompatible_lanes_fail_after_tick(tmp_path):
+    repo = make_repo(tmp_path, TWO_WAVES, GATES.replace('run = "true"', 'run = "test ! -e a.py || test ! -e b.py"'))
+    prepared = repo.result("swarm", "prepare")
+    for lane, name in zip(prepared["lanes"], "ab"):
+        assert repo.work(lane, prepared["run"], 1, {f"{name}.py": "pass\n"})["outcome"] == "done"
+    result = repo.result("swarm", "merge", "--run", prepared["run"], expect=1)
+    assert result["full_gates"]["verdict"] == "fail"
+    assert result["full_gates"]["head"] == result["tick_commit"]
+
+
+@pytest.mark.parametrize("defect", ["moved", "missing_log"])
+def test_stale_lane_is_retained(repo, defect):
+    prepared = repo.result("swarm", "prepare", "--task", "T001")
+    lane = prepared["lanes"][0]
+    wt = Path(lane["worktree"])
+    repo.work(lane, prepared["run"], 1, {"a.py": "pass\n"})
+    if defect == "moved":
+        repo.git("commit", "--allow-empty", "-qm", "later", cwd=wt)
+    else:
+        attempt = json.loads((wt / ".dk/runs/tasks.jsonl").read_text().splitlines()[-1])
+        (wt / attempt["gates"][0]["log"]).unlink()
+    repo.dk("swarm", "merge", "--run", prepared["run"], expect=2)
+    assert wt.exists() and not (repo.root / "a.py").exists()
+
+
+def test_manual_row_cannot_be_forced_or_consume_a_slot(tmp_path):
+    repo = make_repo(tmp_path, TWO_WAVES.replace("T001 Add", "T001 [intent:verify] Add"))
+    repo.dk("swarm", "prepare", "--task", "T001", expect=2)
+    wave = repo.result("swarm", "prepare", "--max-workers", "1")
+    assert [lane["task"] for lane in wave["lanes"]] == ["T002"]
