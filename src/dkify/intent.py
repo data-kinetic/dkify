@@ -629,6 +629,8 @@ def register(sub) -> None:
     check = actions.add_parser("check", help="the shape gate: the first thing wrong, with its line and its fix")
     check.add_argument("target", nargs="?", default=None, metavar="TARGET",
                        help="a path, or a number in .dk/intents/ (default: the highest intent that is not superseded)")
+    check.add_argument("--prereview", action="store_true",
+                       help="also require a tracked ready intent, preserved human choices and evidence for each score")
     check.set_defaults(fn=run_check)
     split = actions.add_parser("split", help="propose one child intent per shippable group; write them only with --apply")
     split.add_argument("target", metavar="NNN", help="the intent to cut: a path, or its number")
@@ -735,6 +737,51 @@ def result_for(doc: Document) -> dict:
             "violation": found.as_dict() if found else None}
 
 
+def _prereview(project: Path, doc: Document) -> Violation | None:
+    """Compare a local score proposal with HEAD. This is a review of the diff, not author attribution."""
+    def refuse(message: str) -> Violation:
+        return Violation("intent.prereview", 1, message,
+                         "preserve HEAD, fill only missing scores and append three evidence lines under ## Pre-review")
+
+    directory = project / ".dk" / "intents"
+    if (doc.path.is_symlink() or doc.path.resolve().parent != directory.resolve()
+            or not NUMBER.match(doc.path.name)):
+        return refuse("the proposal must be a local numbered intent")
+    original = paths.git(project, "show", f"HEAD:.dk/intents/{doc.path.name}")
+    if not original:
+        return refuse("the committed intent is unavailable")
+    base = Document.from_text(doc.path, original)
+    if (base.meta.get("status") != "ready" or base.meta.get("features") or first_violation(base)):
+        return refuse("HEAD must contain a shape-clean ready intent without a feature")
+    if doc.meta.get("now") != base.meta.get("now"):
+        return refuse("only a person may change now")
+
+    fields = ("complexity", "value", "impact")
+    header = doc.text.partition("\n---\n")[0].splitlines()
+    for name in fields:
+        if name not in doc.meta:
+            return refuse(f"missing score {name}")
+        if name not in base.meta:
+            additions = [line for line in header if line.startswith(f"{name}:")]
+            if len(additions) != 1:
+                return refuse(f"expected one new {name} field")
+            header.remove(additions[0])
+    if header != original.partition("\n---\n")[0].splitlines() or any(doc.meta.get(k) != v for k, v in base.meta.items()):
+        return refuse("the proposal changes existing fields or adds unrelated metadata")
+
+    heading = "## Pre-review"
+    if base.section("Pre-review") or doc.body.splitlines().count(heading) != 1:
+        return refuse("append one new pre-review section to an unreviewed intent")
+    body, _, notes = doc.body.rpartition("\n" + heading + "\n")
+    if body.rstrip() != base.body.rstrip():
+        return refuse("the original brief must be preserved")
+    lines = [line for line in notes.splitlines() if line.strip()]
+    if len(lines) != len(fields) or any(not re.fullmatch(rf"- {name} — \S.*", line)
+                                        for name, line in zip(fields, lines)):
+        return refuse("expected one evidence line per field in complexity, value, impact order")
+    return None
+
+
 def run_check(args) -> int:
     from dkify import emit
 
@@ -748,6 +795,8 @@ def run_check(args) -> int:
         emit.event("error", str(exc), log=False)
         return 2
     report = result_for(doc)
+    if getattr(args, "prereview", False) and report["violation"] is None and (issue := _prereview(project, doc)):
+        report["violation"] = issue.as_dict()
     if report["violation"] is None:
         emit.result(report, f"{report['intent']}: {report['kind']}, {report['appetite']}, {report['words']:,} words, "
                             f"{report['workstreams']} workstream(s) — pass")
