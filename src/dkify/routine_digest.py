@@ -4,7 +4,9 @@ It reads every routine's real (not dry-run) records that started in the last 24 
 each routine, its runs, the writes it made by kind, the causes it found, and then what needs a person (a failed or
 refused action, an `unknown` finding, an abandoned run). It prints the message; it sends it only on `[notify]
 channels`. The one channel that exists is `stdout`; any other name is refused as unknown and makes the exit 1, so a
-typo is seen. Its own records are left out. Tier `read`: it writes nothing anywhere. [NOLOG]
+typo is seen. Its own records are left out. Tier `read`: it writes only its record. With --from DIR, also read
+registry-health.json and registry-checks.json (fresh `dkify --json registry health` and `registry checks` results).
+Delivery holds or missing evidence exit 1. [NOLOG]
 """
 
 from __future__ import annotations
@@ -43,12 +45,12 @@ def records(project: Path, since: float) -> list[routine.Run]:
     return out
 
 
-def message(runs: list[routine.Run], since: float) -> str:
+def message(runs: list[routine.Run], since: float, delivery_hold: bool = False) -> str:
     day = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(since))
-    if not runs:
+    if not runs and not delivery_hold:
         return f"dk-routine digest since {day}: no routine ran."
     lines = [f"dk-routine digest since {day}: {len(runs)} run(s)."]
-    person: list[str] = []
+    person: list[str] = ["Review the delivery observations below."] if delivery_hold else []
     by: dict[str, list[routine.Run]] = {}
     for run in runs:
         by.setdefault(run.routine, []).append(run)
@@ -73,14 +75,20 @@ def message(runs: list[routine.Run], since: float) -> str:
     return "\n".join(lines)
 
 
-def run_digest(project: Path, now: float | None = None, dry_run: bool = False, repo: str | None = None) -> tuple[routine.Run, str, list[str]]:
+def run_digest(project: Path, now: float | None = None, dry_run: bool = False, repo: str | None = None,
+               source_dir: Path | None = None) -> tuple[routine.Run, str, list[str]]:
     """(the digest's own record, the message, the configured channels it could not send on)."""
     now = time.time() if now is None else now
     since = now - WINDOW_S
     run = routine.begin(project, NAME, dry_run=dry_run, repo=repo)
     runs = records(project, since)
     run.sources.append({"name": "records", "status": "ok", "detail": f"{len(runs)} since the cut-off"})
-    text = routine.redact(message(runs, since))
+    delivery = ""
+    if source_dir is not None:
+        from dkify import delivery_observation
+
+        delivery = "\n" + delivery_observation.observe(run, project, source_dir, now)
+    text = routine.redact(message(runs, since, bool(run.findings)) + delivery)
     channels = [str(c) for c in config.get(config.load(project)[0], "notify.channels", []) or []]
     unknown = [c for c in channels if c not in CHANNELS]
     for c in channels:
@@ -90,8 +98,10 @@ def run_digest(project: Path, now: float | None = None, dry_run: bool = False, r
 
 
 def cmd(project: Path, args: argparse.Namespace) -> int:
-    run, text, unknown = run_digest(project, dry_run=args.dry_run, repo=args.repo)
+    folder = getattr(args, "source_dir", None)
+    run, text, unknown = run_digest(project, dry_run=args.dry_run, repo=args.repo,
+                                    source_dir=Path(folder) if folder is not None else None)
     emit.result({**run.record(), "message": text}, text)
     for c in unknown:
         emit.warn(f"[notify] channel {c!r} is unknown; the only channel is {', '.join(CHANNELS)}")
-    return 1 if unknown else 0
+    return 1 if unknown or run.findings else 0
