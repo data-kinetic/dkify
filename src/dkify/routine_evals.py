@@ -101,16 +101,15 @@ def decide(exp: dict, suite: dict, rows: list[dict], now: float) -> tuple[str, s
     """(new state, reason) for a running experiment, or None while it is still undecided. Only the experiment's own
     rows count (`own_rows`); still inconclusive once its `budget_usd` is spent, it fails."""
     rows = own_rows(exp, suite, rows)
-    result = evals.compare(suite, rows, str(suite.get("baseline")), str(exp.get("variant")))
-    metric = str(exp.get("metric") or result["primary"])
+    metric = str(exp.get("metric") or evals.primary(suite))
+    result = evals.compare(suite, rows, str(suite.get("baseline")), str(exp.get("variant")),
+                           promotion=(metric, float(exp.get("margin") or 0)))
     m = result["metrics"].get(metric)
     if result["verdict"] == "worse":
         return "failed", f"worse than {suite.get('baseline')} on {suite['name']}: {result['why']}"
     if result["verdict"] == "better" and m is not None:
-        gain = m["delta"] if m["direction"] == "higher" else -m["delta"]
-        if gain >= float(exp.get("margin") or 0):
-            return "graduated", (f"{metric} {m['mean_a']} → {m['mean_b']} on {result['cases']} case(s) of "
-                                 f"{suite['name']}, past the margin {exp.get('margin')}")
+        return "graduated", (f"{metric} {m['mean_a']} → {m['mean_b']} on {m['n']} case(s) of "
+                             f"{suite['name']}, met the margin {exp.get('margin')}")
     budget = float(exp.get("budget_usd") or 0)
     spent = spent_on(exp, rows)
     if budget > 0 and spent >= budget:

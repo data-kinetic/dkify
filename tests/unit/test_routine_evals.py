@@ -133,3 +133,41 @@ def test_an_inconclusive_experiment_fails_once_its_budget_is_spent(project):
     spent = [{**r, "metrics": {**r["metrics"], "cost_usd": 0.4}} for r in same]
     decision = routine_evals.decide(exp, suite, base + spent, time.time())
     assert decision[0] == "failed" and "budget" in decision[1]
+
+
+@pytest.mark.parametrize("problem", ["one_pair", "missing", "flat", "nan", "infinite", "missing_guard"])
+def test_graduation_needs_the_deciding_metric_and_guards_on_the_same_cases(project, problem):
+    make_suite(project)
+    suite = evals.load_suite(project, "golden")
+    suite["metrics"]["latency"] = "lower"
+    exp = {"path": "001-v.toml", "variant": "v", "metric": "latency", "margin": 0, "deadline": "2099-01-01"}
+    rows = [row(f"c{i}", variant, score, run=run) for i in range(4)
+            for variant, score, run in (("base", 0.7, "base"), ("v", 0.8, "exp-001-v-test"))]
+    for r in rows:
+        r["metrics"]["latency"] = 100 if r["variant"] == "base" else 90
+    assert routine_evals.decide(exp, suite, rows, 0)[0] == "graduated"
+    if problem == "missing_guard":
+        del rows[1]["metrics"]["cost_usd"]  # still at min_cases, but a different cohort
+    elif problem == "nan":
+        rows[1]["metrics"]["cost_usd"] = float("nan")
+    elif problem == "infinite":
+        rows[1]["metrics"]["latency"] = -float("inf")
+    else:
+        for r in rows[1::2]:
+            if problem == "flat":
+                r["metrics"]["latency"] = 100
+            elif problem == "missing" or r["case"] != "c0":
+                del r["metrics"]["latency"]
+    assert routine_evals.decide(exp, suite, rows, 0) is None
+    expired = {**exp, "deadline": "2000-01-01"}
+    assert routine_evals.decide(expired, suite, rows, time.time())[0] == "failed"
+
+
+def test_deciding_margin_is_checked_before_display_rounding(project):
+    make_suite(project)
+    suite = evals.load_suite(project, "golden")
+    exp = {"path": "001-v.toml", "variant": "v", "metric": "accuracy", "margin": 0.05, "deadline": "2099-01-01"}
+    base = [row(f"c{i}", "base", 0.8) for i in range(3)]
+    for score, promote in [(0.8499999, False), (0.85, True), (0.8500001, True)]:
+        candidate = [row(f"c{i}", "v", score, run="exp-001-v-test") for i in range(3)]
+        assert (routine_evals.decide(exp, suite, base + candidate, 0) is not None) == promote

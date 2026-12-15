@@ -269,7 +269,8 @@ def _mean(values: list[float]) -> float:
     return sum(values) / len(values) if values else 0.0
 
 
-def compare(suite: dict, rows: list[dict], a: str, b: str) -> dict:
+def compare(suite: dict, rows: list[dict], a: str, b: str, *,
+            promotion: tuple[str, float] | None = None) -> dict:
     """Variant b against variant a on the cases both have. Pure: the same rows give the same answer everywhere."""
     left, right = latest_by_case(rows, a), latest_by_case(rows, b)
     cases = sorted(set(left) & set(right))
@@ -277,6 +278,9 @@ def compare(suite: dict, rows: list[dict], a: str, b: str) -> dict:
     threshold = suite.get("max_regression") or {}
     first = primary(suite)
     per_metric, worse, improved = {}, [], False
+    gate, margin = promotion or ("", 0.0)
+    clears_margin = False
+    incomplete = []
     for metric, direction in metrics.items():
         pairs = [(left[c]["metrics"][metric], right[c]["metrics"][metric]) for c in cases
                  if metric in left[c]["metrics"] and metric in right[c]["metrics"]]
@@ -285,6 +289,14 @@ def compare(suite: dict, rows: list[dict], a: str, b: str) -> dict:
         bad = -delta if direction == "higher" else delta  # how far b moved the wrong way
         scale = abs(mean_a) if mean_a else 1.0
         regressed = metric in threshold and bad / scale > float(threshold[metric])
+        if promotion and (metric in (first, gate) or metric in threshold):
+            # A promotion compares the same cohort throughout. A metric missing on a slow
+            # case must not make that case disappear just from the latency comparison.
+            if len(pairs) != len(cases) or not all(map(math.isfinite, (mean_a, mean_b, delta))):
+                incomplete.append(metric)
+            if metric == gate:
+                # Compare before display rounding, allowing floating-point noise at equality.
+                clears_margin = bad < 0 and (-bad >= margin or math.isclose(-bad, margin, rel_tol=1e-12))
         if regressed:
             worse.append(metric)
         if metric == first and delta and bad < 0:
@@ -300,6 +312,10 @@ def compare(suite: dict, rows: list[dict], a: str, b: str) -> dict:
         verdict, why = "inconclusive", "fewer than min_cases measured pairs for: " + ", ".join(short)
     elif worse:
         verdict, why = "worse", "regressed past max_regression: " + ", ".join(worse)
+    elif promotion and (gate not in metrics or incomplete):
+        verdict, why = "inconclusive", "incomplete promotion evidence for " + ", ".join(incomplete or [gate])
+    elif promotion and not clears_margin:
+        verdict, why = "inconclusive", f"{gate} did not improve enough for promotion"
     elif improved:
         verdict, why = "better", f"{first} improved and nothing regressed"
     else:
