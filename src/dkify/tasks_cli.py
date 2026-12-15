@@ -124,20 +124,23 @@ def _tasks(args, project: Path, feature_dir: Path, view) -> int:
     payload = {**view.as_dict(), "unverified": [{"run": r, "tasks": t} for r, t, _ in held],
                "merge_unverified": merged}
     if getattr(args, "execution", False):
-        from dkify import config, state
+        from dkify import config, state, taskrun
 
+        opened = sorted(taskrun.open_tasks(project))
         cap = config.choice(config.load(project)[0], "swarm.max_workers", 4) or 4
         workers, manual = swarm.worker_wave(view, view.ids(state.RUNNABLE))
         active = [m["run"] for m in swarm.manifests(project)
                   if m.get("feature") == view.feature and m.get("status") in ("prepared", "kept")]
-        blocked = bool(active or held or merged or view.graph.cycles() or cap < 1)
+        blocked = bool(opened or active or held or merged or view.graph.cycles() or cap < 1)
         waves = [] if blocked else view.graph.waves(cap, landed=view.landed, pending=set(workers))[0]
         wave = waves[0] if waves else []
         payload["execution"] = {"schema": "dk.execution.v1", "max_workers": cap, "worker_wave": wave,
-                                "human": manual, "active_runs": active, "held": view.ids(state.HELD),
+                                "human": manual, "open_tasks": opened, "active_runs": active, "held": view.ids(state.HELD),
                                 "awaiting": view.ids(state.AWAITING), "cycles": view.graph.cycles(),
                                 "recovery_runs": [r for r, _, _ in held]}
         human += f"\nworker wave (cap {cap}): {', '.join(wave) or 'none'}; human: {', '.join(manual) or 'none'}"
+        if opened:
+            human += f"\nopen in this checkout: {', '.join(opened)} — verify or abandon before preparing a wave"
     emit.result(payload, human)
     return 0
 

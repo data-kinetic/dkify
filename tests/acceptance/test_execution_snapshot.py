@@ -10,3 +10,12 @@ def test_snapshot_holds_busy_wave_and_separates_operators(tmp_path):
     prepared = repo.result("swarm", "prepare", "--task", "T002")
     active = repo.result("tasks", "--execution")["execution"]
     assert active["worker_wave"] == [] and active["active_runs"] == [prepared["run"]]
+
+
+def test_open_local_task_holds_the_entire_worker_wave(tmp_path):
+    repo = make_repo(tmp_path, TWO_WAVES)
+    repo.dk("task", "begin", "T001", expect=0)
+    snapshot = repo.result("tasks", "--execution")["execution"]
+    assert snapshot["worker_wave"] == []
+    assert snapshot["open_tasks"] == ["T001"]
+    repo.dk("swarm", "prepare", expect=2)
