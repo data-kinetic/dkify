@@ -293,3 +293,88 @@ def test_a_batch_is_a_chain_of_runs_each_built_on_the_previous_entrys_head(proje
     assert "each entry's base is the previous entry's head" in result["metrics"]["group_size_mean"]["method"]
     assert result["groups"][:4] == [{"base": "b1" * 20, "runs": [5001, 5002], "prs": [101, 102]}, {"base": "b2" * 20, "runs": [5003, 5004], "prs": [103, 104]},
                                     {"base": "b3" * 20, "runs": [5005], "prs": [104]}, {"base": "b4" * 20, "runs": [5006], "prs": [105]}], "the recorded groups stand"
+
+
+def test_an_active_queue_run_never_contributes_proof_timing_or_fetches_artifacts(project: Path) -> None:
+    path = Path(os.environ["CI_REVIEW_SCENARIO"])
+    source = json.loads(path.read_text())
+    runs = next(value for key, value in source["calls"].items() if "merge_group" in key)
+    runs[0].update(status="in_progress", conclusion=None)
+    path.write_text(json.dumps(source))
+    result = metrics(project)
+    assert 5001 not in result["metrics"]["proof_p50"]["inputs"]
+    assert not any("/runs/5001/artifacts" in call for call in calls())
+    attention = {item["run"]: item for item in result["proof_attention"]}
+    assert attention[5001]["state"] == "pending"
+    assert attention[5003]["jobs"] == ["clean-proof"]
+    assert attention[5006]["state"] == "missing_receipt"
+    assert attention[5006]["pr_merged_in_window"]
+    assert 5002 not in attention
+    assert "run 5006" in ci_review.render_queue(result)
+
+
+@pytest.mark.parametrize("problem", ["wrong_name", "wrong_run", "wrong_repo", "wrong_head", "duplicate",
+                                     "expired", "wrong_file", "incomplete_listing"])
+def test_only_the_queue_runs_own_receipt_counts(project: Path, problem: str) -> None:
+    path = Path(os.environ["CI_REVIEW_SCENARIO"])
+    source = json.loads(path.read_text())
+    responses = source["calls"]
+    listing = responses["api repos/data-kinetic/dk/actions/runs/5001/artifacts"]
+    artifact = listing["artifacts"][0]
+    files = responses["api repos/data-kinetic/dk/actions/artifacts/50010/zip"]["__zip__"]
+    receipt = files["proof-receipt.json"]
+    if problem == "wrong_name":
+        artifact["name"] = "proof-receipt-other"
+    elif problem == "wrong_run":
+        receipt["run_id"] = 5010
+    elif problem == "wrong_repo":
+        receipt["repository"] = "elsewhere/dk"
+    elif problem == "wrong_head":
+        receipt["head_sha"] = "a" * 40
+    elif problem == "duplicate":
+        listing["artifacts"].append(dict(artifact))
+        listing["total_count"] = 2
+    elif problem == "expired":
+        artifact["expired"] = True
+    elif problem == "wrong_file":
+        files["other.json"] = files.pop("proof-receipt.json")
+    else:
+        listing["total_count"] = 2
+    path.write_text(json.dumps(source))
+    result = metrics(project)
+    assert result["metrics"]["proof_p50"]["inputs"] == [5002, 5003, 5005]
+    assert 5001 in result["no_receipt"]
+
+
+def test_malformed_skips_and_failed_runs_cannot_disappear_from_the_report():
+    run = {"id": 11, "status": "completed", "conclusion": "success", "pr": 12}
+    jobs = [{"job": name, "selected": True, "result": "success"} for name in ("clean-proof", "compat", "docker")]
+    receipt = {11: {"jobs": jobs}}
+    assert ci_review.proof_attention([run], receipt, set()) == []
+    jobs[-1].update(selected=False, result="skipped")
+    assert ci_review.proof_attention([run], receipt, set())[0]["jobs"] == ["docker"]
+    jobs[-1]["reason"] = "no matching paths"
+    assert ci_review.proof_attention([run], receipt, set()) == []
+    assert ci_review.proof_attention([{**run, "conclusion": "failure"}], receipt, set())[0]["state"] == "run_unsuccessful"
+    jobs[-1]["job"] = "compat"
+    assert ci_review.proof_attention([run], receipt, set())[0]["state"] == "invalid_jobs"
+
+
+@pytest.mark.parametrize("damaged", [True, False])
+def test_corrupt_or_oversized_archives_are_unusable(monkeypatch, damaged):
+    import io
+    import zipfile
+
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+        name = "proof-receipt.json"
+        document = {"repository": "org/repo", "run_id": 51, "event": "merge_group", "head_sha": "b" * 40}
+        bundle.writestr(name, json.dumps(document) + (" " * (1024 * 1024) if not damaged else ""))
+    data = bytearray(archive.getvalue())
+    if damaged:
+        data[30 + len(name)] = 7  # invalid DEFLATE block in an otherwise readable zip
+    item = {"id": 92, "name": "proof-receipt-" + document["head_sha"], "expired": False}
+    monkeypatch.setattr(ci_review, "gh_json", lambda *args: {"total_count": 1, "artifacts": [item]})
+    monkeypatch.setattr(ci_review, "gh_bytes", lambda *args: bytes(data))
+    run = {"id": 51, "head": document["head_sha"], "status": "completed"}
+    assert ci_review.receipt("org/repo", run) is None

@@ -170,23 +170,79 @@ def receipt(repo: str, run: dict) -> dict | None:
     import io
     import json
     import zipfile
+    import zlib
 
+    if run["status"] != "completed" or not run["head"]:
+        return None
     listing = gh_json("api", f"repos/{repo}/actions/runs/{run['id']}/artifacts")
     artifacts = listing.get("artifacts") if isinstance(listing, dict) else None
-    chosen = next((a for a in artifacts or [] if isinstance(a, dict) and str(a.get("name") or "").startswith(RECEIPT)
-                   and not a.get("expired")), None)
-    if chosen is None or chosen.get("id") is None:
+    if not isinstance(artifacts, list) or listing.get("total_count") != len(artifacts):
         return None
+    matches = [a for a in artifacts if isinstance(a, dict) and a.get("name") == RECEIPT + run["head"]
+               and a.get("expired") is False]
+    if len(matches) != 1 or type(matches[0].get("id")) is not int:
+        return None
+    chosen = matches[0]
     body = gh_bytes("api", f"repos/{repo}/actions/artifacts/{chosen['id']}/zip")
     if not body:
         return None
     try:
         with zipfile.ZipFile(io.BytesIO(body)) as bundle:
-            name = next(n for n in bundle.namelist() if n.endswith(".json"))
-            document = json.loads(bundle.read(name).decode("utf-8", errors="replace"))
-    except (zipfile.BadZipFile, StopIteration, ValueError):
+            if bundle.namelist() != ["proof-receipt.json"]:
+                return None
+            info = bundle.getinfo("proof-receipt.json")
+            if info.file_size > 1024 * 1024 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                return None
+            document = json.loads(bundle.read(info).decode("utf-8"))
+    except (zipfile.BadZipFile, zlib.error, ValueError, RuntimeError, EOFError, RecursionError):
         return None
-    return document if isinstance(document, dict) else None
+    if not isinstance(document, dict) or type(document.get("run_id")) is not int:
+        return None
+    identity = (document.get("repository"), document["run_id"], document.get("event"), document.get("head_sha"))
+    if identity != (repo, run["id"], "merge_group", run["head"]):
+        return None
+    return document
+
+
+def proof_attention(runs: list[dict], receipts: dict, merged: set[int]) -> list[dict]:
+    """Operational signals only. The publisher independently validates eligibility and the full receipt."""
+    attention = []
+    for run in runs:
+        doc = receipts[run["id"]]
+        failed = []
+        if run["status"] != "completed":
+            state = "pending"
+        elif doc is None:
+            state = "missing_receipt"
+        else:
+            jobs = doc.get("jobs")
+            expected = {"clean-proof", "compat", "docker"}
+            if not isinstance(jobs, list) or len(jobs) != len(expected) or not all(
+                isinstance(j, dict) and isinstance(j.get("job"), str) for j in jobs
+            ) or {j["job"] for j in jobs} != expected:
+                state = "invalid_jobs"
+            else:
+                failed = sorted(j["job"] for j in jobs if not (
+                    (j.get("selected") is True and j.get("result") == "success" and j.get("reason") is None) or
+                    (j.get("selected") is False and j.get("result") == "skipped" and
+                     isinstance(j.get("reason"), str) and j["reason"].strip())
+                ))
+                if not failed and run["conclusion"] == "success":
+                    continue
+                state = "unproven_jobs" if failed else "run_unsuccessful"
+        attention.append({"run": run["id"], "pr": run["pr"], "pr_merged_in_window": run["pr"] in merged,
+                          "state": state, "jobs": failed})
+    return attention
+
+
+def proof_lines(result: dict) -> list[str]:
+    lines = []
+    for item in result.get("proof_attention", []):
+        pr = f"#{item['pr']}" if item["pr"] is not None else "unmapped PR"
+        suffix = " (PR merged in window)" if item["pr_merged_in_window"] else ""
+        jobs = " " + ", ".join(item["jobs"]) if item["jobs"] else ""
+        lines.append(f"{pr}{suffix} · run {item['run']} · {item['state']}{jobs}")
+    return lines
 
 
 def queue_entry(repo: str, pr: int) -> dict:
@@ -307,6 +363,7 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
     entries = {pr: queue_entry(repo, pr) for pr in sorted({run["pr"] for run in runs if run["pr"] is not None})}
 
     waits, landing_runs = [], []
+    merged_prs: set[int] = set()
     for pr, entry in entries.items():
         merged = entry["merged"]
         if merged is None or not (start <= merged < end):
@@ -314,6 +371,7 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
         own = [run for run in runs if run["pr"] == pr]
         landing = next((run for run in reversed(own) if run["conclusion"] == "success"), own[-1])
         landing_runs.append(landing["id"])
+        merged_prs.add(pr)
         wait = seconds(entry["added"], merged)
         if wait is not None:
             waits.append(wait)
@@ -346,12 +404,13 @@ def queue(project: Path, *, since: str = "7d", now: datetime | None = None) -> d
         metric("landings_per_hour", "unmeasured" if unreadable else round(len(landing_runs) / hours, 3), "PRs/h", since, landing_runs,
                "PRs with a `merged` timeline event in the window, over the window's hours"),
         metric("proof_p50", percentile(list(proofs.values()), 0.5) if proofs else "unmeasured", "s", since, list(proofs),
-               "queue run createdAt → updatedAt, only for runs whose proof-receipt artifact exists; nearest rank"),
+               "queue run createdAt → updatedAt, completed runs with a matching proof receipt, including failed runs; nearest rank"),
         metric("proof_p95", percentile(list(proofs.values()), 0.95) if proofs else "unmeasured", "s", since, list(proofs),
-               "queue run createdAt → updatedAt, only for runs whose proof-receipt artifact exists; nearest rank"),
+               "queue run createdAt → updatedAt, completed runs with a matching proof receipt, including failed runs; nearest rank"),
     ]
     return {"schema": "dk.ci-queue.v1", "repository": repo, "window": window, "runs": ids, "groups": groups,
             "heads": {str(run["id"]): run["head"] for run in runs},
+            "proof_attention": proof_attention(runs, receipts, merged_prs),
             "red_entries": red, "rebuilds": rebuilds, "no_receipt": no_receipt,
             "unreadable_timelines": unreadable, "notes": notes,
             "metrics": {row["name"]: row for row in rows}}
@@ -364,6 +423,7 @@ def render_queue(result: dict) -> str:
     for name, row in result["metrics"].items():
         inputs = ", ".join(str(i) for i in row["inputs"]) or "—"
         lines.append(f"  {name.ljust(width)}  {str(row['value']).rjust(10)} {row['unit']:<8} runs {inputs}")
+    lines.extend(f"  {line}" for line in proof_lines(result))
     if result["no_receipt"]:
         lines.append(f"  no receipt: {', '.join(str(i) for i in result['no_receipt'])} (counted for wait and group size, not for proof timing)")
     if result["red_entries"]:
@@ -939,6 +999,9 @@ def render_report(data: dict) -> str:
     if data.get("notes"):
         out += [f"Notes: {' · '.join(data['notes'])}", ""]
     out += ["## Metrics", "", metrics_table(data), ""]
+    attention = proof_lines(data.get("queue") or {})
+    if attention:
+        out += ["### Queue proof requiring attention", "", *(f"- {line}" for line in attention), ""]
     out += ["### Flakes", ""]
     if data.get("flakes"):
         out += [f"- `{f['name']}` on `{f['commit'][:12]}`: " + ", ".join(f"run {rid} {outcome}" for rid, outcome in f["outcomes"].items())

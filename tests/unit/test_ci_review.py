@@ -564,3 +564,11 @@ def test_the_reports_group_rows_carry_the_batch_method(project: Project) -> None
     data = ci_review.review(project.root, since="7d", now=NOW)
     for name in ("group_size_mean", "group_size_max"):
         assert "previous entry's head" in data["metrics"][name]["method"] and "sharing one base" in data["metrics"][name]["method"]
+
+
+def test_report_distinguishes_merged_pr_from_missing_proof(project: Project) -> None:
+    data = ci_review.review(project.root, since="7d", now=NOW)
+    report = section(ci_review.render_report(data), "### Queue proof requiring attention")
+    assert "#105" in report and "run 5006" in report and "missing_receipt" in report
+    assert "clean-proof" in report and "run 5003" in report
+    assert "run 5002" not in report
