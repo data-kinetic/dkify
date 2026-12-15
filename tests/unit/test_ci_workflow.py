@@ -112,6 +112,21 @@ def test_the_budget_lane_uses_the_slack_it_defines(jobs):
     assert "test:timing" in str(step["run"])
 
 
+def test_dkify_replays_surface_skips_and_slow_phases(jobs):
+    """Preserve the failure and error summary when showing skips. Profile only the replay lanes."""
+    root = WORKFLOW.parents[2]
+    clean = json.loads((root / "package.json").read_text())["scripts"]["check:replay:py"]
+    commands = [clean.split("&&", 1)[0]]
+    for job in ("replay-py", "replay-rest"):
+        commands.append(next(line for step in jobs[job]["steps"] for line in step.get("run", "").splitlines()
+                             if "--package dkify pytest" in line))
+    for command in commands:
+        assert '-m "not timing"' in command
+        assert {"-rfEs", "--durations=10", "--durations-min=1"} <= set(command.split())
+    timing = next(step for step in jobs["docker"]["steps"] if "test:timing" in step.get("run", ""))
+    assert timing["env"].get("PYTEST_ADDOPTS") == "-rfEs"
+
+
 def test_the_receipt_job_runs_on_the_queue_whatever_the_proofs_did(jobs):
     """`always()`: a failed or cancelled proof must still produce the receipt the publisher refuses on."""
     receipt = jobs["receipt"]
