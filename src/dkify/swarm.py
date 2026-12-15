@@ -618,14 +618,18 @@ def seed_lane(project: Path, m: dict, wt: Path) -> dict[str, int]:
     if not src.is_dir() or src == dst:
         return {}
     offsets: dict[str, int] = {}
+    cursor = {}
     dst.mkdir(parents=True, exist_ok=True)
     for name in ("tasks.jsonl", "events.jsonl"):
         origin = src / name
         if origin.is_file():
-            (dst / name).write_bytes(origin.read_bytes())
-            offsets[name] = len(origin.read_text(encoding="utf-8", errors="replace").split("\n")[:-1])
+            data = origin.read_bytes()
+            end = data.rfind(b"\n") + 1
+            (dst / name).write_bytes(data[:end])
+            offsets[name] = data.count(b"\n")
+            cursor[name] = end
     if offsets:
-        runlog.write_json(dst / m["run"] / "seed.json", offsets)
+        runlog.write_json(dst / m["run"] / "seed.json", {"bytes": cursor})
     return offsets
 
 
@@ -636,6 +640,7 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
     if not src.is_dir():
         return
     dst = runlog.runs_dir(project)
+    dst.mkdir(parents=True, exist_ok=True)
     marker = dst / m["run"] / tid / "mirror.json"
     offsets = json.loads(marker.read_text()) if marker.is_file() else {}
     if not offsets:  # #942: the lane was seeded from the lead, so the seed's length is where its own lines start
@@ -656,17 +661,29 @@ def mirror(project: Path, m: dict, tid: str, wt: Path) -> None:
                                 copy_function=_copy_quiet, symlinks=True)  # #847: a link stays a link in the mirror
             except OSError as exc:
                 raise SwarmError(f"{tid}: evidence copy failed, retaining worktree: {exc}") from exc
+    cursor = offsets.get("bytes", {})
     for name in ("tasks.jsonl", "events.jsonl"):
         path = src / name
         if not path.is_file():
             continue
-        lines = path.read_text(encoding="utf-8").split("\n")[:-1]  # complete lines only: a torn tail waits
-        fresh = lines[offsets.get(name, 0):]
-        if fresh:
-            with (dst / name).open("a", encoding="utf-8") as fh:
-                fh.write("\n".join(fresh) + "\n")
-        offsets[name] = len(lines)
-    runlog.write_json(marker, offsets)
+        with path.open("rb") as reader:
+            if name not in cursor:  # migrate legacy line-count markers once
+                for _ in range(offsets.get(name, 0)):
+                    if not reader.readline().endswith(b"\n"):
+                        raise SwarmError(f"{tid}: truncated {name}")
+                cursor[name] = reader.tell()
+            if reader.seek(0, 2) < cursor[name]:
+                raise SwarmError(f"{tid}: truncated {name}")
+            reader.seek(cursor[name])
+            data = reader.read()
+        end = data.rfind(b"\n") + 1
+        if end:
+            with (dst / name).open("ab") as writer:
+                writer.write(data[:end])
+                writer.flush()
+                os.fsync(writer.fileno())
+            cursor[name] += end
+    runlog.write_json(marker, {"bytes": cursor})
 
 
 def remove_worktree(project: Path, m: dict, tid: str, wt: Path) -> tuple[bool, str]:

@@ -97,6 +97,7 @@ class GateResult:
     signature: str | None = None
     command: str = ""
     tail: str = ""
+    metrics: dict = field(default_factory=dict)
 
     @property
     def passed(self) -> bool:
@@ -106,6 +107,8 @@ class GateResult:
         """The dk.task-attempt.v1 `gates[]` entry (plus additive detail)."""
         out = {"name": self.name, "exit": self.exit, "passed": self.passed, "ms": self.ms, "log": self.log,
                "outcome": self.outcome, "command": redact(self.command)}
+        if self.metrics:
+            out["metrics"] = self.metrics
         if self.reason:
             out["reason"] = self.reason
         if self.env_category:
@@ -444,12 +447,14 @@ def task_run(project: Path, cfg: dict, context: dict[str, str]):
         finally:
             try:
                 if command := section.get("teardown"):
+                    teardown_start = time.monotonic()
                     code, out, err, late = _spawn(command, project, gate_env(project, context),
                                                   section.get("teardown_timeout_s") or 120)
                     log = runlog.run_dir(project, context["DK_RUN_ID"]) / "teardown.log"
                     log.write_text(redact(f"$ {command}\n# exit {code}\n{out}{err}"), encoding="utf-8")
                     emit.event("task.teardown", f"  teardown {'TIMEOUT' if late else f'exit {code}'} → "
-                               f"{log.relative_to(project)}", run_id=context["DK_RUN_ID"], exit=code, timed_out=late)
+                               f"{log.relative_to(project)}", run_id=context["DK_RUN_ID"], exit=code, timed_out=late,
+                               ms=round((time.monotonic() - teardown_start) * 1000))
             except proc.Signalled as exc:
                 emit.event("task.teardown", f"  teardown INTERRUPTED by {exc.name}", run_id=context["DK_RUN_ID"],
                            exit=-exc.signum, interrupted=exc.name)
@@ -480,6 +485,13 @@ def budget_env(env: dict, workers: int) -> dict:
 def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None, env: dict,
             cfg: dict) -> GateResult:
     """Run a single gate and write its full, redacted log. `changed=None` means git failed."""
+    metrics = {}
+    result = _run_measured(project, gate, run_id, changed, env, cfg, metrics)
+    result.metrics = metrics
+    return result
+
+
+def _run_measured(project, gate, run_id, changed, env, cfg, metrics) -> GateResult:
     from dkify import budget
 
     command = gate.run
@@ -488,17 +500,23 @@ def run_one(project: Path, gate: Gate, *, run_id: str, changed: list[str] | None
             return GateResult(gate.name, "fail", None, 0, None, command=command,
                               reason="git could not list the changed files; refusing green")
         files = affected(project, changed) if gate.changed_only == "affected" else relevant(project, gate, changed)
+        if gate.changed_only == "affected":
+            metrics["selection"] = "full_no_mapping" if files is None else "affected"
         if files == []:
             scope = "any changed file" if gate.changed_only is True else " ".join(gate.changed_only or [])
             return GateResult(gate.name, "skipped", None, 0, None, command=command,
                               reason=f"no changed file matches {scope}")
         quoted = " ".join(shlex.quote(f) for f in files or [])  # None: a change with no test of its own, the whole gate
         command = command.replace("{files}", quoted) if "{files}" in command else f"{command} {quoted}".rstrip()
+    metrics.update(requested=gate.workers or budget.size(cfg), granted=0)
+    waiting = started = time.monotonic()
     try:
         with budget.hold(cfg, gate.name, gate.workers, env) as workers:
             started = time.monotonic()  # the wait for a slot is not the gate's time
+            metrics.update(wait_ms=round((started - waiting) * 1000, 3), granted=int(workers))
             code, out, err, timed_out = _spawn(command, project, budget_env(env, workers), gate.timeout_s)
     except TimeoutError as exc:
+        metrics["wait_ms"] = round((time.monotonic() - waiting) * 1000, 3)
         return GateResult(gate.name, "unavailable", None, 0, None, command=command, reason=f"{gate.name}: {exc}",
                           env_category="gate_budget", signature="no free slot in the machine's gate budget")
     except proc.Signalled as exc:  # its group is gone; not a pass, and never a silent nothing
