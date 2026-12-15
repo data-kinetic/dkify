@@ -303,14 +303,14 @@ def run_evals(project: Path, repo: str, source_dir: Path | None = None, dry_run:
         graduations: dict[str, tuple[str, str]] = {}  # experiment path -> (suite path, the variant that won)
         for exp in evals.experiments(project):
             stem = Path(exp["path"]).stem
-            problems = evals.check_experiment(exp)
+            suite = suites.get(str(exp.get("suite")))
+            problems = evals.check_experiment(exp, suite=suite)
             if problems:
                 found.append(routine_file.finding(f"eval-check-{stem}", "bug", f"experiment {stem} fails its check",
                                                   "evals", "\n".join(problems)))
                 continue
             if exp.get("state") != "running":
                 continue
-            suite = suites.get(str(exp.get("suite")))
             if suite is None:
                 run.sources.append({"name": f"experiment:{stem}", "status": "unavailable", "detail": "no-suite"})
                 continue

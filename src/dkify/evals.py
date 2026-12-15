@@ -151,13 +151,18 @@ def experiments(project: Path) -> list[dict]:
     return out
 
 
-def check_experiment(exp: dict) -> list[str]:
+def check_experiment(exp: dict, *, suite: dict | None = None) -> list[str]:
     """What makes this experiment unable to fail, or nothing."""
     problems = [f"no {key}" for key in EXPERIMENT_KEYS if exp.get(key) in (None, "", {}, [])]
     if exp.get("state") and exp["state"] not in STATES:
         problems.append(f"state is one of {', '.join(STATES)}")
     if exp.get("state") in ("failed", "shelved", "graduated") and not exp.get("reason"):
         problems.append(f"a {exp['state']} experiment carries its reason")
+    # Proposals may introduce new metrics. Historical decisions used the suite as it was then.
+    if not problems and exp["state"] == "running" and suite is not None:
+        metric = exp["metric"]
+        if not isinstance(metric, str) or metric not in (suite.get("metrics") or {}):
+            problems.append(f"suite {suite['name']} does not declare deciding metric {metric!r}")
     for key in ("margin", "budget_usd"):
         value = exp.get(key)
         if value is None or value == "":
@@ -469,11 +474,14 @@ def _dispatch(project: Path, args: argparse.Namespace) -> int:
     if a == "check":
         names = [args.name] if args.name else suites(project)
         report = {"suites": {}, "experiments": {}}
+        loaded = {}
         for name in names:
-            report["suites"][name] = check_suite(project, load_suite(project, name))
+            loaded[name] = load_suite(project, name)
+            report["suites"][name] = check_suite(project, loaded[name])
         if not args.name:
             for exp in experiments(project):
-                report["experiments"][exp["path"]] = check_experiment(exp)
+                suite = loaded.get(str(exp.get("suite")))
+                report["experiments"][exp["path"]] = check_experiment(exp, suite=suite)
         bad = {k: v for part in report.values() for k, v in part.items() if v}
         human = "\n".join([f"{k}: " + ("; ".join(v) if v else "pass") for part in report.values()
                            for k, v in part.items()]) or "no suites"
