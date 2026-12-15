@@ -115,7 +115,7 @@ def _shape(sf: stage.StageFile | None) -> int | None:
     return current.number
 
 
-def _landed_on_hold(project: Path, name: str, sf: stage.StageFile) -> bool:
+def _landed_on_hold(project: Path, name: str, brief: str, sf: stage.StageFile) -> bool:
     """Verify closed stages and check the next stage in the same default-branch snapshot."""
     if not any(s.closed for s in sf.stages):
         return False
@@ -124,7 +124,19 @@ def _landed_on_hold(project: Path, name: str, sf: stage.StageFile) -> bool:
         return [(s.number, s.title, s.closed) for s in plan.stages]
 
     branch = intent_sweep.default_branch(project)
-    text = branch and paths.git(project, "show", f"{branch}:./.dk/specs/{name}/{stage.FILE}")
+    # Resolve both regular files together. A moving ref must not mix two plans.
+    folder = f".dk/specs/{name}"
+    spec, status = f"{folder}/spec.md", f"{folder}/{stage.FILE}"
+    tree = branch and paths.git(project, "ls-tree", "-z", branch, "--", spec, status)
+    blobs = {}
+    for entry in (tree or "").split("\0"):
+        header, _, path = entry.partition("\t")
+        if header.startswith(("100644 blob ", "100755 blob ")):
+            blobs[path] = header.split()[-1]
+    linked = spec in blobs and paths.git(project, "cat-file", "blob", blobs[spec])
+    if not linked or intent_sweep.spec_brief(linked.split("\n")) != brief:
+        raise Refused(f"spec for {name} does not confirm {brief} on the default branch")
+    text = status in blobs and paths.git(project, "cat-file", "blob", blobs[status])
     if text:
         landed = stage.parse_text(text)
         pointer = _shape(landed)
@@ -189,7 +201,7 @@ def _select(project: Path, record: dict, requested: str | None) -> dict:
             sf, pointer, digest = _plan(project, item.path, name, report.states)
             if pointer is None or sf.stage(pointer).glyph in HOLD:
                 continue
-            if _landed_on_hold(project, name, sf):
+            if _landed_on_hold(project, name, item.path.name, sf):
                 continue
             record.update(feature=name, intent=item.id, brief=item.path.name, stage=pointer, rounds=0, digest=digest)
             _issue(project, record)
@@ -228,7 +240,7 @@ def build(project: Path, *, feature: str | None = None, claim: str | None = None
             sf, pointer = _current(project, record)
             if pointer is not None and not expired and (claim is None or pointer == record["stage"]):
                 raise Refused("build lane occupied, use --claim after stage closure")
-            if _landed_on_hold(project, name, sf):
+            if _landed_on_hold(project, name, record["brief"], sf):
                 raise Refused(f"stage {pointer} of {name} is on hold on the default branch")
             if not expired:
                 _check_owner(project, record, record["claim"])

@@ -384,3 +384,89 @@ def test_only_expired_owner_can_release_broken_plan_to_blocker(root, tmp_path, m
     with pytest.raises(factory.Refused):
         lane.report(root, live["claim"], 1, reason="stale")
     assert lane.status(root)["blockers"] == {FIRST: "missing stage"}
+
+
+@pytest.mark.parametrize("change", ["missing", "other", "renamed", "body", "symlink"])
+def test_completion_requires_the_same_landed_brief(root, change):
+    held = lane.build(root)
+    saved = lane._file(root).read_bytes()
+    folder = root / ".dk/specs" / FIRST
+    plan = folder / "spec.md"
+    original = plan.read_text()
+    status = folder / "stage-status.md"
+    status.write_text(status.read_text().replace("planned", "done").replace("⏳", "✅"))
+    plan.unlink()
+    if change == "other":
+        plan.write_text(original.replace("021-land-step", "020-retained-feature-integrity"))
+    elif change == "renamed":
+        plan.write_text(original.replace("021-land-step", "021-unrelated"))
+    elif change == "body":
+        plan.write_text("## Examples\n" + original)
+    elif change == "symlink":
+        plan.symlink_to("**Input**: .dk/intents/021-land-step.md")
+    git(root, "add", ".dk/specs")
+    git(root, "commit", "-qm", "close without the claimed brief")
+    plan.unlink(missing_ok=True)
+    plan.write_text(original)
+    with pytest.raises(factory.Refused, match="default branch"):
+        lane.build(root, claim=held["claim"])
+    assert lane._file(root).read_bytes() == saved
+
+    plan.write_text(original.replace("**Input**:", "**Intent**:") + "Updated description\n")
+    git(root, "add", ".dk/specs")
+    git(root, "commit", "-qm", "restore the link with updated prose")
+    plan.write_text(original)
+    assert FIRST in lane.build(root, claim=held["claim"])["completed"]
+
+
+@pytest.mark.parametrize("action", ["select", "advance", "resume"])
+def test_first_closure_cannot_authorize_a_different_intent(root, monkeypatch, action):
+    path = two_stages(root)
+    held = lane.build(root) if action != "select" else None
+    plan = path.with_name("spec.md")
+    original = plan.read_text()
+    plan.write_text(original.replace("021-land-step", "020-retained-feature-integrity"))
+    land_first(root, path, "⏳")
+    plan.write_text(original)
+    if action == "resume":
+        monkeypatch.setattr(lane.time, "time", lambda: held["expires"] + 1)
+    file = lane._file(root)
+    saved = file.read_bytes() if file.exists() else None
+    with pytest.raises(factory.Refused, match="default branch"):
+        if action == "select":
+            lane.build(root, feature=FIRST)
+        elif action == "advance":
+            lane.build(root, claim=held["claim"])
+        else:
+            lane.build(root, resume=FIRST)
+    assert (file.read_bytes() if file.exists() else None) == saved
+
+
+def test_handoff_cannot_mix_two_default_branch_snapshots(root, monkeypatch):
+    path = two_stages(root)
+    held = lane.build(root)
+    saved = lane._file(root).read_bytes()
+    git(root, "add", ".dk/specs")
+    git(root, "commit", "-qm", "correct intent but first stage still open")
+    plan = path.with_name("spec.md")
+    original = plan.read_text()
+    path.write_text(path.read_text().replace("planned", "in-progress")
+                    .replace("pointer**: Stage 1", "pointer**: Stage 2").replace("Build ⏳", "Build ✅"))
+    read = lane.paths.git
+    moved = False
+
+    def move_after_lookup(project, *args, **kwargs):
+        nonlocal moved
+        value = read(project, *args, **kwargs)
+        if args[0] == "ls-tree" and not moved:
+            moved = True
+            plan.write_text(original.replace("021-land-step", "020-retained-feature-integrity"))
+            git(root, "add", ".dk/specs")
+            git(root, "commit", "-qm", "closed first stage but for a different intent")
+            plan.write_text(original)
+        return value
+
+    monkeypatch.setattr(lane.paths, "git", move_after_lookup)
+    with pytest.raises(factory.Refused, match="default branch"):
+        lane.build(root, claim=held["claim"])
+    assert moved and lane._file(root).read_bytes() == saved

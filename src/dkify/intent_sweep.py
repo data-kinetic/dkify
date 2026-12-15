@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cached_property
@@ -453,6 +454,18 @@ def pr_state(project: Path, number: int) -> str | None:
     return out.decode(errors="replace").strip() if code == 0 else None
 
 
+def spec_brief(lines: Iterable[str]) -> str | None:
+    """Read the first explicit intent link in a feature header."""
+    for line in lines:
+        if line.startswith("## "):
+            break
+        if not line.startswith(("**Input**:", "**Intent**:")):
+            continue
+        if match := re.search(r"(?<![\w.-])\.dk/intents/([0-9]{3,}-[a-z0-9-]+\.md)\b", line):
+            return match[1]
+    return None
+
+
 def spec_links(project: Path) -> dict[str, list[str]]:
     """Index explicit input headers once. Body examples and incidental references do not claim a brief."""
     from dkify import features
@@ -463,14 +476,8 @@ def spec_links(project: Path) -> dict[str, list[str]]:
         if not spec.is_file() or spec.is_symlink() or spec.parent.is_symlink():
             continue
         with spec.open(encoding="utf-8", errors="replace") as stream:
-            for line in stream:
-                if line.startswith("## "):
-                    break
-                if not line.startswith(("**Input**:", "**Intent**:")):
-                    continue
-                if match := re.search(r"(?<![\w.-])\.dk/intents/([0-9]{3,}-[a-z0-9-]+\.md)\b", line):
-                    links.setdefault(match[1], []).append(name)
-                    break
+            if brief := spec_brief(stream):
+                links.setdefault(brief, []).append(name)
     return links
 
 
