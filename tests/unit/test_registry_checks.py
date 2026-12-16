@@ -50,8 +50,9 @@ def github(monkeypatch):
         calls.append(path)
         if path.startswith("repos/org/two/"):
             return 1, b"", b"private fixture error", False
+        if path.startswith("repos/org/one/commits/") and path.count("/") == 4:
+            return 0, json.dumps(commit).encode(), b"", False
         body = {
-            "repos/org/one/commits/release%2Ftest": commit,
             f"repos/org/one/commits/{SHA}/check-runs?per_page=100": listing,
             f"repos/org/one/commits/{SHA}/status?per_page=100": status,
         }[path]
@@ -59,6 +60,29 @@ def github(monkeypatch):
 
     monkeypatch.setattr(proc, "run", fake)
     return commit, listing, status, calls
+
+
+@pytest.mark.parametrize("ref", [SHA, SHA.upper(), "main", "v1.0", "deadbeef"])
+def test_matching_pin_or_named_ref_uses_resolved_sha(github, ref):
+    row = replace(ROW, declaration={**ROW.declaration, "ref": ref})
+    result = checks.report([row])
+    assert result["ok"] and result["tenants"][0]["sha"] == SHA
+    assert github[-1] == [
+        f"repos/org/one/commits/{ref}",
+        f"repos/org/one/commits/{SHA}/check-runs?per_page=100",
+        f"repos/org/one/commits/{SHA}/status?per_page=100",
+    ]
+
+
+@pytest.mark.parametrize("pin", ["a" * 40, "A" * 40])
+def test_wrong_commit_for_pin_stops_before_checks(github, pin):
+    row = replace(ROW, declaration={**ROW.declaration, "ref": pin})
+    result = checks.report([row])
+    assert not result["ok"]
+    assert result["tenants"][0]["problems"] == ["incomplete_or_mismatched"]
+    assert result["tenants"][0]["sha"] is None
+    assert github[-1] == [f"repos/org/one/commits/{pin}"]
+    assert SHA not in json.dumps(result) and "private" not in json.dumps(result)
 
 
 def test_sha_pinning_and_isolation(github):
@@ -73,6 +97,7 @@ def test_sha_pinning_and_isolation(github):
     two, one = result["tenants"]
     assert two["problems"] == ["unavailable"]
     assert one["sha"] == SHA and not one["problems"] and one["passed"] == 1
+    assert "repos/org/one/commits/release%2Ftest" in github[-1]
     assert len(github[-1]) == 4
     assert "private" not in json.dumps(result)
 

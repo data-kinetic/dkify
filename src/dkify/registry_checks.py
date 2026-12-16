@@ -68,8 +68,10 @@ def observe(row: tenants.Row) -> dict:
     try:
         commit = read(f"{root}/commits/{quote(ref, safe='')}")
         sha = commit["sha"]
-        if not re.fullmatch("[0-9a-f]{40}", sha) or not same_url(
-            commit["url"], f"{base}/commits/{sha}"
+        if (
+            not re.fullmatch("[0-9a-f]{40}", sha)
+            or not same_url(commit["url"], f"{base}/commits/{sha}")
+            or (re.fullmatch("[0-9a-fA-F]{40}", ref) and sha != ref.lower())
         ):
             raise ValueError
         result["sha"] = sha
