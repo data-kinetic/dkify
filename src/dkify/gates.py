@@ -246,9 +246,10 @@ def lane_gates(cfg: dict, gates: list[Gate]) -> list[Gate]:
     return picked or gates
 
 
-def verify_timeout_ms(cfg: dict, gates: list[Gate], wait: bool = True) -> int:
+def verify_timeout_ms(cfg: dict, gates: list[Gate], wait: bool = True, *, cap: bool = True) -> int:
     """The shell-tool timeout for `task verify` (#666): every gate's timeout_s, one wait for the gate budget, each plugin
-    gate, the teardown and a minute for dkify itself, capped at TOOL_TIMEOUT_MS. `wait=False`: the run alone, uncapped."""
+    gate, the teardown and a minute for dkify itself, capped at TOOL_TIMEOUT_MS. `wait=False` returns the run alone.
+    `cap=False` includes the budget wait without applying an agent shell limit to a direct service subprocess."""
     from dkify import config
 
     def num(key: str, default: float) -> float:
@@ -257,7 +258,11 @@ def verify_timeout_ms(cfg: dict, gates: list[Gate], wait: bool = True) -> int:
 
     run = (sum(g.timeout_s for g in gates) + 60 + num("plugin_timeout_s", 300) * len(config.get(cfg, "gates.plugins") or [])
            + (num("teardown_timeout_s", 120) if config.get(cfg, "gates.teardown") else 0))
-    return int(min((run + num("budget_timeout_s", 3600)) * 1000, TOOL_TIMEOUT_MS)) if wait else int(run * 1000)
+    if not wait:
+        return int(run * 1000)
+    # A trusted foreground verifier has its own deadline and no agent shell tool cap.
+    total = int((run + num("budget_timeout_s", 3600)) * 1000)
+    return min(total, TOOL_TIMEOUT_MS) if cap else total
 
 
 # ----------------------------------------------------------------------------- redaction and capture
@@ -712,7 +717,8 @@ def cmd_list(args) -> int:
                   "`dkify task verify` is moved to the background, and its result is read with `dkify task wait`. Set "
                   "[gates] lane (e.g. [\"typecheck\", \"test:changed\"]) to bring a lane's verify under the cap")
     emit.result({"preset": chosen, "gates": [g.as_dict() for g in gates], "verify_timeout_ms": capped,
-                 "verify_timeout_required_ms": required})
+                 "verify_timeout_required_ms": required,
+                 "verify_timeout_uncapped_ms": verify_timeout_ms(cfg, gates, cap=False)})
     return 0
 
 

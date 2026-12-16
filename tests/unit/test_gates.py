@@ -291,6 +291,7 @@ def test_lane_gates_pick_named_gates_and_scope_them_to_changed_files() -> None: 
 def test_verify_timeout_sums_the_gates_and_is_capped_at_the_tool_limit() -> None:  # #666
     two = [gates.Gate("a", "true", timeout_s=100), gates.Gate("b", "true", timeout_s=200)]
     assert gates.verify_timeout_ms({}, two) == 600_000  # the default budget wait (3600 s) alone passes the cap
+    assert gates.verify_timeout_ms({}, two, cap=False) == 3_960_000
     cfg = {"gates": {"budget_timeout_s": 30, "plugins": ["jev"], "plugin_timeout_s": 50, "teardown": "x",
                      "teardown_timeout_s": 10}}
     assert gates.verify_timeout_ms(cfg, two) == (100 + 200 + 30 + 50 + 10 + 60) * 1000
