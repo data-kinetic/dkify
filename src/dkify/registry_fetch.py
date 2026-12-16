@@ -5,6 +5,7 @@ read it at — so there is no second authored copy that can drift from the tenan
 This command is the only part that touches the network, and it caches by `repo@ref`: a ref resolves
 once, and the render that follows is a pure local read whose bytes depend on the ref alone.
 
+Named refs use shallow clones. For full commit IDs only the named declaration is cached.
 Tenant repos are private, so the clone authenticates the way every other read in dkify does: the
 user's own git helpers first, then `gh auth git-credential`, which reads `GH_TOKEN` — never a token
 in a URL or an argument. A failed clone names the row and the ref; git's own stderr is classified
@@ -16,7 +17,9 @@ and dropped, because a credential helper can print a token into it ([NOLOG]).
 
 from __future__ import annotations
 
+import re
 import shutil
+import tempfile
 from pathlib import Path
 
 from dkify import config, emit, gitsrc, proc, tenants
@@ -59,8 +62,52 @@ def checkout_root(project: Path, cfg: dict, row: tenants.Row) -> Path:
     return cache / f"{where.get('repo', row.repo)}@{where.get('ref', 'main')}"
 
 
+def _pinned_bytes(row: tenants.Row, sha: str, path: str) -> bytes:
+    """Read the exact file without checking out the tenant or following links."""
+    source = gitsrc.Source(row.repo, source_url(row.repo))
+    with gitsrc.scratch("declaration") as tmp:
+        repo = gitsrc.fetch_commit(source, sha, tmp / "repo")
+        # fetch_commit also accepts an annotated tag that peels to a commit.
+        kind = gitsrc.repo_git(repo, ["cat-file", "-t", sha], "cat-file")
+        if kind.stdout.strip() != b"commit":
+            raise tenants.Precondition(f"row {row.id}: declaration pin is not a commit")
+        entry = gitsrc.repo_git(repo, ["ls-tree", "-z", sha, "--", path], "ls-tree")
+        meta, _, name = entry.stdout.partition(b"\t")
+        if name != path.encode() + b"\0" or not meta.startswith((b"100644 blob ", b"100755 blob ")):
+            raise tenants.Precondition(f"row {row.id}: expected a regular declaration file at {sha}")
+        data = gitsrc.read_blob(repo, sha, path)
+        if data is None:
+            raise tenants.Precondition(f"row {row.id}: missing declaration at {sha}")
+        return data
+
+
+def _cache_pin(project: Path, cfg: dict, row: tenants.Row, sha: str) -> None:
+    """Publish one complete file. Other rows may share the same repo and commit."""
+    path = Path((row.declaration or {})["path"]).as_posix()
+    dest = tenants.declaration_path(project, cfg, row)
+    try:
+        relative = dest.relative_to(project)
+        if any(part.lower() in {"..", ".git"} for part in relative.parts):
+            raise tenants.Precondition(f"row {row.id}: invalid declaration cache path")
+        current = project
+        for part in relative.parts:
+            current = current / part
+            if current.is_symlink():
+                raise tenants.Precondition(f"row {row.id}: linked declaration cache path")
+        data = _pinned_bytes(row, sha, path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=dest.parent) as staging:
+            staged = Path(staging) / "declaration"
+            staged.write_bytes(data)
+            staged.replace(dest)
+    except (OSError, ValueError, gitsrc.SourceError):
+        raise tenants.Precondition(
+            f"row {row.id}: cannot cache the declaration from {row.repo}@{sha}"
+        ) from None
+
+
 def sync(project: Path, cfg: dict, *, only: str | None = None) -> list[str]:
-    """Clone each named ref into its checkout root; returns the directories written."""
+    """Cache the selected declarations and return the directories written."""
     loaded, findings = tenants.rows(project, cfg)
     if findings:
         raise tenants.Precondition(
@@ -77,6 +124,10 @@ def sync(project: Path, cfg: dict, *, only: str | None = None) -> list[str]:
                 f"row {row.id}: the declaration's repo {where.get('repo')!r} is not "
                 f"the row's {row.repo!r}")
         target = checkout_root(project, cfg, row)
+        if re.fullmatch("[0-9a-fA-F]{40}", where["ref"]):
+            _cache_pin(project, cfg, row, where["ref"].lower())
+            written.append(str(target.relative_to(project)))
+            continue
         if target.exists():
             shutil.rmtree(target)
         target.parent.mkdir(parents=True, exist_ok=True)
