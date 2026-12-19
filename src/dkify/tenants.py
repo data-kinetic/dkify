@@ -50,7 +50,7 @@ class Precondition(Exception):
 class Row:
     id: str
     repo: str
-    doppler_project: str
+    doppler_project: str | None  # hub-k3s only, until it retires (intent 054); None on every other target
     namespace: str
     target: str
     verdict_policy: str
@@ -59,6 +59,7 @@ class Row:
     store: str
     declaration: dict[str, str] | None = None
     doppler_config: str = "prd"
+    sops: str | None = None  # `secrets/<target>/<namespace>` in data-kinetic/dk-infra-10g, decrypted by cmp-sops-pq
 
 
 @dataclass(frozen=True)
@@ -104,7 +105,10 @@ def rows(project: Path, cfg: dict) -> tuple[list[Row], list[Finding]]:
     out: list[Row] = []
     seen: dict[str, dict[str, str]] = {"id": {}, "namespace": {}, "doppler_project": {}}
     for index, raw in enumerate(doc.get("tenants", [])):
+        findings += secrets_findings(index, raw)
         for name, taken in seen.items():
+            if raw.get(name) is None:
+                continue  # a SOPS row has no Doppler project to share
             previous = taken.get(raw[name])
             if previous is not None:
                 label = "Doppler project" if name == "doppler_project" else name
@@ -113,15 +117,57 @@ def rows(project: Path, cfg: dict) -> tuple[list[Row], list[Finding]]:
                                         f"one tenant per {label}"))
             taken.setdefault(raw[name], raw["id"])
         out.append(Row(
-            id=raw["id"], repo=raw["repo"], doppler_project=raw["doppler_project"],
+            id=raw["id"], repo=raw["repo"], doppler_project=raw.get("doppler_project"),
             namespace=raw["namespace"], target=raw["target"], verdict_policy=raw["verdict_policy"],
             domain=raw.get("domain") or f"{raw['id']}.{DEFAULT_DOMAIN_SUFFIX}",
             declaration=raw.get("declaration"),
             cluster=config.get(cfg, "registry.cluster") or "",
             store=config.get(cfg, "registry.store") or "",
             doppler_config=raw.get("doppler_config") or "prd",
+            sops=(raw.get("secrets") or {}).get("sops"),
         ))
+    if findings:
+        return [], findings
     return out, findings
+
+
+# The one target that still reads Doppler, through External Secrets, until intent 054 retires it. Every other
+# target names a PQ SOPS folder in data-kinetic/dk-infra-10g that Argo's `cmp-sops-pq` sidecar decrypts.
+DOPPLER_TARGET = "hub"
+
+
+def sops_folder(target: str, namespace: str) -> str:
+    """Where a tenant's encrypted Secrets live in data-kinetic/dk-infra-10g: one folder per cluster and namespace."""
+    return f"secrets/{target}/{namespace}"
+
+
+def secrets_findings(index: int, raw: dict) -> list[Finding]:
+    """A row names exactly one secrets source: Doppler on `hub` only, a SOPS folder everywhere else (intent 928)."""
+    at = f"/tenants/{index}"
+    doppler = "doppler_project" in raw or "doppler_config" in raw
+    sops = (raw.get("secrets") or {}).get("sops")
+    target, namespace = raw["target"], raw["namespace"]
+    if doppler and sops:
+        return [Finding(raw["id"], "registry.secrets", f"{at}/secrets",
+                        "the row names a Doppler project and a SOPS folder: one secrets source per row")]
+    if doppler and target != DOPPLER_TARGET:
+        return [Finding(raw["id"], "registry.doppler_project", f"{at}/doppler_project",
+                        f"Doppler is read on {DOPPLER_TARGET!r} only, until it retires: a {target!r} tenant "
+                        f"names secrets.sops: {sops_folder(target, namespace)}")]
+    if doppler and "doppler_project" not in raw:
+        return [Finding(raw["id"], "registry.doppler_project", f"{at}/doppler_project", "is required")]
+    if not doppler and target == DOPPLER_TARGET:
+        return [Finding(raw["id"], "registry.doppler_project", f"{at}/doppler_project",
+                        f"{DOPPLER_TARGET!r} has no SOPS decryption: a hub tenant names its Doppler project "
+                        f"until it moves to a SOPS cluster")]
+    if not doppler and sops is None:
+        return [Finding(raw["id"], "registry.secrets", f"{at}/secrets",
+                        f"is required: name the SOPS folder {sops_folder(target, namespace)}")]
+    if sops is not None and sops != sops_folder(target, namespace):
+        return [Finding(raw["id"], "registry.secrets", f"{at}/secrets/sops",
+                        f"is not {sops_folder(target, namespace)}: a tenant's Secrets live in the folder "
+                        f"of its own cluster and namespace")]
+    return []
 
 
 def field_name(pointer: str) -> str:
@@ -256,7 +302,8 @@ def core_objects(row: Row, decl: dict) -> dict[str, dict]:
                 ],
                 "namespaceResourceWhitelist": [
                     {"group": "", "kind": "*"},
-                    {"group": "external-secrets.io", "kind": "ExternalSecret"},
+                    # External Secrets runs on hub-k3s only; a SOPS tenant's Secrets are plain Secrets after decrypt.
+                    *([{"group": "external-secrets.io", "kind": "ExternalSecret"}] if row.sops is None else []),
                     {"group": "postgresql.cnpg.io", "kind": "Database"},
                     {"group": "traefik.io", "kind": "IngressRoute"},
                 ],
@@ -353,6 +400,7 @@ def plan(project: Path, cfg: dict, *, only: str | None = None) -> Plan:
     warnings: list[Finding] = []
     for row in chosen:
         decl_findings += request_findings(row, decls[row.id])
+        decl_findings += tenant_secrets.refusals(row, decls[row.id])
         warnings += kind_warnings(row, decls[row.id])
     decl_findings += tenant_db.refusals(tenant_rows, decls,
                                        tenant_db.allowlist(project, cfg)["provides"])

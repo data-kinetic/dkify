@@ -681,3 +681,49 @@ def test_two_rows_render_two_homes_two_databases_and_their_own_routes(tmp_path):
 
 
 
+
+
+def sops_tenant(root: Path, decl_edit=lambda text: text) -> None:
+    """Add a third row on a SOPS cluster, `af`, with a PQ SOPS folder and a declaration that asks for one host only."""
+    with (root / "registry" / "tenants.yaml").open("a", encoding="utf-8") as handle:
+        handle.write("  - id: af\n    repo: data-kinetic/af\n    namespace: dk-af\n    target: edge\n"
+                     "    verdict_policy: stage\n    secrets:\n      sops: secrets/edge/dk-af\n"
+                     "    declaration:\n      repo: data-kinetic/af\n      path: .dk/app.toml\n      ref: main\n")
+    text = cached(root, "bl").read_text(encoding="utf-8").replace('name = "bl"', 'name = "af"', 1)
+    text = text.split('[[requests]]\nkind = "bucket"')[0]
+    place = cached(root, "af")
+    place.parent.mkdir(parents=True, exist_ok=True)
+    place.write_text(decl_edit(text), encoding="utf-8")
+
+
+def test_a_sops_row_renders_no_store_and_no_external_secret(tmp_path):
+    """Intent 928 W1: a SOPS row renders its home with no SecretStore and no ExternalSecret, and the hub rows
+    render the same bytes they did without it."""
+    root = project(tmp_path)
+    before = tenants.plan(root, settings(root))
+    sops_tenant(root)
+    built = tenants.plan(root, settings(root))
+    assert not built.findings, built.findings
+    af = {name.rsplit("/", 1)[-1]: data for name, data in built.files.items() if "/tenants/af/" in name}
+    assert set(af) == {"namespace.yaml", "appproject.yaml", "certificate.yaml", "route.yaml",
+                       "kustomization.yaml"}
+    for name, data in af.items():
+        assert b"external-secrets.io" not in data and b"doppler" not in data.lower(), name
+    whitelist = yaml.safe_load(af["appproject.yaml"])["spec"]["namespaceResourceWhitelist"]
+    assert {"group": "external-secrets.io", "kind": "ExternalSecret"} not in whitelist
+    hub = {name: data for name, data in built.files.items() if "/tenants/af/" not in name}
+    assert hub == before.files
+
+
+@pytest.mark.parametrize(("edit", "pointer"), [
+    (lambda text: text + '\n[[requests]]\nkind = "bucket"\nname = "weights"\nreason = "weights"\n',
+     "/requests/1/kind"),
+    (lambda text: text + '\n[[database.needs]]\nname = "af"\n\n[database.needs.role_identifiers]\n'
+                         'owner = "af_migrator"\nruntime = "af_runtime"\n', "/database/needs"),
+])
+def test_a_sops_row_asking_for_a_store_delivered_credential_is_refused(tmp_path, edit, pointer):
+    root = project(tmp_path)
+    sops_tenant(root, lambda text: edit(text.split("[[database.needs]]")[0]))
+    built = tenants.plan(root, settings(root))
+    assert [(f.tenant, f.rule, f.pointer) for f in built.findings] == [("af", "secrets.sops", pointer)]
+    assert not built.files
