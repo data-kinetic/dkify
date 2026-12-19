@@ -222,3 +222,65 @@ def test_a_doppler_config_that_is_not_a_config_name_is_refused(tmp_path: Path) -
     assert [(finding.rule, finding.pointer) for finding in findings] == [
         ("registry.doppler_config", "/tenants/0/doppler_config"),
     ]
+
+
+# Intent 928: a tenant off the hub names its PQ SOPS folder in data-kinetic/dk-infra-10g, never a Doppler project.
+EDGE_ROW = (
+    "  - id: acme\n"
+    "    repo: data-kinetic/acme\n"
+    "    namespace: dk-acme\n"
+    "    target: edge\n"
+    "    verdict_policy: stage\n"
+)
+
+
+def load_rows(tmp_path: Path, text: str) -> tuple[list[tenants.Row], list[tenants.Finding]]:
+    (tmp_path / "registry").mkdir(exist_ok=True)
+    (tmp_path / "registry" / "tenants.yaml").write_text("tenants:\n" + text, encoding="utf-8")
+    (tmp_path / "registry" / "tenants.schema.json").write_bytes(SCHEMA.read_bytes())
+    return tenants.rows(tmp_path, config.load(tmp_path)[0])
+
+
+def test_an_edge_row_names_its_sops_folder_and_no_doppler_project(tmp_path: Path) -> None:
+    text = EDGE_ROW + "    secrets:\n      sops: secrets/edge/dk-acme\n"
+    loaded, findings = load_rows(tmp_path, text)
+    assert not findings, findings
+    assert loaded[0].sops == "secrets/edge/dk-acme"
+    assert loaded[0].doppler_project is None
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    Draft202012Validator(schema).validate(yaml.safe_load("tenants:\n" + text))
+
+
+@pytest.mark.parametrize(("extra", "rule", "pointer"), [
+    ("    doppler_project: dk-acme\n", "registry.doppler_project", "/tenants/0/doppler_project"),
+    ("    doppler_config: prd\n    secrets:\n      sops: secrets/edge/dk-acme\n",
+     "registry.secrets", "/tenants/0/secrets"),
+    ("", "registry.secrets", "/tenants/0/secrets"),
+    ("    secrets:\n      sops: secrets/edge/dk-other\n", "registry.secrets", "/tenants/0/secrets/sops"),
+])
+def test_an_edge_row_without_its_own_sops_folder_is_refused(
+        tmp_path: Path, extra: str, rule: str, pointer: str) -> None:
+    loaded, findings = load_rows(tmp_path, EDGE_ROW + extra)
+    assert not loaded
+    assert [(finding.rule, finding.pointer) for finding in findings] == [(rule, pointer)]
+    if "dk-other" not in extra:  # the folder naming another namespace is the one rule the schema cannot state
+        schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+        doc = yaml.safe_load("tenants:\n" + EDGE_ROW + extra)
+        assert list(Draft202012Validator(schema).iter_errors(doc))
+
+
+def test_a_hub_row_still_needs_its_doppler_project_until_hub_retires(tmp_path: Path) -> None:
+    text = ("  - id: acme\n    repo: data-kinetic/acme\n    namespace: dk-acme\n    target: hub\n"
+            "    verdict_policy: stage\n    secrets:\n      sops: secrets/hub/dk-acme\n")
+    loaded, findings = load_rows(tmp_path, text)
+    assert not loaded
+    assert [(finding.rule, finding.pointer) for finding in findings] == [
+        ("registry.doppler_project", "/tenants/0/doppler_project")]
+
+
+def test_no_row_outside_hub_names_doppler() -> None:
+    """Doppler stays on the hub's rows until intent 054 retires it, and goes nowhere else."""
+    for row in rows():
+        if row["target"] != "hub":
+            assert not {"doppler_project", "doppler_config"} & set(row), row["id"]
+            assert row["secrets"]["sops"] == f"secrets/{row['target']}/{row['namespace']}", row["id"]
