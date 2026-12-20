@@ -292,6 +292,27 @@ def test_set_with_commit_lands_on_a_new_branch(app, fake_sops, monkeypatch):
     assert "set app-db password" in git(custody, "log", "-1", "--format=%s")
 
 
+def test_commit_refuses_a_dirty_index_before_touching_the_file(app, fake_sops, monkeypatch):
+    _, custody = app
+    git(custody, "init", "-q")
+    git(custody, "add", "-A")
+    git(custody, "commit", "-qm", "seed")
+    (custody / "unrelated.txt").write_text("staged\n")
+    git(custody, "add", "unrelated.txt")
+    monkeypatch.setattr(sys, "stdin", Stdin(VALUE.encode()))
+    assert run("secrets", "set", "--custody", str(custody), "--commit", "app-stage", "app-db", "password") == 2
+    assert not fake_sops.exists() or calls(fake_sops) == []
+    assert git(custody, "log", "-1", "--format=%s").strip() == "seed"
+
+
+def test_inventory_in_json_mode_is_one_result_line(app, capsys):
+    _, custody = app
+    assert run("--json", "secrets", "inventory", "--custody", str(custody)) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0])["schema"] == "dk.secrets-inventory.v1"
+
+
 def test_rotate_runs_sops_rotate_in_place(app, fake_sops):
     _, custody = app
     assert run("secrets", "rotate", "--custody", str(custody), "app-prd", "app-db") == 0
@@ -314,6 +335,7 @@ def test_request_dry_run_names_the_key_and_never_a_value(app, capsys):
     assert result["repo"] == "acme/custody"
     assert "API_TOKEN" in result["title"] and "secrets/edge/app-prd/" in result["body"]
     assert "Never paste the value" in result["body"]
+    assert "--target edge --commit" in result["body"]
 
 
 def test_request_without_a_repo_is_a_usage_error(app):

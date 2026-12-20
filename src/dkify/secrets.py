@@ -177,7 +177,10 @@ def cmd_inventory(args: argparse.Namespace) -> int:
         emit.result({"ok": True, "path": store.INVENTORY, "changed": current != body},
                     f"{store.INVENTORY} {'written' if current != body else 'unchanged'}")
         return 0
-    sys.stdout.write(body)
+    if emit.JSON:  # --json keeps its one-event-per-line contract
+        emit.result(json.loads(body))
+    else:
+        sys.stdout.write(body)
     return 0
 
 
@@ -212,7 +215,7 @@ def cmd_request(args: argparse.Namespace) -> int:
         "Set it on a host with the operator key, value on stdin only:",
         "",
         "```",
-        f"dkify secrets set {args.namespace} {args.name} {args.key} --commit < /path/to/value",
+        f"dkify secrets set {args.namespace} {args.name} {args.key} --target {target} --commit < /path/to/value",
         "```",
         "",
         "Never paste the value into this issue.",
@@ -240,13 +243,32 @@ def _sops_env() -> dict[str, str]:
     return dict(os.environ)
 
 
+def _git(custody: Path, *argv: str) -> int:
+    """One git child as a session leader (`proc.run`): a timeout or ^C ends its hooks too, not git alone."""
+    from dkify import proc
+
+    code, _, _, timed_out = proc.run(["git", *argv], cwd=custody, timeout=120)
+    return 124 if timed_out else code
+
+
+def _index_clean(custody: Path) -> bool:
+    """True when nothing is staged in the custody checkout, so `--commit` records the Secret alone."""
+    code = _git(custody, "diff", "--cached", "--quiet")
+    if code == 0:
+        return True
+    why = "staged changes" if code == 1 else f"git exited {code}"
+    emit.event("error", f"the index in {custody} is not clean ({why}): commit or unstage them first, "
+                        "or drop --commit", log=False)
+    return False
+
+
 def _commit(custody: Path, path: Path, message: str) -> int:
     stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
     slug = path.name.removesuffix(".sops.yaml")
     branch = f"secrets/{path.parent.name}-{slug}-{stamp}"
-    for argv in (["switch", "-c", branch], ["add", "--", str(path.relative_to(custody))],
-                 ["commit", "-m", message]):
-        if paths.git(custody, *argv, timeout=120) is None:
+    rel = str(path.relative_to(custody))
+    for argv in (["switch", "-c", branch], ["add", "--", rel], ["commit", "-m", message, "--", rel]):
+        if _git(custody, *argv) != 0:
             emit.event("error", f"git {argv[0]} failed in {custody}", log=False)
             return 1
     emit.event("secrets.commit", f"committed on {branch}: push it and open the PR", branch=branch)
@@ -269,6 +291,8 @@ def _writable(args: argparse.Namespace) -> tuple[Path, Path, str] | None:
         if not pattern.match(value):
             emit.event("error", f"{what} {value!r} is not valid", log=False)
             return None
+    if getattr(args, "commit", False) and not _index_clean(custody):
+        return None
     return custody, _secret_file(custody, target, args.namespace, args.name), target
 
 
