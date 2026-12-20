@@ -1,6 +1,6 @@
 ---
 name: dk-secrets
-description: Work with this app's Kubernetes Secrets in its PQ SOPS custody repo — declare the Secrets and keys it reads, check them without decrypting, and ask a person for a value — never handling a value yourself.
+description: Declare and check this app's cluster Secrets by name, and ask a person for a value — never handle one yourself.
 argument-hint: "[declare | check | request <namespace> <name> <KEY> | operator]"
 ---
 
