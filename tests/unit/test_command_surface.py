@@ -16,7 +16,7 @@ SURFACE = (
     "factory", "feature", "feedback", "gates", "graph", "ground", "harness", "heal", "health", "hook", "init", "intent", "land", "model",
     "nudge", "onboard", "ops",
     "path",
-    "plugin", "preflight", "registry", "report", "routine", "setup", "stage", "swarm", "sync", "tag", "task", "tasks", "telemetry", "upgrade",
+    "plugin", "preflight", "registry", "report", "routine", "secrets", "setup", "stage", "swarm", "sync", "tag", "task", "tasks", "telemetry", "upgrade",
     "usage", "watch",
     "workflow",
 )

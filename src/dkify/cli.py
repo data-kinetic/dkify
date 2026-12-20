@@ -270,6 +270,7 @@ COMMAND_MODULES = (
     "app",             # app check (dkav3.app.v1, #792)
     "telemetry",       # telemetry check: a collector config against dk.telemetry.v1
     "registry",        # registry render: a tenant's row and declaration into infra/generated/tenants/
+    "secrets",         # secrets check|list|inventory|request|set|edit|rotate (intent 930)
     "report",          # report review|log|issue|prune, dashboard
     "watch",           # watch pr|ci|feature|session
     "land",            # land issues|pr: a feature's last step (feature 021)
@@ -306,6 +307,7 @@ COMMAND_MODULES_BY_VERB: dict[str, str] = {
     "app": "app",
     "telemetry": "telemetry",
     "registry": "registry",
+    "secrets": "secrets",
     "report": "report",
     "dashboard": "report",
     "watch": "watch",

@@ -232,6 +232,13 @@ codex_sandbox = "workspace-write"
 # A planning lane spans multiple CLI invocations. Expired owners cannot release a replacement.
 claim_ttl_s = 21600
 
+# `dkify secrets`: an app's Kubernetes Secrets, kept as PQ SOPS files in a custody repository (intent 930).
+[secrets]
+# The custody repository's local checkout, relative to the project or absolute; "" falls back to $DKIFY_SECRETS_CUSTODY. `check`, `list` and `inventory` read its secrets/ tree and never decrypt.
+custody = ""
+# The custody repository on GitHub (owner/name), where `dkify secrets request` opens an issue asking for a value; "" means pass --repo.
+repo = ""
+
 [routines]
 # The dk-routine-* skills this repo runs on a schedule (e.g. ["triage", "security"]). Empty: none is scheduled; a person may still run one by hand.
 enabled = []

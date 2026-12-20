@@ -26,6 +26,7 @@ CLI = {
     "intent": {"create", "check", "split", "submit", "sweep", "status"},
     "factory": {"plan", "status", "build", "round", "block", "clear"},
     "ground": {"status"},
+    "secrets": {"check", "list", "inventory", "request", "set", "edit", "rotate"},
     "model": {"init", "render", "show"},
     "gates": {"list", "run"},
     "path": None,
@@ -57,6 +58,7 @@ KNOWN_DK = (
     ".dk/config.toml", ".dk/config.local.toml", ".dk/dkify.lock",
     ".dk/memory/", ".dk/memory/principles.md", ".dk/memory/decisions.md",
     ".dk/memory/lessons.md", ".dk/memory/attribution.md", ".dk/memory/constitution.md",
+    ".dk/secrets.toml",  # an app's own declaration (dkify secrets), written by /dk-secrets, not by init
     ".dk/specs/", ".dk/intents/", ".dk/plans/",
 )
 KNOWN_DK_PREFIXES = (".dk/evals/", ".dk/ground/", ".dk/model/", ".dk/runs/", ".dk/overrides/", ".dk/intents/NNN-", ".dk/intents/STATUS.md",  # written by `intent status --write`
