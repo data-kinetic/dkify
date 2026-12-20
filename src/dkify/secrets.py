@@ -4,7 +4,7 @@ Agents and CI run the read-only verbs; they never decrypt:
 
     dkify secrets check                  # .dk/secrets.toml against the custody tree; exit 1 on a finding
     dkify secrets list [--namespace NS]  # what the custody tree holds: names, keys, age, flags
-    dkify secrets inventory --write      # in the custody repo: secrets/inventory.json, value-free
+    dkify secrets inventory --write      # in the custody repo: .dk/secrets-inventory.json, value-free
     dkify secrets request NS NAME KEY    # ask the custody repo's owners for a value (an issue; never the value)
 
 The person who holds the operator key runs the writing verbs on a custody checkout. A value only ever arrives on
@@ -169,6 +169,7 @@ def cmd_inventory(args: argparse.Namespace) -> int:
         return 0 if ok else 1
     if args.write:
         if current != body:
+            out.parent.mkdir(parents=True, exist_ok=True)
             tmp = out.with_suffix(".json.tmp")
             tmp.write_text(body, encoding="utf-8")
             os.replace(tmp, out)
@@ -396,11 +397,11 @@ def register(sub: argparse._SubParsersAction) -> None:
     ls.add_argument("--target", help="only this target folder under secrets/")
     ls.set_defaults(fn=cmd_list)
 
-    inv = s.add_parser("inventory", help="the custody tree's value-free inventory (secrets/inventory.json)")
+    inv = s.add_parser("inventory", help="the custody tree's value-free inventory (.dk/secrets-inventory.json)")
     custody(inv)
     mode = inv.add_mutually_exclusive_group()
-    mode.add_argument("--write", action="store_true", help="write secrets/inventory.json when it differs")
-    mode.add_argument("--check", action="store_true", help="exit 1 when secrets/inventory.json is stale")
+    mode.add_argument("--write", action="store_true", help="write .dk/secrets-inventory.json when it differs")
+    mode.add_argument("--check", action="store_true", help="exit 1 when .dk/secrets-inventory.json is stale")
     inv.set_defaults(fn=cmd_inventory)
 
     req = s.add_parser("request", help="open an issue in the custody repo asking for a value (never the value)")

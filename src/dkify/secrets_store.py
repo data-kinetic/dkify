@@ -28,7 +28,7 @@ from typing import Any
 
 SCHEMA = "dk.secrets.v1"
 MANIFEST = ".dk/secrets.toml"
-INVENTORY = "secrets/inventory.json"
+INVENTORY = ".dk/secrets-inventory.json"
 INVENTORY_SCHEMA = "dk.secrets-inventory.v1"
 PQ_PREFIX = "age1pq1"
 ENC_PREFIX = "ENC["
