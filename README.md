@@ -9,8 +9,8 @@ the result. It never writes your application code and never runs a nested agent 
 
 dkify is in beta on the 3.26 line. The source is licensed under [MIT](LICENSE), with the
 scaffold assets listed in [REUSE.toml](REUSE.toml) under [MIT-0](LICENSES/MIT-0.txt); see [Licensing](#license-and-contributions).
-The source is prepared for a public standalone repository; until the owner flips its
-visibility, the clone below needs repository access.
+The public standalone repository is [data-kinetic/dkify](https://github.com/data-kinetic/dkify);
+the clone below needs no repository access.
 
 ## What dkify does
 
