@@ -1,0 +1,41 @@
+# Copy to each source repository as .github/workflows/docs-dispatch.yml.
+# Pushes to the default branch notify dk-internal-docs, where Fumadocs Factory
+# opens a draft PR for documentation updates.
+name: Docs Factory dispatch
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', '**.mdx', '**.lock', '**-lock.*', '**/package.json']
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check DOCS_TOKEN
+        id: token
+        env:
+          DOCS_TOKEN: ${{ secrets.DOCS_TOKEN }}
+        run: |
+          if [ -n "$DOCS_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=docs-dispatch::DOCS_TOKEN is not set; skipping Fumadocs Factory dispatch."
+          fi
+
+      - name: Dispatch docs-factory
+        if: steps.token.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_TOKEN }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          gh api repos/data-kinetic/dk-internal-docs/dispatches \
+            -f event_type=docs-factory \
+            -f "client_payload[repository]=$GITHUB_REPOSITORY" \
+            -f "client_payload[before]=$BEFORE" \
+            -f "client_payload[after]=$AFTER"
