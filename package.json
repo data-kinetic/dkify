@@ -1,7 +1,7 @@
 {
   "name": "@dk/dkify",
   "private": true,
-  "version": "3.26.1",
+  "version": "3.26.2",
   "description": "Turborepo wrapper for dkify (uv workspace member, imported by subtree); not a Node package. The hub's gates run dkify's own suite through it; dkify's own CI (its .github/) is the source of its wall-clock budgets.",
   "scripts": {
     "test": "uv run --frozen pytest -n auto -m \"not timing\" -x --verbosity=-1",

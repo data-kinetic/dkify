@@ -2,6 +2,10 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.26.2 (2026-12-23)
+
+- **Public open-source release and standalone publishing.** `publish-dkify` gained `sync_mode=1` to append a snapshot commit onto the clean orphan public `main`, fetching the public parent before `git commit-tree`. Standalone CI pins its actions and uses the repository's uv pin, and the dkify package is published under MIT/MIT-0 with a clean public history.
+
 ## 3.26.1 (2026-12-14)
 
 - **Standalone CI parity for `data-kinetic/dkify`.** Guarded monorepo-coupled tests (`test_ci_workflow.py`,
