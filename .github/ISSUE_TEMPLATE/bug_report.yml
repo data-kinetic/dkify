@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in dkify did not do what the documentation says.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include API keys, tokens, private keys, customer data or full transcripts. For a suspected
+        vulnerability, use the private route in [SECURITY.md](https://github.com/data-kinetic/dkify/blob/main/SECURITY.md)
+        instead of this form.
+  - type: input
+    id: version
+    attributes:
+      label: dkify version and commit
+      description: The output of `dkify --version`.
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Agent client
+      description: Claude Code, Codex, OMP, Antigravity, or none (CLI only), with its version.
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Operating system, Python version, and how dkify was installed (`install.sh`, `DKIFY_SOURCE`, a tag).
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence that shows the problem, with the commands and the project state it needs.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What the documentation or CLI help says should happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead, including the exit code and a redacted log excerpt.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: A related incident fingerprint (`dkify feedback list`), a config excerpt with secrets removed, or anything else useful.

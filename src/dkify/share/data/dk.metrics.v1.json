@@ -1,0 +1,109 @@
+{
+  "contract": "dk.metrics.v1",
+  "description": "The dk_* metric names a tenant may emit, and the labels each carries. Prometheus naming: a counter ends _total, a histogram says its unit in the name. Labels stay low-cardinality: `run_id` is the join key into dk.log.v1 and is never a label, because one series per run would melt the store. A series carries the run through its `service.name` and `dk.*` resource attributes; joining a run id to a sample is exemplar-based only where the backend and the collector both support it, and the pinned pipeline does not transport exemplars, so no sample carries one today.",
+  "join_key": "run_id",
+  "exemplar": {
+    "support": "optional",
+    "statement": "A metric series is required to carry the run through its service.name and dk.* resource attributes. Joining a run id to a sample is defined as exemplar-based only where the backend and the collector both support it; where they do not, the series is still valid and the run resolves through its logs (Loki) and its trace (Tempo).",
+    "upgrade_path": "Prometheus Remote Write 2.0 (protobuf_message = io.prometheus.write.v2.Request) with native histograms and created timestamps (NHCB) is where exemplars become transportable; re-open the requirement when that path is adopted."
+  },
+  "name_pattern": "^dk_[a-z][a-z0-9_]*$",
+  "metrics": [
+    {
+      "name": "dk_runs_total",
+      "instrument": "dk.runs",
+      "type": "counter",
+      "unit": "1",
+      "labels": ["org", "repo", "mode", "outcome"],
+      "description": "Runs admitted, by terminal outcome; the denominator for every run-level rate."
+    },
+    {
+      "name": "dk_run_duration_seconds",
+      "instrument": "dk.run.duration",
+      "type": "histogram",
+      "unit": "seconds",
+      "labels": ["org", "repo", "mode"],
+      "description": "Wall time from admission to terminal state."
+    },
+    {
+      "name": "dk_run_stage_duration_seconds",
+      "instrument": "dk.run.stage.duration",
+      "type": "histogram",
+      "unit": "seconds",
+      "labels": ["org", "stage"],
+      "description": "Time spent in one station or stage of a run."
+    },
+    {
+      "name": "dk_runs_failed_total",
+      "instrument": "dk.runs.failed",
+      "type": "counter",
+      "unit": "1",
+      "labels": ["org", "repo", "reason"],
+      "description": "Failed runs by the reason the terminal event carried."
+    },
+    {
+      "name": "dk_gate_failures_total",
+      "instrument": "dk.gate.failures",
+      "type": "counter",
+      "unit": "1",
+      "labels": ["org", "gate", "outcome"],
+      "description": "Gate results that were not a pass; the reds a reviewer can act on."
+    },
+    {
+      "name": "dk_attempts_total",
+      "instrument": "dk.attempts",
+      "type": "counter",
+      "unit": "1",
+      "labels": ["lane", "outcome"],
+      "description": "Task attempts by lane and outcome; the escalation rate's denominator."
+    },
+    {
+      "name": "dk_jobs_queue_depth",
+      "instrument": "dk.jobs.queue.depth",
+      "type": "gauge",
+      "unit": "1",
+      "labels": ["queue"],
+      "description": "Jobs waiting for a slot right now."
+    },
+    {
+      "name": "dk_job_duration_seconds",
+      "instrument": "dk.job.duration",
+      "type": "histogram",
+      "unit": "seconds",
+      "labels": ["job", "queue"],
+      "description": "How long queued work takes once it starts."
+    },
+    {
+      "name": "dk_schedule_last_success_timestamp_seconds",
+      "instrument": "dk.schedule.last.success.timestamp",
+      "type": "gauge",
+      "unit": "seconds",
+      "labels": ["job"],
+      "description": "Unix time of the last successful run of a scheduled job; the alerting input for a missed schedule."
+    },
+    {
+      "name": "dk_runner_slots_in_use",
+      "instrument": "dk.runner.slots.in.use",
+      "type": "gauge",
+      "unit": "1",
+      "labels": ["node", "kind"],
+      "description": "Occupied slots per runner node, split by kind (agent, baseline)."
+    },
+    {
+      "name": "dk_cost_usd_total",
+      "instrument": "dk.cost.usd",
+      "type": "counter",
+      "unit": "usd",
+      "labels": ["org", "model"],
+      "description": "Attributable model spend, the number a budget alert watches."
+    },
+    {
+      "name": "dk_artifact_bytes_total",
+      "instrument": "dk.artifact.bytes",
+      "type": "counter",
+      "unit": "bytes",
+      "labels": ["org", "kind"],
+      "description": "Bytes of evidence written, by artifact kind."
+    }
+  ]
+}

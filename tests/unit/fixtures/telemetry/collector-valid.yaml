@@ -1,0 +1,39 @@
+# A tenant collector that satisfies dk.telemetry.v1: every required resource attribute is set here, and no `dk.`
+# attribute outside the contract is. Every value comes from the environment, never a literal, so no finding can echo
+# one.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+processors:
+  resource/dk_contract:
+    attributes:
+      - key: dk.tenant
+        value: "${env:OTEL_TENANT}"
+        action: upsert
+      - key: dk.org
+        value: "${env:OTEL_ORG}"
+        action: upsert
+      - key: deployment.environment.name
+        value: "${env:OTEL_ENV}"
+        action: upsert
+  attributes/dk_ingest:
+    actions:
+      - key: service.name
+        value: "${env:OTEL_SERVICE_NAME}"
+        action: insert
+  transform/dk_contract:
+    trace_statements:
+      - context: resource
+        statements:
+          - set(resource.attributes["dk.run_id"], attributes["dk.run_id"])
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resource/dk_contract, attributes/dk_ingest, transform/dk_contract]
+      exporters: [otlp/tempo]

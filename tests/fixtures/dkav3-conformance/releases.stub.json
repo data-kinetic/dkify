@@ -1,0 +1,24 @@
+{
+  "releases": [
+    {
+      "tag_name": "platform-v1.0.0",
+      "draft": false,
+      "prerelease": false,
+      "assets": {
+        "platform.json": "{\"channels\":{},\"schema\":\"dkav3.platform.v1\"}\n",
+        "dkav3.app.v1.schema.json": "{\"title\":\"planted\"}\n",
+        "SHA256SUMS": "99da10566a4de0166d4a7e8afdb886821e039b5fccb9d2f61471062525e19967  dkav3.app.v1.schema.json\n35685fed25c5dff3012f8238261bc3dcafa94b3423168352394d58ce44b0004a  platform.json\n"
+      }
+    },
+    {
+      "tag_name": "platform-v1.1.0",
+      "draft": false,
+      "prerelease": false,
+      "assets": {
+        "platform.json": "{\"channels\":{},\"schema\":\"dkav3.platform.v1\"}\n",
+        "dkav3.app.v1.schema.json": "{\"title\":\"planted platform-v1.1.0\"}\n",
+        "SHA256SUMS": "b36fbcc8ea06358108047402bf726fe699d5bc7b630ceebe6ae4e71b326c83e9  dkav3.app.v1.schema.json\n35685fed25c5dff3012f8238261bc3dcafa94b3423168352394d58ce44b0004a  platform.json\n"
+      }
+    }
+  ]
+}

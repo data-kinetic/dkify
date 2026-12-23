@@ -1,0 +1,12 @@
+{
+  "session_id": "019a7c2e-1f3b-7d40-9c61-0b8f2e4d6a11",
+  "transcript_path": null,
+  "cwd": "{cwd}",
+  "hook_event_name": "PreToolUse",
+  "model": "gpt-5.6-terra",
+  "tool_name": "apply_patch",
+  "tool_use_id": "call_fixture_1",
+  "tool_input": {
+    "command": "*** Begin Patch\n*** Update File: {file}\n@@\n-x = 1\n+x = 2\n*** End Patch\n"
+  }
+}

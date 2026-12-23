@@ -1,0 +1,37 @@
+# dkify's read-only reports run in Codex without a prompt (rendered to .codex/rules/dkify.rules).
+# Codex's "allow" also lifts the sandbox, so only commands that only read are listed: everything
+# else dkify does (task begin/verify, swarm prepare/merge, config set, plugin exec, sync) keeps Codex's
+# normal prompt. `--json` is global and comes before the command, so each read is listed both ways (#765).
+# Check a change with `codex execpolicy check --rules <this file> -- dkify --json tasks`.
+prefix_rule(pattern = ["dkify", "--version"], decision = "allow", justification = "dkify: version (read-only)")
+prefix_rule(pattern = ["dkify", "tasks"], decision = "allow", justification = "dkify: task list (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "tasks"], decision = "allow", justification = "dkify: task list (read-only)")
+prefix_rule(pattern = ["dkify", "stage", "status"], decision = "allow", justification = "dkify: stage status (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "stage", "status"], decision = "allow", justification = "dkify: stage status (read-only)")
+prefix_rule(pattern = ["dkify", "graph", "waves"], decision = "allow", justification = "dkify: task waves (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "graph", "waves"], decision = "allow", justification = "dkify: task waves (read-only)")
+prefix_rule(pattern = ["dkify", "graph", "check"], decision = "allow", justification = "dkify: task graph check (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "graph", "check"], decision = "allow", justification = "dkify: task graph check (read-only)")
+prefix_rule(pattern = ["dkify", "model", "show"], decision = "allow", justification = "dkify: product model nodes (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "model", "show"], decision = "allow", justification = "dkify: product model nodes (read-only)")
+prefix_rule(pattern = ["dkify", "tag", "list"], decision = "allow", justification = "dkify: principle tags (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "tag", "list"], decision = "allow", justification = "dkify: principle tags (read-only)")
+prefix_rule(pattern = ["dkify", "doctor"], decision = "allow", justification = "dkify: health check (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "doctor"], decision = "allow", justification = "dkify: health check (read-only)")
+prefix_rule(pattern = ["dkify", "task", "wait"], decision = "allow", justification = "dkify: wait for a running verify to record its attempt (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "task", "wait"], decision = "allow", justification = "dkify: wait for a running verify to record its attempt (read-only)")
+prefix_rule(pattern = ["dkify", "gates", "list"], decision = "allow", justification = "dkify: configured gates (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "gates", "list"], decision = "allow", justification = "dkify: configured gates (read-only)")
+prefix_rule(pattern = ["dkify", "config", "get"], decision = "allow", justification = "dkify: one config value (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "config", "get"], decision = "allow", justification = "dkify: one config value (read-only)")
+prefix_rule(pattern = ["dkify", "config", "explain"], decision = "allow", justification = "dkify: what a config key does (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "config", "explain"], decision = "allow", justification = "dkify: what a config key does (read-only)")
+prefix_rule(pattern = ["dkify", "swarm", "status"], decision = "allow", justification = "dkify: swarm board (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "swarm", "status"], decision = "allow", justification = "dkify: swarm board (read-only)")
+prefix_rule(pattern = ["dkify", "ground", "status"], decision = "allow", justification = "dkify: grounding notes report (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "ground", "status"], decision = "allow", justification = "dkify: grounding notes report (read-only)")
+prefix_rule(pattern = ["dkify", "intent", "check"], decision = "allow", justification = "dkify: intent shape check (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "intent", "check"], decision = "allow", justification = "dkify: intent shape check (read-only)")
+prefix_rule(pattern = ["dkify", "intent", "budget"], decision = "allow", justification = "dkify: intent word budget (read-only)")
+prefix_rule(pattern = ["dkify", "--json", "intent", "budget"], decision = "allow", justification = "dkify: intent word budget (read-only)")
+# `preflight`, `intent status`, and `intent sweep` accept `--write` / write flags, so they are intentionally omitted here.

@@ -1,0 +1,16 @@
+schema: dk.plugin.v1
+name: demo
+version: 0.1.0
+description: A fixture plugin declaring two step kinds.
+requires: {dkify: ">=3.20,<4"}
+role: connector
+runtime: {path: runtime, entry: dk-plugin-demo}
+steps:
+  - kind: echo
+    description: Print back the text it was given.
+    inputs: schemas/echo.input.json
+    outputs: schemas/echo.output.json
+  - kind: mismatch
+    description: Produce a result its own output schema refuses.
+    inputs: schemas/mismatch.input.json
+    outputs: schemas/mismatch.output.json

@@ -1,0 +1,7 @@
+{
+  "session_id": "5f0c2a8e-8d1b-4a53-9a1e-2f4f5d1c9b10",
+  "transcript_path": "/home/user/.claude/projects/fixture/5f0c2a8e.jsonl",
+  "cwd": "{cwd}",
+  "hook_event_name": "SessionStart",
+  "source": "startup"
+}

@@ -1,0 +1,48 @@
+schema = "dkav3.app.v1"
+name = "bl"
+environments = ["stage"]
+
+[images]
+bl = "ghcr.io/data-kinetic/bl"
+
+[commands]
+boot = "node server.js"
+
+[commands.readiness]
+path = "/healthz"
+port = 3000
+
+[kustomize]
+path = "k8s"
+
+[kustomize.overlays]
+stage = "k8s/overlays/stage"
+
+[verdict]
+producer_workflow = ".github/workflows/verdict.yaml"
+artifact = "verdict-<sha>"
+required_workflows = [".github/workflows/ci.yml"]
+
+[platform]
+tag = "platform-v1.0.0"
+
+[platform.sha256]
+"platform.json" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+"dkav3.app.v1.schema.json" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+[[requests]]
+kind = "host"
+name = "app"
+reason = "the tenant's own app"
+
+[[requests]]
+kind = "bucket"
+name = "weights"
+reason = "model weights"
+
+[[database.needs]]
+name = "bl"
+
+[database.needs.role_identifiers]
+owner = "bl_migrator"
+runtime = "bl_runtime"

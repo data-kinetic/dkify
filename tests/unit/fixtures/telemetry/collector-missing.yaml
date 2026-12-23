@@ -1,0 +1,23 @@
+# One attribute the collector must set from its environment is never set here, and nothing else disagrees with it.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+processors:
+  resource/dk_contract:
+    attributes:
+      - key: dk.tenant
+        value: "${env:OTEL_TENANT}"
+        action: upsert
+      - key: deployment.environment.name
+        value: "${env:OTEL_ENV}"
+        action: upsert
+  attributes/dk_ingest:
+    actions:
+      - key: service.name
+        value: "${env:OTEL_SERVICE_NAME}"
+        action: insert
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317

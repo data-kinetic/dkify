@@ -1,0 +1,37 @@
+.venv/
+__pycache__/
+*.pyc
+dist/
+src/dkify/_build.json
+.DS_Store
+
+# Local working artifacts; product templates live under src/dkify/share/.
+/briefs/
+/_research/
+/.agents/
+/.claude/
+/.codex/
+/.omp/
+/.cursor/
+/.archify/
+
+# Retired legacy state; keep other SQLite files and consumer fixtures visible.
+/.dk/dkify.sqlite
+/.dk/dkify.sqlite-wal
+/.dk/dkify.sqlite-shm
+
+# dk:generated:start
+.agents/skills/dk-*/
+.agents/skills/lessons-learned/
+.claude/agents/dk-*.md
+.claude/settings.local.json
+.claude/skills/dk-*/
+.claude/skills/lessons-learned/
+.codex/agents/dk-*.toml
+.codex/rules/dkify.rules
+.dk/.sync.json
+.dk/config.local.toml
+.dk/runs/
+.env
+.env.local
+# dk:generated:end

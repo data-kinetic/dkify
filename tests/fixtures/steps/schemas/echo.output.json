@@ -1,0 +1,6 @@
+{
+  "type": "object",
+  "required": ["echoed"],
+  "properties": {"echoed": {"type": "string"}},
+  "additionalProperties": false
+}

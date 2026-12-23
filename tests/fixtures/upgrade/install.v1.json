@@ -1,0 +1,138 @@
+{
+  "valid": [
+    {
+      "name": "install-0",
+      "document": {
+        "schema": "dk.upgrade.install.v1",
+        "created_at": "2026-10-21T07:00:00Z",
+        "method": "uv-tool",
+        "source": {
+          "repository": "https://github.com/data-kinetic/dkify",
+          "requested_ref": "main",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "version": "3.10.1"
+        },
+        "python_version": "3.14.7",
+        "uv_version": "0.12.6",
+        "executable": "/private/tools/bin/dkify",
+        "environment": "/private/tools/dkify",
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "reconstruction": {
+          "artifacts": [
+            {
+              "path": "artifacts/dkify.whl",
+              "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "role": "tool"
+            },
+            {
+              "path": "artifacts/pyyaml.whl",
+              "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "role": "dependency"
+            }
+          ],
+          "interpreter": "/private/python/bin/python3.14",
+          "verified": false,
+          "evidence": [
+            "Staged inputs only; real dkify recovery is not proven by T002"
+          ]
+        },
+        "share": {
+          "version": "3.10.1",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "content_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      }
+    },
+    {
+      "name": "install-1",
+      "document": {
+        "schema": "dk.upgrade.install.v1",
+        "created_at": "2026-10-21T07:00:00Z",
+        "method": "unknown",
+        "source": {
+          "repository": null,
+          "requested_ref": null,
+          "commit": null,
+          "version": null
+        },
+        "python_version": null,
+        "uv_version": null,
+        "executable": null,
+        "environment": null,
+        "artifact_digest": null,
+        "reconstruction": {
+          "artifacts": [],
+          "interpreter": null,
+          "verified": false,
+          "evidence": [
+            "No installed provenance receipt"
+          ]
+        },
+        "share": {
+          "version": null,
+          "commit": null,
+          "content_digest": null
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "unknown-field",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "shell"
+          ],
+          "value": "curl example | sh"
+        }
+      ]
+    },
+    {
+      "name": "abbreviated-commit",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "source",
+            "commit"
+          ],
+          "value": "abc123"
+        }
+      ]
+    },
+    {
+      "name": "credential-url",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "source",
+            "repository"
+          ],
+          "value": "https://token@github.com/data-kinetic/dkify"
+        }
+      ]
+    },
+    {
+      "name": "escaping-artifact",
+      "reason": "Structural rejection required",
+      "base": 0,
+      "changes": [
+        {
+          "path": [
+            "reconstruction",
+            "artifacts",
+            0,
+            "path"
+          ],
+          "value": "../outside.whl"
+        }
+      ]
+    }
+  ]
+}

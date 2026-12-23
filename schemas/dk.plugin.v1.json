@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.plugin.v1.json",
+  "title": "dkify plugin manifest",
+  "description": "plugin.yaml in a marketplace entry. Authoritative validation, including the secret-value scan, lives in dkify.validate. DEVIATION in dkify 3.5 (owner decision): plugins and harnesses share ONE skill layout, skills/<verb>/SKILL.md (Agent Skills format; the description is the SKILL.md frontmatter `description`, the command ID is <name>-<verb>). `commands[]` with `body` is replaced by that directory: it is no longer required, and a plugin.yaml that still carries it is refused with a named error. At least one skills/<verb>/SKILL.md is required.",
+  "type": "object",
+  "required": [
+    "description",
+    "name",
+    "requires",
+    "schema",
+    "version"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "dk.plugin.v1"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)",
+      "not": {
+        "pattern": "^dk(-|$)"
+      },
+      "description": "Equals the index entry name."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$(?!\\n)"
+    },
+    "description": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "requires": {
+      "type": "object",
+      "required": [
+        "dkify"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "dkify": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "A PEP 440 specifier set, checked against dkify."
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]*$(?!\\n)"
+          },
+          "description": "Environment variable NAMES; never values (FR-007)."
+        },
+        "mcp_servers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$(?!\\n)"
+          },
+          "description": "MCP server names doctor checks are configured."
+        }
+      }
+    },
+    "commands": {
+      "not": {},
+      "description": "Removed in dkify 3.5: use skills/<verb>/SKILL.md."
+    },
+    "config": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "not": {
+          "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^(\\.?/)*\\.?$)"
+        },
+        "description": "A config example, seeded to .dk/plugins/<name>/ without '.example'. Relative POSIX path; no leading '/', no '..', not '.' itself.",
+        "pattern": "(^|/)[^/]+\\.example\\.yaml$(?!\\n)"
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "required": [
+        "entry",
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^(\\.?/)*\\.?$)"
+          },
+          "description": "A directory inside the entry holding pyproject.toml. Relative POSIX path; no leading '/', no '..', not '.' itself."
+        },
+        "entry": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)",
+          "description": "The console script `dkify plugin exec` runs."
+        }
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "description": "Owner-defined keys by namespace (e.g. extensions.dk). dkify checks only the shape and that no secret is present; the owner validates the contents.",
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "description": "The step kinds this plugin declares; a workflow step names one as `<plugin>.<kind>`. Each `inputs` and `outputs` is a JSON Schema file inside the plugin root, and every kind is refused unless all of them load inside dkify's closed schema subset.",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "description",
+          "inputs",
+          "outputs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$(?!\\n)",
+            "description": "The kind's own name, a lowercase slug; a workflow names it `<plugin>.<kind>`."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One sentence: what the kind does."
+          },
+          "inputs": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^(\\.?/)*\\.?$)"
+            },
+            "description": "A JSON Schema file inside the plugin root. Relative POSIX path; no leading '/', no '..', not '.' itself."
+          },
+          "outputs": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "pattern": "(^/|(^|/)\\.\\.(/|$)|\\\\|^(\\.?/)*\\.?$)"
+            },
+            "description": "A JSON Schema file inside the plugin root. Relative POSIX path; no leading '/', no '..', not '.' itself."
+          },
+          "entry": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$(?!\\n)",
+            "description": "The console script that runs this kind; `runtime.entry` when absent."
+          }
+        }
+      }
+    }
+  }
+}

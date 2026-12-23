@@ -1,0 +1,7 @@
+agents = ["claude"]
+
+[tags.MODELGEN]
+title = "Generated sections of the product model match their sources"
+severity = "error"
+enforce = [{ command = "python3 scripts/model/jobs.py --check", must_exit = 0 }]
+fix = "Run python3 scripts/model/jobs.py, then commit the node."

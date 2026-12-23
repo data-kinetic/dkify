@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.eval-result.v1.json",
+  "title": "dk.eval-result.v1",
+  "description": "One case of one eval run, appended to [evals] results by `dkify eval run`: what was measured, on which variant, whether it passed, and the evidence it points at. Append-only; (run, case) is written once.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "ts", "suite", "run", "case", "subject", "variant", "head", "metrics", "pass", "evidence"],
+  "properties": {
+    "schema": {"const": "dk.eval-result.v1"},
+    "ts": {"type": "string"},
+    "suite": {"type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"},
+    "run": {"type": "string", "minLength": 1},
+    "case": {"type": "string", "minLength": 1},
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": {"enum": ["station", "skill", "routine", "gate", "policy", "lane"]},
+        "name": {"type": "string", "minLength": 1}
+      }
+    },
+    "variant": {"type": "string", "minLength": 1},
+    "head": {"type": ["string", "null"]},
+    "metrics": {"type": "object", "additionalProperties": {"type": "number"}},
+    "pass": {"type": "boolean"},
+    "evidence": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"type": "string", "minLength": 1}
+    }
+  }
+}

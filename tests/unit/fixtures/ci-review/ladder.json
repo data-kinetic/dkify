@@ -1,0 +1,32 @@
+{
+ "schema": "dk.ci-ladder.v1",
+ "note": "A fixture ladder for test_ci_ladder.py (feature 022, research R5): one change per transition the tests prove, evaluated against the 7-day metrics of scenario.json (queue_wait_p50 1051, group_size_max 2, publish_refusals 1, replay_p50_cold 780, flake_rate unmeasured, no `divergence` metric).",
+ "changes": [
+  {"id": "selection-017", "title": "Affected selection (intent 017) skips nothing until its equivalence run diverges from the full run zero times",
+   "issue": null, "tier": "shadow", "entered": "2026-11-05", "horizon_days": 7, "validated_days": 0,
+   "last": {"result": "unmeasured", "date": null}, "predicate": "divergence == 0",
+   "canary_scope": "one package with the full run beside it",
+   "enforced_after": {"landings": 500, "days": 30, "rule": "whichever is later, with a daily full run as the backstop"},
+   "baseline": null, "history": []},
+  {"id": "canary-day3", "title": "A canary on its third day whose predicate fails today",
+   "issue": 71, "tier": "canary", "entered": "2026-11-02", "horizon_days": 14, "validated_days": 2,
+   "last": {"result": "validated", "date": "2026-11-04"}, "predicate": "queue_wait_p50 <= 600",
+   "canary_scope": "packages/py/dkify", "enforced_after": {"landings": 500, "days": 30, "rule": "whichever is later"},
+   "baseline": {"queue_wait_p50": 590}, "history": [{"date": "2026-11-02", "event": "graduated", "from": "shadow", "to": "canary"}]},
+  {"id": "shadow-eligible", "title": "A shadow change on the last day of its horizon whose predicate holds",
+   "issue": 72, "tier": "shadow", "entered": "2026-10-29", "horizon_days": 7, "validated_days": 6,
+   "last": {"result": "validated", "date": "2026-11-04"}, "predicate": "group_size_max >= 1 and replay_p50_cold < 1000",
+   "canary_scope": "one package", "enforced_after": {"landings": 500, "days": 30, "rule": "whichever is later"},
+   "baseline": null, "history": []},
+  {"id": "enforced-refuted", "title": "An enforced change whose predicate fails today",
+   "issue": 73, "tier": "enforced", "entered": "2026-10-20", "horizon_days": 30, "validated_days": 15,
+   "last": {"result": "validated", "date": "2026-11-04"}, "predicate": "publish_refusals == 0",
+   "canary_scope": "repository", "enforced_after": {"landings": 500, "days": 30, "rule": "whichever is later"},
+   "baseline": {"publish_refusals": 0}, "history": []},
+  {"id": "delta-holds", "title": "A shadow change whose predicate reads a delta against the previous report",
+   "issue": null, "tier": "shadow", "entered": "2026-11-03", "horizon_days": 7, "validated_days": 1,
+   "last": {"result": "validated", "date": "2026-11-04"}, "predicate": "delta(queue_wait_p50) < 0",
+   "canary_scope": "one package", "enforced_after": {"landings": 500, "days": 30, "rule": "whichever is later"},
+   "baseline": null, "history": []}
+ ]
+}

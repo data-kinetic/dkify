@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.release-image.v1.json",
+  "title": "dk.release-image.v1",
+  "description": "The record of one dkify release image: what to pin and how it was proven. Written by scripts/release_image.py record as image.json, included with notes in the 90-day release-image-record workflow artifact, with the same digest in the run summary. A new field is a new schema version, never an edit of v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "image", "version", "tag", "commit", "digest", "reference", "tags", "platforms", "created", "reproduced", "wheel", "run"],
+  "properties": {
+    "schema": {"const": "dk.release-image.v1"},
+    "image": {"const": "ghcr.io/data-kinetic/dkify"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "tag": {"type": "string", "pattern": "^v\\d+\\.\\d+\\.\\d+$"},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The multi-platform index."},
+    "reference": {"type": "string", "pattern": "^ghcr\\.io/data-kinetic/dkify@sha256:[0-9a-f]{64}$", "description": "image@digest: what to pin."},
+    "tags": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string", "pattern": "^(v\\d+\\.\\d+\\.\\d+|[0-9a-f]{40})$"}, "description": "Exactly the tag and the commit."},
+    "platforms": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "linux/amd64 then linux/arm64.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["platform", "digest"],
+        "properties": {
+          "platform": {"enum": ["linux/amd64", "linux/arm64"]},
+          "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+        }
+      }
+    },
+    "created": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$", "description": "The commit's time, UTC; the created label."},
+    "reproduced": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["builds", "digest"],
+      "properties": {
+        "builds": {"type": "integer", "minimum": 2},
+        "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "Equals digest."}
+      }
+    },
+    "wheel": {"type": "string", "pattern": "^/dkify/dist/dkify-\\d+\\.\\d+\\.\\d+-py3-none-any\\.whl$"},
+    "run": {"type": "string", "pattern": "^https://"},
+    "attestations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provenance": {"type": "string", "pattern": "^https://"},
+        "sbom": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "linux/amd64": {"type": "string", "pattern": "^https://"},
+            "linux/arm64": {"type": "string", "pattern": "^https://"}
+          }
+        }
+      }
+    }
+  }
+}

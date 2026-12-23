@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.datakinetic.com/dkify/dk.app-harness-cli.v1.json",
+  "title": "dkify app harness CLI describe document",
+  "description": "Printed on stdout by `<cli.command> --describe --json`. Exit codes: 0 success, 1 the operation failed, 2 usage error, 3 an unmet precondition or environment problem. Other keys, at either level, are allowed and ignored.",
+  "type": "object",
+  "required": [
+    "commands",
+    "contract"
+  ],
+  "properties": {
+    "contract": {
+      "const": "dk.app-harness-cli.v1"
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)*$(?!\\n)",
+            "description": "Space-separated words, e.g. 'catalog lint'."
+          },
+          "description": {
+            "type": "string"
+          },
+          "execution": {
+            "type": "object",
+            "description": "Optional declared requirements for orchestration. These fields confer no authority.",
+            "required": [
+              "input_schema",
+              "output_schema",
+              "effect",
+              "permissions",
+              "timeout_s",
+              "max_workers",
+              "recovery",
+              "evidence"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "input_schema": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}(?![\\s\\S])"
+              },
+              "output_schema": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}(?![\\s\\S])"
+              },
+              "effect": {
+                "enum": [
+                  "read",
+                  "workspace",
+                  "external"
+                ]
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}(?![\\s\\S])"
+                },
+                "uniqueItems": true
+              },
+              "timeout_s": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max_workers": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "recovery": {
+                "enum": [
+                  "never",
+                  "idempotent",
+                  "readback"
+                ]
+              },
+              "evidence": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9:._/-]{0,127}(?![\\s\\S])"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

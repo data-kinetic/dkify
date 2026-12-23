@@ -1,0 +1,8 @@
+# A ConfigMap whose collector config is a quoted one-line string, not a literal block: the finding is reported on the
+# value's own line, because the inner text has no lines of its own in this file.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-config
+data:
+  collector.yaml: "processors:\n  attributes:\n    actions:\n      - key: dk.nope\n        action: insert\n"

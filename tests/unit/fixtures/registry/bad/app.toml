@@ -1,0 +1,49 @@
+# The ops declaration with the two database shapes the render refuses: a second need, and a need whose
+# owner and runtime are one identifier. Everything else is valid, so only those two are reported.
+schema = "dkav3.app.v1"
+name = "ops"
+environments = ["stage", "prd"]
+
+[images]
+ops = "ghcr.io/data-kinetic/ops"
+
+[commands]
+boot = "uvicorn ops.main:app --host 0.0.0.0 --port 8080"
+
+[commands.readiness]
+path = "/healthz"
+port = 8080
+
+[kustomize]
+path = "k8s"
+
+[kustomize.overlays]
+stage = "k8s/overlays/stage"
+prd = "k8s/overlays/prd"
+
+[verdict]
+producer_workflow = ".github/workflows/verdict.yaml"
+artifact = "verdict-<sha>"
+required_workflows = [".github/workflows/ci.yml"]
+
+[platform]
+tag = "platform-v1.0.0"
+
+[platform.sha256]
+"platform.json" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+"dkav3.app.v1.schema.json" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+[[database.needs]]
+name = "ops"
+extensions = ["pg_cron"]
+
+[database.needs.role_identifiers]
+owner = "ops_migrator"
+runtime = "ops_migrator"
+
+[[database.needs]]
+name = "ops-again"
+
+[database.needs.role_identifiers]
+owner = "ops_other"
+runtime = "ops_runtime"

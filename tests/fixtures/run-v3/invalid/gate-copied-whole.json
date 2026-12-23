@@ -1,0 +1,54 @@
+{
+ "about": "a dk.task-attempt.v1 gate entry copied whole",
+ "pointer": "/gates/0",
+ "document": {
+  "schema": "dk.run.v3",
+  "run_id": "20261006T050044-0a0a01",
+  "feature": "004-context-mode-36",
+  "task_id": "T013",
+  "attempt": 1,
+  "command": "dk-implement",
+  "kind": "task",
+  "outcome": "done",
+  "dry_run": false,
+  "revision": 1,
+  "files_touched_count": 2,
+  "gates": [
+   {
+    "name": "pytest",
+    "exit": 0,
+    "passed": true,
+    "ms": 8120,
+    "log": ".dk/runs/x/gates/pytest.log",
+    "command": "uv run pytest"
+   }
+  ],
+  "agent": "claude",
+  "agent_session_id": "00000000-0000-4000-8000-000000000001",
+  "agent_profile": null,
+  "model_id": "model-placeholder",
+  "model_alias": null,
+  "commit_sha": "0123456789abcdef0123456789abcdef01234567",
+  "started_at": "2026-10-06T05:00:44+00:00",
+  "ended_at": "2026-10-06T05:12:44+00:00",
+  "tokens": {
+   "prompt": 92,
+   "completion": 38173,
+   "thinking": 23,
+   "cache_read": 5555400,
+   "cache_write": 200048
+  },
+  "compactions": [],
+  "extensions": [],
+  "cost_actual_usd": null,
+  "cost_estimate_usd": null,
+  "cost_is_stale": null,
+  "turns": null,
+  "parent_run_id": null,
+  "result_channel": null,
+  "workspace_id": null,
+  "repository_id": null,
+  "source_revision": null,
+  "remote_hash": null
+ }
+}

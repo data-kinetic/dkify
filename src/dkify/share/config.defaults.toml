@@ -1,0 +1,301 @@
+# dkify packaged defaults. Layers, lowest to highest:
+#   this file < ~/.dk/config.toml < .dk/config.toml < .dk/config.local.toml
+# Tables merge key by key; arrays and scalars replace. `dkify config explain <key>`
+# prints the comment above a key. A key takes a value of its default's type (seconds,
+# megabytes and days also take a fraction): `dkify config set`, `check` and `doctor` refuse any other.
+
+# Agents dkify renders skills, workers and hooks for: claude, codex, agy, omp.
+agents = ["claude", "codex"]
+
+# Project stack. "auto" re-detects on every `dkify sync`: python, uv-workspace, node, go, rust, none.
+stack = "auto"
+
+# Commit the rendered agent files instead of gitignoring them (turn on for repos used by cloud agents).
+commit_renders = false
+
+# Write .github/workflows/dk.yml (`dkify check`, fail-closed) at init even without --ci or a
+# .github/ directory. The workflow is seeded once and then belongs to the project.
+ci = false
+
+# Commit attribution for `dkify task verify`: none (git's own identity, nothing added) or dkify
+# (author line and trailer block from .dk/memory/attribution.md, else the packaged seed).
+attribution = "none"
+
+# Render `.dk/docs/` from the packaged docs (`dkify init --docs` sets it). The files are dkify-owned; put a
+# project version in `.dk/overrides/docs/` to make it the source.
+docs = false
+
+[dkify]
+# The dkify build this repo runs: a full 40-character commit or a release tag (vX.Y.Z), never a branch. "" follows the
+# machine install. Read from .dk/config.toml only (it travels with the repo), then from .github/dkify.pin or
+# .github/dkify-tools.json, so a machine upgrade does not change a repo that pins another build.
+pin = ""
+
+[check]
+# `dkify check` fails when its tags leg runs no tag (no active error-severity tag): a CI run that enforced nothing is not a pass. false = this project has no tags on purpose: the leg is a SKIP and the check can pass.
+require_tags = true
+
+[guards]
+# plan-gate: branch (a feature branch needs that feature's plan.md; any other branch needs a plan
+# added on it: .dk/intents/NNN-slug.md, legacy .dk/plans/*.md or .dk/bugs/*/report.md;
+# uncommitted or committed since the default branch, or its upstream on the default branch),
+# feature (only feature branches are gated: the 3.5.0 behaviour), or off.
+plan_gate = "branch"
+# Writes that are records, not code, and are not gated: globs on the path relative to the project, e.g.
+# ["state/**", "team/**", "reports/**"]. Empty by default; an open ops intent is the usual way through.
+record_paths = []
+
+[gates]
+# Gate preset: auto (from the stack), python, uv-workspace, node, go, rust, or none.
+preset = "auto"
+# Extra gates appended after the preset: [{ name = "e2e", run = "pnpm e2e", timeout_s = 600 }]. `workers = 1` asks for one slot of the gate budget below; an extra gate without `workers` asks for all of it. The preset's gates ask for 1 (lint, typecheck) or min(4, budget) (tests); to change that, set preset = "none" and list them here with your own `workers`. forbid_output substrings, and the min_tests/max_skips counts, match the output ignoring case, as in 3.x.
+extra = []
+# The gates `task verify` runs inside a swarm lane's worktree (a lane of `dkify swarm prepare`), e.g. ["typecheck", "test:changed"]: names from `dkify gates list`, in order; "test:changed" runs that gate on the task's changed files only, "test:.py,.pyi" on those with these suffixes, "test:affected" on the tests the change affects (changed tests plus test_<name>/<name>.test.* for each changed file; the whole gate when a changed file has no test of its own, so a source-only task never hands pytest a source file). Empty = every gate. When a lane ran these, `dkify swarm merge` runs every configured gate on the merged head; anything but a pass is exit 1 naming the gate, the run stays `unverified` (`full_gates` in its swarm.json, lanes merged and ticked) and the next `swarm prepare` refuses until `swarm merge --run <run>` passes again. A prepared lane's worktree writes this list, `budget` and the plugin keys into its own
+# `.dk/config.local.toml`, so the lane verifies what the lead approved (#832, #846).
+lane = []
+# Installed plugins that judge each task in `task verify` (dk.plugin-gate.v1), e.g. ["jev"] for the jev connector (System One over OpenRouter; its settings live in .dk/plugins/jev/jev.yaml): each runs as `plugin exec <name> gate` and blocks on a non-zero exit; a listed plugin that is not installed fails the task. The request carries no changed-files key; the task's own changed files (its delta against snapshot.json, never `.dk/plugins/` logs) are a JSON list in the run dir at the path in the plugin's env DK_CHANGED_FILES.
+plugins = []
+# Seconds each plugin gate may run before uv, the plugin and all it started are stopped: a timeout, which fails the task.
+plugin_timeout_s = 300
+# Worker slots every dkify gate on this machine shares, across projects, sessions and swarm lanes (dkify 3.0 gates too): 0 = half the CPU cores. A gate gets at least one and at most its `workers`, waiters are served in turn, and its command reads the number from DK_GATE_WORKERS (`pytest -n auto` from PYTEST_XDIST_AUTO_NUM_WORKERS); pass it on where a runner reads no variable, e.g. `vitest run --maxWorkers=$DK_GATE_WORKERS`. Its children get DK_GATE_SLOT_PID: a `dkify task verify` inside a gate runs inside that gate's grant.
+budget = 0
+# Seconds a gate waits for a free slot before it is reported unavailable: an environment fault, so nothing is rolled back.
+budget_timeout_s = 3600
+# Shell command run in the project after every `dkify task verify`, `task abandon` and `gates run`, whatever the outcome, with the gates' environment (DK_RUN_ID, DK_TASK_ID, DK_WORKTREE) and its own process group; log in .dk/runs/<run_id>/teardown.log. E.g. "bash scripts/test-db.sh --teardown". To also remove the Docker resources the run labelled dk.run=$DK_RUN_ID, append "; python3 <dkify checkout>/scripts/dk_clean.py reap-run" (a stopgap outside core). Empty = no teardown.
+teardown = ""
+# Seconds the teardown may take before its process group is stopped.
+teardown_timeout_s = 120
+
+[clean]
+# Read by `scripts/dk_clean.py clean` in a dkify checkout (a stopgap outside core). Docker label keys whose value is a worktree path, e.g. ["dkos.test-db"]: a container or volume carrying one is removed once that absolute path no longer exists. Without such a rule only resources labelled dk.run are removed, and one with any label valued "shared" never is.
+worktree_labels = []
+# The project's own reaper, run by `scripts/dk_clean.py clean` in the project root, e.g. "bash scripts/test-db.sh --reap --yes".
+command = ""
+# What `scripts/dk_clean.py clean --dry-run` runs instead, e.g. "bash scripts/test-db.sh --reap".
+dry_run_command = ""
+
+# Lanes, cheapest first; escalation climbs one rung and never goes down.
+# claude ships its CLI aliases (they always resolve). codex and omp model ids are not dkify's to guess: which models
+# an account has differs by plan, and a wrong id collapses every lane onto one model. DK-OS sets them for an org
+# (the server layer, .dk/runs/ops/config.toml, lockable); otherwise set them per machine, e.g.
+# `dkify config set --machine lanes.premium.codex gpt-6-astra` (`codex` lists what your account offers).
+# `codex_effort` is shipped: model_reasoning_effort (low|medium|high|xhigh|max|ultra) works on every Codex model,
+# so the lanes think differently even on one model; ultra fans out into subagents, so no lane uses it.
+# A lane without a model for an agent: the worker inherits the session's model.
+# fast: bulk and mechanical work (setup, tests, renames).
+[lanes.fast]
+claude = "haiku"
+codex_effort = "medium"
+
+# docs: documentation and prose.
+[lanes.docs]
+claude = "haiku"
+codex_effort = "medium"
+
+# mid: ordinary code.
+[lanes.mid]
+claude = "sonnet"
+codex_effort = "medium"
+
+# premium: design, refactors, high-risk changes.
+[lanes.premium]
+claude = "opus"
+codex_effort = "high"
+
+# judge: review and verdicts only; never writes code.
+[lanes.judge]
+claude = "opus"
+codex_effort = "high"
+
+[swarm]
+# Parallel workers per wave. Worktrees are always created one at a time.
+max_workers = 4
+# Use Claude Code agent teams (experimental) instead of plain parallel subagents.
+claude_teams = false
+
+[execution]
+# Run in every fresh swarm worktree before its worker starts: a command string, or a list run in
+# order (e.g. "pnpm install --frozen-lockfile --prefer-offline"). Outputs must be gitignored: a failure, a timeout or
+# ANY change to tracked files makes that task an environment blocker, and it gets no worker. Empty: a lane gets the
+# lead checkout's node_modules linked in when the lead has one, so a node stack's gates run without a network install.
+worktree_setup = ""
+# Seconds `worktree_setup` may take in one worktree before it is stopped and counted as a failure.
+worktree_setup_timeout_s = 600
+
+[registry]
+# `dkify registry render` reads these, all relative to the project root. The registry is one row per tenant: the
+# platform's promise about it, and the render's only placement input.
+tenants = "registry/tenants.yaml"
+# Where `dkify registry fetch` caches each row's own `.dk/app.toml`, one directory per repo@ref; the render reads
+# this cache and never the network. The row names its repo, path and ref — there is no second authored copy.
+cache = ".dk/cache/declarations"
+# The extensions the pinned Postgres image provides, beside the digest of the image that provides them.
+extensions = "registry/extensions.yaml"
+# The CNPG cluster (`namespace/name`) every tenant database is an object in. Placement is the platform
+# fact: a row never names a cluster, and a tenant declaration cannot either.
+cluster = "dk-platform/shared"
+# The ClusterSecretStore a tenant's ExternalSecrets read from. One platform store serves the namespace; a
+# tenant never names one (FR-017).
+store = "doppler-platform"
+# Where each tenant's rendered objects go: namespace, AppProject, routes, certificate, store and database secrets.
+out = "infra/generated/tenants"
+# One generated JSON6902 patch per CNPG cluster — the roles the cluster's own Application applies — under this root
+# (`<namespace>/<cluster>/managed-roles.yaml`).
+clusters = "infra/platform/cnpg/roles"
+# Every tenant's bucket→key grant, in one generated file the store reads.
+grants = "infra/garage/grants.yaml"
+
+[nudge]
+# off | suggest (print and notify) | auto (deliver). /dk-swarm and /dk-auto run in auto.
+mode = "suggest"
+# Who writes the nudge: auto (the first configured agent CLI), claude (Claude Code 2.1.101 or newer), codex, or openrouter.
+via = "auto"
+# Where the state packet (task text, blockers, gate-log tails) may be sent: a list of claude, codex, openrouter,
+# dkos (DK-OS's model egress, .dk/runs/ops/egress.json). Empty: the configured agents, plus via when it is not
+# auto. A set OPENROUTER_API_KEY or a DK-OS connection alone never adds openrouter or dkos; a via not listed is refused.
+allowed_via = []
+# Nudges in a row without progress before handing back to a human.
+max_consecutive = 3
+# Hard ceiling per hour.
+max_per_hour = 6
+# Seconds between nudges, doubled for each nudge in a row without progress (120, 240, 480 ...).
+min_interval_s = 120
+# Hours after its last stop that a .dk/runs/nudge.auto marker (from /dk-build) stays in force.
+auto_ttl_hours = 12
+# Model for via = "openrouter" (key from OPENROUTER_API_KEY). claude and codex use the fast lane.
+openrouter_model = "google/gemini-2.5-flash"
+# Seconds to wait for the generator before giving up (the nudge is then skipped, never guessed). In the Stop
+# hook it gets at most the hook's 30 s timeout less 5 s (`dkify doctor` says what it gets).
+timeout_s = 90
+
+[rollback]
+# Paths a red `task verify` or `task abandon` never touches, besides .dk/{runs,specs,memory,plans,…}:
+# prefixes ("data/") or globs ("*.parquet"). Put evidence corpora and agent state here.
+protected_paths = []
+# Refuse the whole rollback (and say so) when it would remove more files than this.
+max_files = 100
+# Refuse the whole rollback when the files it would remove total more megabytes than this.
+max_mb = 100
+
+[verify]
+# What `task verify` does with a changed file its row does not declare. new: a new, unstaged file is committed
+# with the task (a helper or test it wrote) but never removed by a red verify or abandon; an edit to an existing
+# file, or anything staged, is left alone: never committed or rolled back, only named, since verify owns `git add`
+# and it can be another session's. leave: every undeclared change is left alone; use it when sessions share a
+# checkout. commit: the old sweep of every change since `task begin`. A row with no declared files, and a swarm
+# lane's own worktree, always commit.
+undeclared = "new"
+
+[capture]
+# The run bundle `task verify` writes (.dk/runs/<run_id>/): failures (invocation, diff and
+# timings for a non-green attempt; gate logs always), all (for every attempt), or off (nothing).
+mode = "failures"
+# Cap per captured file in megabytes; beyond it the file keeps its head and tail.
+max_mb = 20
+
+[retention]
+# Days to keep task attempts (tasks.jsonl), failure bundles and success bundles.
+tasks_days = 90
+failures_days = 60
+success_days = 14
+# `dkify doctor` warns when more attempt refs (refs/dkify/attempts/*, a red attempt's saved work) than this
+# exist; `dkify report prune --landed` drops those of landed tasks.
+attempt_refs_warn = 200
+
+[marketplace]
+# Plugin and harness sources, e.g. ["data-kinetic/dkify-plugins"]. Visibility belongs to the source.
+sources = []
+# Harness and plugin names starting `dk-` (DK's own: dk-o2c, dk-support): auto allows them in a data-kinetic repo or with a data-kinetic source; true or false forces it. A name equal to a core command (dk-plan) is always refused.
+dk_names = "auto"
+
+[intents]
+# The roadmap whose reserved rows `dkify intent status` and `dkify intent sweep` read. Empty: the first of
+# _attic/roadmap.md, common/plan/roadmap.md and common/plan/ops-plan.md that exists. A named file that does not
+# exist reads as no roadmap: an explicit path is never silently replaced by a guess.
+roadmap = ""
+
+[ops]
+# Set by `dkify connect`. Enables the DK-OS connector (dkify-ops).
+enabled = false
+
+[build]
+# /dk-build closing a stage: ask (the user answers the exit-gate question) or local (close on green gates + dkify check, recorded as not merged).
+autoclose = "ask"
+# /dk-build publishing: none, or stage (push the branch and open a draft PR at each stage exit; never merges).
+pr = "none"
+# /dk-build coding strategy: auto (swarm for independent waves, a spawned single lane otherwise), self (the lead codes), lane (one spawned worker per task, serially), or swarm.
+mode = "auto"
+# /dk-build in Codex: workspace-write (the default: .git stays read-only, so every `task verify`, `swarm prepare` and `swarm merge` asks you to approve it) or danger-full-access (unattended orchestration: the lead stops and asks you to relaunch Codex with `--sandbox danger-full-access`; workers inherit it, so nothing they run is sandboxed).
+codex_sandbox = "workspace-write"
+
+[factory]
+# A planning lane spans multiple CLI invocations. Expired owners cannot release a replacement.
+claim_ttl_s = 21600
+
+# `dkify secrets`: an app's Kubernetes Secrets, kept as PQ SOPS files in a custody repository (intent 930).
+[secrets]
+# The custody repository's local checkout, relative to the project or absolute; "" falls back to $DKIFY_SECRETS_CUSTODY. `check`, `list` and `inventory` read its secrets/ tree and never decrypt.
+custody = ""
+# The custody repository on GitHub (owner/name), where `dkify secrets request` opens an issue asking for a value; "" means pass --repo.
+repo = ""
+
+[routines]
+# The dk-routine-* skills this repo runs on a schedule (e.g. ["triage", "security"]). Empty: none is scheduled; a person may still run one by hand.
+enabled = []
+# Where `dkify routine` keeps each run's dk.routine-run.v1 record and its single-flight file. Keep it gitignored: a run record is an artifact, never a commit to main.
+store = ".dk/runs/routines"
+
+[routines.tiers]
+# A routine's tier ceiling (read, file, pr or sweep), by routine name, e.g. triage = "file". It overrides the built-in ceiling; a routine with neither is refused.
+
+[routines.budget]
+# All routines' model spend in one UTC day, in US dollars (Nick, 2026-11-18). The per-routine gateway keys are the hard stop; dkify also stops a routine before it starts work past its cap.
+daily_usd = 200
+# dk-routine-evals' daily cap in US dollars: it runs the suites every day.
+evals = 70
+# dk-routine-experiments' daily cap in US dollars: the climbing budget.
+experiments = 50
+# dk-routine-security's daily cap in US dollars: weekly, and an unused cap is not carried over.
+security = 30
+# The daily cap, in US dollars, shared by every other routine (triage, prs, hygiene, ci, sweep, digest, …).
+other = 50
+
+[evals]
+# Where eval suites (<suite>.toml), their cases and experiments (experiments/*.toml) live.
+dir = ".dk/evals"
+# Where `dkify eval run` appends dk.eval-result.v1 rows, one JSON line per case. Append-only; keep it gitignored.
+results = ".dk/runs/evals/results.jsonl"
+# The command (an argv list) that mirrors a finished run to Opik; dkify adds `--verb <suite> --file <jsonl>`. Empty: no mirror. Example: ["dk-telemetry", "eval", "record"].
+mirror = []
+
+[notify]
+# The channels routines may send messages to. Empty (the default) means none: a routine prints its message instead of sending it.
+channels = []
+
+[feedback]
+# Record dkify's own failures (crashes, hook errors, slow hooks, friction from `dkify feedback add`) in ~/.dk/feedback. Local only, nothing is sent; false records nothing.
+capture = true
+# The dkify checkout fixes are made in: `dkify feedback fix <fp> --sha` checks the commit there, and doctor says when the installed dkify predates a fix. Empty means not configured; set it when you work on dkify.
+source = ""
+# `dkify feedback send`: ask (draft, then send only with --yes) or never (send is off).
+share = "ask"
+# Where `dkify feedback send --yes` files incidents.
+repo = "data-kinetic/dkify"
+
+[ci-review]
+# Where `dkify ci review --write` puts the dated report (YYYY-MM-DD.md); the previous report for the deltas is the latest dated file there.
+reports = "common/ci-reviews"
+# The plan whose capacity table the review rewrites between dk:generated markers (the markers are placed by hand once); "" writes none.
+plan = "common/plan/hub-target-plan.md"
+# Fewer landings than this in the window: no recommendation is made (too little signal).
+landings_min = 3
+# Thresholds the rule-based recommendations fire on (at most five per report, each with the principle it keeps and the one it could strain).
+replay_p50_cold_s = 600
+queue_wait_p50_s = 600
+proof_p95_s = 1200
+group_size_mean_min = 2
+cache_hit_rate_min_pct = 50
+refusals_max = 0
+
+# Principle tags, one [tags.<ID>] table each: title, severity (error|warn|info), active, scope = { include = [globs], exclude = [globs] }, fix, and enforce = a list of rules, each with exactly one of grep = "<regex>" (must = "absent"|"present"), command = "<shell>" (must_exit, timeout_s), file_exists = "<path>" (must = true|false) or manual = "<why>" (always SKIP), or one of three that read each in-scope file: max_lines = <n> (a file longer than n lines, blank ones too, is a violation), unique = "<regex>" (a match, or its first group, that repeats within one file) and paths_exist = "<regex>" (a repository path the match names that does not exist and is not git-ignored); these three SKIP, never PASS, when no file is in scope, and do not read fenced code or a line with `dk:allow <ID> <reason>`. Every rule takes an optional message and an optional scope = { include, exclude } that narrows the tag's own. `dkify tag add` writes one, or copies one dkify ships (`dkify tag list` names those still available, e.g. `dkify tag add MEMHY`: memory and context files tell the truth); `dkify tag list` shows what is refused; `dkify tag check --root DIR` runs the tags over DIR's files, for planted and control fixtures; `dkify tag check --self-test` runs every shipped tag (MEMHY, NOLOG, SECRT, NSHLL, TYPED, ZVAL, IDMPT, IMMUT) against its own control and violation fixtures and fails if a rule has stopped catching its violation.
+[tags]

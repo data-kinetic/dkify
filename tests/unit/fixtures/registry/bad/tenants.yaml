@@ -1,0 +1,15 @@
+# Two rows the schema refuses, each broken in one field, so one run names both the row and the field.
+tenants:
+  - id: ops
+    repo: data-kinetic/ops
+    doppler_project: dk-ops
+    namespace: ops
+    target: hub
+    verdict_policy: production
+  - id: bl
+    repo: data-kinetic/bl
+    doppler_project: dk-bl
+    namespace: dk-bl
+    target: hub
+    verdict_policy: stage
+    zone: eu-west

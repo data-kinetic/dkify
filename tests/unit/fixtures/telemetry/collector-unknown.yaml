@@ -1,0 +1,34 @@
+# Every attribute dk.telemetry.v1 requires is set here; one `dk.` attribute it does not name is set too.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+processors:
+  resource/dk_contract:
+    attributes:
+      - key: dk.tenant
+        value: "${env:OTEL_TENANT}"
+        action: upsert
+      - key: dk.org
+        value: "${env:OTEL_ORG}"
+        action: upsert
+      - key: deployment.environment.name
+        value: "${env:OTEL_ENV}"
+        action: upsert
+      - key: service.name
+        value: "${env:OTEL_SERVICE_NAME}"
+        action: insert
+  attributes/dk_typo:
+    actions:
+      - key: dk.runid
+        value: "${env:OTEL_RUN_ID}"
+        action: upsert
+  transform/dk_contract:
+    trace_statements:
+      - context: resource
+        statements:
+          - set(resource.attributes["dk.run_id"], attributes["dk.run_id"])
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317

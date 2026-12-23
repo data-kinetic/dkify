@@ -1,0 +1,3 @@
+.dk/memory/decisions.md merge=union
+.dk/memory/lessons.md merge=union
+.dk/specs/*/tasks.md merge=union

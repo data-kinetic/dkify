@@ -1,0 +1,15 @@
+# Allowlist: only what the wheel build needs. Never _build.json (the Dockerfile writes it) or bytecode.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!LICENSES/
+!NOTICE
+!LICENSING.md
+!THIRD_PARTY_NOTICES.md
+!REUSE.toml
+!containers/dkify/build-constraints.txt
+!src/
+src/dkify/_build.json
+**/__pycache__

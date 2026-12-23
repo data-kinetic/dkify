@@ -1,0 +1,138 @@
+# dkify platform-compat (#792, C8c): does this app run on the platform it pins? For the pinned dkav3 release
+# (.dk/platform/, written by the pin updater and verified against its SHA256SUMS), each channel's CNPG image for the
+# app's environment: `current` is required once it has been green, `next` is a warning only. Parametrised only by
+# .dk/app.toml (commands.migrate, commands.boot, commands.readiness {path, port}); add your toolchain in "Setup".
+# - dkify is installed from the commit in .github/dkify.pin, never from a branch.
+# - The CNPG image has no entrypoint, so Postgres is started explicitly (initdb, then postgres), never as a service.
+# - Each channel uploads platform-compat-<channel>.json: {channel, tag, platform_sha256, image, major, result}, which
+#   the verdict records as `platform: {tag, sha256}`.
+name: platform-compat
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4  (PINACT: a tag can move)
+
+      - name: dkify pin
+        id: pin
+        run: |
+          set -euo pipefail
+          # A hub repo pins the toolchain in .github/dkify-tools.json (any key naming dkify); a plain repo uses
+          # .github/dkify.pin. Whichever exists, a 40-hex commit is required and a moving ref is refused (#859).
+          sha=""
+          if [ -f .github/dkify-tools.json ]; then
+            sha=$(jq -r '[paths(scalars) as $p | select(($p | map(tostring) | join(".")) | test("dkify"; "i"))
+                         | getpath($p) | select(type == "string") | select(test("^[0-9a-f]{40}$"))] | first // empty' \
+                     .github/dkify-tools.json 2>/dev/null || true)
+          fi
+          [ -n "$sha" ] || sha=$(grep -Ex '[0-9a-f]{40}' .github/dkify.pin 2>/dev/null | head -n 1 || true)
+          [ -n "$sha" ] || { echo "::error title=dkify::neither .github/dkify-tools.json nor .github/dkify.pin names a 40-hex dkify commit; refusing to install a moving ref"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check out dkify at the pinned commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4  (PINACT: a tag can move)
+        with:
+          repository: data-kinetic/dkify
+          ref: ${{ steps.pin.outputs.sha }}
+          path: .dkify-src
+          token: ${{ secrets.DKIFY_TOKEN || github.token }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+
+      - name: Install dkify (pinned)
+        run: |
+          set -euo pipefail
+          uv tool install --quiet --python 3.14 ./.dkify-src
+          echo "$(uv tool dir --bin)" >> "$GITHUB_PATH"
+
+      - name: Plan
+        id: plan
+        run: |
+          set -euo pipefail
+          dkify app check
+          plan=$(dkify --json app compat-plan | tail -n 1)
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+
+  compat:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.plan.outputs.plan).channels }}
+    continue-on-error: ${{ !matrix.channel.required }}
+    env:
+      PLAN: ${{ needs.plan.outputs.plan }}
+      IMAGE: ${{ matrix.channel.image }}
+      CHANNEL: ${{ matrix.channel.channel }}
+      DATABASE_URL: postgresql://postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4  (PINACT: a tag can move)
+
+      - name: Setup
+        run: "true"  # your toolchain here (e.g. `uv sync`, `pnpm install --frozen-lockfile`)
+
+      - name: Postgres on the platform image
+        run: |
+          set -euo pipefail
+          docker run -d --name dk-platform-db -p 5432:5432 --entrypoint bash "$IMAGE" -c \
+            'export PATH=/usr/lib/postgresql/$(ls /usr/lib/postgresql | sort -n | tail -n 1)/bin:$PATH; initdb -D /tmp/pg -U postgres --auth=trust >/dev/null && exec postgres -D /tmp/pg -c listen_addresses="*"'
+          for _ in $(seq 1 60); do
+            docker exec dk-platform-db bash -c 'export PATH=/usr/lib/postgresql/$(ls /usr/lib/postgresql | sort -n | tail -n 1)/bin:$PATH; pg_isready -h 127.0.0.1 -U postgres' >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          docker logs dk-platform-db; echo "::error title=platform-compat::$CHANNEL: Postgres on $IMAGE never became ready"; exit 1
+
+      - name: Migrate, boot, readiness
+        id: run
+        run: |
+          set -euo pipefail
+          migrate=$(jq -r '.commands.migrate // empty' <<<"$PLAN")
+          boot=$(jq -r '.commands.boot' <<<"$PLAN")
+          url="http://localhost:$(jq -r '.commands.readiness.port' <<<"$PLAN")$(jq -r '.commands.readiness.path' <<<"$PLAN")"
+          [ -z "$migrate" ] || bash -c "$migrate"
+          bash -c "$boot" > "${RUNNER_TEMP}/boot.log" 2>&1 &
+          boot_pid=$!  # its exit is evidence too: a boot that died is not a boot that was slow (#859)
+          for _ in $(seq 1 120); do
+            if ! kill -0 "$boot_pid" 2>/dev/null; then
+              code=0; wait "$boot_pid" || code=$?
+              tail -n 50 "${RUNNER_TEMP}/boot.log"
+              echo "::error title=platform-compat::$CHANNEL: boot exited $code before $url answered"
+              echo "result=not-ready" >> "$GITHUB_OUTPUT"; exit 1
+            fi
+            if curl -fsS -o /dev/null "$url"; then echo "result=ready" >> "$GITHUB_OUTPUT"; exit 0; fi
+            sleep 1
+          done
+          tail -n 50 "${RUNNER_TEMP}/boot.log"; echo "::error title=platform-compat::$CHANNEL: $url never answered 2xx"
+          echo "result=not-ready" >> "$GITHUB_OUTPUT"; exit 1
+
+      - name: Record
+        if: always()
+        run: |
+          jq -n --arg channel "$CHANNEL" --arg result "${{ steps.run.outputs.result || 'failed' }}" --argjson plan "$PLAN" \
+            --arg image "$IMAGE" '{channel: $channel, tag: $plan.tag, platform_sha256: $plan.platform_sha256,
+            image: $image, result: $result}' > "platform-compat-${CHANNEL}.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        if: always()
+        with:
+          name: platform-compat-${{ matrix.channel.channel }}
+          path: platform-compat-${{ matrix.channel.channel }}.json

@@ -1,0 +1,7 @@
+dkify
+Copyright 2026 Data Kinetic Corp
+
+dkify-owned implementation and documentation are licensed under the MIT License,
+except for the scaffold assets individually identified as MIT-0 in REUSE.toml.
+See LICENSING.md for the scope and THIRD_PARTY_NOTICES.md for dependency and
+imported-material dispositions. These notices do not replace either license.

@@ -1,0 +1,51 @@
+schema = "dkav3.app.v1"
+name = "ops"
+environments = ["stage", "prd"]
+secrets = ["DATABASE_URL"]
+
+[images]
+ops = "ghcr.io/data-kinetic/ops"
+
+[commands]
+boot = "uvicorn ops.main:app --host 0.0.0.0 --port 8080"
+
+[commands.readiness]
+path = "/healthz"
+port = 8080
+
+[kustomize]
+path = "k8s"
+
+[kustomize.overlays]
+stage = "k8s/overlays/stage"
+prd = "k8s/overlays/prd"
+
+[verdict]
+producer_workflow = ".github/workflows/verdict.yaml"
+artifact = "verdict-<sha>"
+required_workflows = [".github/workflows/ci.yml"]
+
+[platform]
+tag = "platform-v1.0.0"
+
+[platform.sha256]
+"platform.json" = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+"dkav3.app.v1.schema.json" = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+[[requests]]
+kind = "host"
+name = "board"
+reason = "the operations board"
+
+[[requests]]
+kind = "bucket"
+name = "evidence"
+reason = "run evidence the tenant reads back"
+
+[[database.needs]]
+name = "ops"
+extensions = ["pg_cron"]
+
+[database.needs.role_identifiers]
+owner = "ops_migrator"
+runtime = "ops_runtime"
