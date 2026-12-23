@@ -165,7 +165,7 @@ def client(url: str | None = None) -> ApiClient:
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """A redirect would carry `Authorization` to another origin, so it is refused (as the mini-factory client does)."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+    def redirect_request(self, req, fp, code, msg, headers, _newurl):  # type: ignore[no-untyped-def]
         raise ApiError(code, "unexpected_redirect", "the API redirected; a credential never crosses origins")
 
 
