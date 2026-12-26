@@ -45,7 +45,7 @@ No `Co-Authored-By: Claude/GPT/Codex…` or "Generated with" lines.
 <!-- dk:generated:start -->
 ## dkify
 
-This repo uses dkify: spec-driven development where **the agent does the work and `dkify` reports and verifies**. Agents configured: claude, codex. Stack: python.
+This repo uses dkify: spec-driven development where **the agent does the work and `dkify` reports and verifies**. Agents configured: omp, claude, codex. Stack: python.
 
 **Before non-trivial work** read `.dk/memory/principles.md` and `.dk/memory/lessons.md`. Plan before code when a change takes three or more steps.
 
@@ -106,6 +106,7 @@ In Codex, type `$dk-<name>` instead of `/dk-<name>` (Codex runs skills as `$name
 
 ### What is enforced, and where
 
+- OMP: the `.omp/extensions/dkify.ts` extension blocks edits without a plan and feeds tag violations back.
 - Claude Code: hooks block (exit 2) edits without a plan and feed tag violations back.
 - Codex: the same hooks, after you approve them once in `/hooks` (untrusted projects skip them).
 - CI (`dkify check`) runs the same gates on every PR, whoever wrote it; it fails closed.

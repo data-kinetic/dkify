@@ -4,8 +4,9 @@
 # prints the comment above a key. A key takes a value of its default's type (seconds,
 # megabytes and days also take a fraction): `dkify config set`, `check` and `doctor` refuse any other.
 
-# Agents dkify renders skills, workers and hooks for: claude, codex, agy, omp.
-agents = ["claude", "codex"]
+# Agents dkify renders skills, workers and hooks for: claude, codex, agy, omp. Order matters: a workflow lane runs on
+# the first agent listed that has a model pinned for it, so omp is the default agent.
+agents = ["omp", "claude", "codex"]
 
 # Project stack. "auto" re-detects on every `dkify sync`: python, uv-workspace, node, go, rust, none.
 stack = "auto"
@@ -75,8 +76,10 @@ command = ""
 dry_run_command = ""
 
 # Lanes, cheapest first; escalation climbs one rung and never goes down.
-# claude ships its CLI aliases (they always resolve). codex and omp model ids are not dkify's to guess: which models
-# an account has differs by plan, and a wrong id collapses every lane onto one model. DK-OS sets them for an org
+# claude ships its CLI aliases (they always resolve). omp ships OpenRouter ids, which any OpenRouter key reaches; an omp
+# signed in to another provider needs its own, e.g. `dkify config set --machine lanes.mid.omp <provider/model>`. codex
+# model ids are not dkify's to guess: which models an account has differs by plan, and a wrong id collapses every lane
+# onto one model. DK-OS sets them for an org
 # (the server layer, .dk/runs/ops/config.toml, lockable); otherwise set them per machine, e.g.
 # `dkify config set --machine lanes.premium.codex gpt-6-astra` (`codex` lists what your account offers).
 # `codex_effort` is shipped: model_reasoning_effort (low|medium|high|xhigh|max|ultra) works on every Codex model,
@@ -84,26 +87,31 @@ dry_run_command = ""
 # A lane without a model for an agent: the worker inherits the session's model.
 # fast: bulk and mechanical work (setup, tests, renames).
 [lanes.fast]
+omp = "openrouter/deepseek/deepseek-v4.1-flash:high"
 claude = "haiku"
 codex_effort = "medium"
 
 # docs: documentation and prose.
 [lanes.docs]
+omp = "openrouter/deepseek/deepseek-v4.1-flash:high"
 claude = "haiku"
 codex_effort = "medium"
 
 # mid: ordinary code.
 [lanes.mid]
+omp = "openrouter/google/gemini-4-hydrogen:high"
 claude = "sonnet"
 codex_effort = "medium"
 
 # premium: design, refactors, high-risk changes.
 [lanes.premium]
+omp = "openrouter/openai/gpt-6.2-sol:high"
 claude = "opus"
 codex_effort = "high"
 
 # judge: review and verdicts only; never writes code.
 [lanes.judge]
+omp = "openrouter/anthropic/claude-opus-5.5:high"
 claude = "opus"
 codex_effort = "high"
 

@@ -94,7 +94,7 @@ def test_a_refusal_names_the_layer_file_and_the_command_that_mends_it(tmp_path: 
         config.choice(cfg, "agents", [])
     assert str(caught.value) == (
         f"agents = ['cluade'] is not a list of: claude, codex, agy, omp (set in the project layer, {tmp_path}/.dk/config.toml); "
-        """fix: `dkify config set agents '["claude", "codex"]'` or `dkify config unset agents`""")
+        """fix: `dkify config set agents '["omp", "claude", "codex"]'` or `dkify config unset agents`""")
     assert config.parse_value('["claude", "codex"]') == ["claude", "codex"]  # what the shell hands `config set`
     assert config.refusal({"agents": ["cluade"]}, "agents", "why") == "why"  # no layers known: no file to name
 

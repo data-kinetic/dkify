@@ -1100,10 +1100,9 @@ def refresh(client, repository_name: str, details: dict, project: Path | None) -
             identifier = str(match.get("id") or "")
             installation = match.get("installationId", installation)
     if identifier:
-        import time  # a fresh key: each re-read is its own operation, and the route stores what it reads
-
-        client.post(f"/v1/repositories/{identifier}/profile", {},
-                    idempotency_key=hashlib.sha256(f"{identifier}:{time.time_ns()}".encode()).hexdigest())
+        # Stable per repository: a retried refresh is the same operation and must replay the first answer.
+        key = hashlib.sha256(f"profile:{identifier}:{repository_name}".encode()).hexdigest()
+        client.post(f"/v1/repositories/{identifier}/profile", {}, idempotency_key=key)
         return
     if installation:
         try:
@@ -1200,12 +1199,15 @@ def offload(path, repo: str | None = None, base: str | None = None, *, dry_run: 
         return 2
     except api.ApiError as exc:
         note = ""
-        if exc.status == 404:
+        undeployed = api.is_not_deployed(exc, "the intent routes (POST /v1/intents)")
+        if undeployed:
+            note = f" — {undeployed}"
+        elif exc.status == 404:
             note = (f" — the repository is not onboarded: run `dkify onboard --repo {repository_name}`"
                     if exc.code == "repository_not_onboarded"
                     else " — no intent with that identity exists"
                     if exc.code == "intent_not_found"
-                    else " — the deployed API predates the intent routes (`POST /v1/intents`)")
+                    else "")
         emit.event("error", f"{exc.describe()}{note}", log=False)
         return 1
     answer = answer if isinstance(answer, dict) else {}
@@ -1252,9 +1254,9 @@ def status(intent_id: str) -> int:
         emit.event("error", str(exc), log=False)
         return 2
     except api.ApiError as exc:
-        if exc.status == 404:
-            emit.event("error", f"no intent {intent_id}: {exc.describe()} — it does not exist, or the deployed API "
-                                "predates the intent routes (`GET /v1/intents/{id}`)", log=False)
+        undeployed = api.is_not_deployed(exc, "the intent routes (GET /v1/intents/:id)")
+        if undeployed:
+            emit.event("error", f"no intent {intent_id}: it does not exist, or {undeployed}", log=False)
         else:
             emit.event("error", exc.describe(), log=False)
         return 1

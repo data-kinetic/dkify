@@ -2,6 +2,15 @@
 
 One section per version tag (`scripts/bump_version.py`). Newest first.
 
+## 3.27.0 (2026-12-26)
+
+- **OMP is the default agent.** The packaged `agents` is now `["omp", "claude", "codex"]`, and every OMP lane ships an
+  OpenRouter model, so a workflow lane runs on OMP by default. A project that sets `agents` keeps its own list. Claude
+  Code, Codex and Antigravity stay supported. See
+  [UPGRADING.md](UPGRADING.md#omp-is-the-default-agent).
+- **OMP reads its own skill text beside another agent.** `sync` renders `.omp/skills/`, which OMP takes before
+  `.claude/skills` and `.agents/skills`; before, OMP followed Claude's or Codex's dispatch instructions.
+
 ## 3.26.2 (2026-12-23)
 
 - **Public open-source release and standalone publishing.** `publish-dkify` gained `sync_mode=1` to append a snapshot commit onto the clean orphan public `main`, fetching the public parent before `git commit-tree`. Standalone CI pins its actions and uses the repository's uv pin, and the dkify package is published under MIT/MIT-0 with a clean public history.

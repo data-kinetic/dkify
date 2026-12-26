@@ -173,7 +173,25 @@ async function agentsSkillsRegisterToo(): Promise<void> {
   }
 }
 
+// Beside another agent OMP's own text lives in .omp/skills, and it wins over both other dirs.
+async function ompSkillsWin(): Promise<void> {
+  const root = makeWorkspace(true);
+  try {
+    mkdirSync(join(root, ".omp", "skills", "a"), { recursive: true });
+    writeFileSync(join(root, ".omp", "skills", "a", "SKILL.md"), "---\nname: a\ndescription: OMP A\n---\nbody\n");
+    const mod = await importWorkspace(root);
+    const pi = fakePi();
+    mod.default(pi);
+    JSON.stringify([...pi.commands.keys()].sort()) === JSON.stringify(["a", "b"])
+      ? pass() : fail("expected a, b, got " + [...pi.commands.keys()]);
+    pi.commands.get("a")?.description === "OMP A" ? pass() : fail("a: .omp/skills should win over .claude/skills");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 await registersOnlyValidUserInvocableSkills();
 await agentsSkillsRegisterToo();
+await ompSkillsWin();
 await noSkillsDirRegistersNothing();
 console.log(bad ? bad + " failing" : "all " + cases + " ok");

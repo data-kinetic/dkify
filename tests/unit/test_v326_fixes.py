@@ -273,12 +273,9 @@ def test_onboard_reread_includes_org_header() -> None:
     assert "/v1/repositories/repo-123/profile" in cmd
 
 
-def test_cli_auth_prints_api_hint(capsys) -> None:
-    with pytest.raises(SystemExit) as exc:
-        cli.main(["auth", "login"])
-    assert exc.value.code == 2
-    err = capsys.readouterr().err
-    assert "dkify api connect|status|clear" in err
+def test_cli_auth_login_is_registered() -> None:
+    args = cli.build_parser().parse_args(["auth", "login"])
+    assert args.auth_action == "login"
 
 
 def test_seed_ci_refuses_local_build_stamp_sha(tmp_path: Path, monkeypatch, capsys) -> None:

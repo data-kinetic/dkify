@@ -13,7 +13,7 @@ from conftest import REPO, SLACK, agents_block
 
 SRC = REPO / "src" / "dkify"
 VERSION_MEDIAN_MS = 60
-CORE_LINES = 30000  # owner, 2026-11-12: D-20261112-core-line-budget-30000 (raised from 20,000 by Nick;
+CORE_LINES = 30500  # raised 2026-12-24 for 859 T008: dkify auth login (PKCE/session/admission), requested by owner;
 #   the 20,000 ladder left 10 lines of headroom on main and a 41-line change could not land under it)
 # 8k core + plugins/harness/marketplace + adopt/connect (owner ruling 2026-09-28);
 # raised to 11,500 (2026-10-05), 11,700 and 12,000 (2026-10-06) for the 3.5 epic, and 12,100 (2026-10-07) for

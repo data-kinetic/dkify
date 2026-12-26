@@ -107,8 +107,8 @@ def test_a_user_defined_table_and_a_list_still_replace_or_merge(tmp_path: Path) 
     (tmp_path / ".dk" / "config.toml").write_text('[tags.X]\ntitle = "x"\n[lanes.mid]\ncodex = "o3"\n[execution]\nworktree_setup = "a"\n')
     (tmp_path / ".dk" / "config.local.toml").write_text('[tags.X]\nactive = false\n[execution]\nworktree_setup = ["a", "b"]\n')
     cfg = config.load(tmp_path)[0]
-    assert cfg["tags"]["X"] == {"title": "x", "active": False} and cfg["lanes"]["mid"] == {"claude": "sonnet", "codex": "o3",
-                                                                                          "codex_effort": "medium"}
+    assert cfg["tags"]["X"] == {"title": "x", "active": False} and cfg["lanes"]["mid"] == {
+        "omp": "openrouter/google/gemini-4-hydrogen:high", "claude": "sonnet", "codex": "o3", "codex_effort": "medium"}
     assert cfg["execution"]["worktree_setup"] == ["a", "b"]
 
 

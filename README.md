@@ -7,7 +7,7 @@ the result. It never writes your application code and never runs a nested agent 
 [Quickstart](QUICKSTART.md) · [Getting started](GETTING_STARTED.md) · [Documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md)
 
-dkify is in beta on the 3.26 line. The source is licensed under [MIT](LICENSE), with the
+dkify is in beta on the 3.27 line. The source is licensed under [MIT](LICENSE), with the
 scaffold assets listed in [REUSE.toml](REUSE.toml) under [MIT-0](LICENSES/MIT-0.txt); see [Licensing](#license-and-contributions).
 The public standalone repository is [data-kinetic/dkify](https://github.com/data-kinetic/dkify);
 the clone below needs no repository access.
@@ -50,11 +50,11 @@ Then initialize a repository with an agent surface:
 
 ```bash
 cd /path/to/your-repo
-dkify init --agents codex          # claude, codex, agy (Antigravity), omp, or a comma-separated list
+dkify init --agents omp            # omp, claude, codex, agy (Antigravity), or a comma-separated list
 dkify doctor
 ```
 
-- **A tag instead of `main`:** `DKIFY_REF='v3.26.2' bash install.sh`.
+- **A tag instead of `main`:** `DKIFY_REF='v3.27.0' bash install.sh`.
 - **A local checkout:** `DKIFY_SOURCE="$PWD" bash install.sh`; its stamp records local provenance.
 - **Move later:** `dkify upgrade --check` reports the difference; `dkify upgrade --ref <tag>` reinstalls from that
   source and republishes the share. See [UPGRADING.md](UPGRADING.md#moving-the-installation).
@@ -78,9 +78,9 @@ In your agent, run the planning pipeline on that brief, then build it:
 
 | Client | Plan | Build |
 |---|---|---|
+| OMP (default) | `/dk-auto .dk/intents/001-add-rate-limiting.md` | `/dk-build` |
 | Claude Code | `/dk-auto .dk/intents/001-add-rate-limiting.md` | `/dk-build` |
 | Codex / Antigravity | `$dk-auto .dk/intents/001-add-rate-limiting.md` | `$dk-build` |
-| OMP | the loaded `dk-auto` skill | the loaded `dk-build` skill |
 
 `/dk-auto` stops after planning. Review `spec.md`, the recorded assumptions and `tasks.md` before building. For a
 small change, `/dk-stage` can be skipped; for a larger one, `/dk-stage init` groups the tasks into stages first.
@@ -127,6 +127,26 @@ intent board).
   `.dk/dkify.lock`. A marketplace is a repo with `marketplace.yaml` plus `plugins/<name>/` and `harnesses/<name>/`.
 - **Offline by default.** Connecting to DK-OS (`dkify connect`), OpenRouter nudges, marketplace installs and
   `feedback send` are explicit actions; nothing phones home on install, init, sync or verify.
+
+## DK API credentials
+
+`dkify` has two credential paths: a person's interactive Clerk OAuth login and an automation API key.
+
+```bash
+DK_OIDC_ISSUER=https://sterling-lemur-7894.clerk.accounts.dev \
+DK_API_URL=https://api.stage.datakinetic.com \
+dkify auth login --org dk --scopes dk:org:read,dk:intents:write,dk:repositories:write
+dkify api status    # url, org, key source, config mode (0600); never the secret
+dkify auth logout   # remove the session file only
+```
+
+`dkify auth login` runs Authorization Code + PKCE against a 127.0.0.1 loopback callback, stores the
+`dk.session.v1` session at `~/.config/dkify/session.json` (0600 in a 0700 directory), resolves the person's
+org, and mints/stores a scoped key via `~/.config/dkify/api.json`. Use `--invite CODE` to redeem an invite,
+`--create-org SLUG:NAME` to create an org as admin, or `/v1/orgs/join-by-domain` with a verified-email session
+to join an org that claims the person's domain. A person with multiple orgs must name one with `--org`; the CLI
+refuses to guess. Approval actions remain session-only and bind to the approval audience; a CLI credential is not
+an approval party by default. Automation uses `dkify api connect --url … --org …` with a key and needs no browser.
 
 ## Documentation
 

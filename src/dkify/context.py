@@ -87,7 +87,7 @@ def agents_block(project: Path, cfg: dict, stack: str, owners: dict | None = Non
     rows = {
         "claude": "Claude Code: hooks block (exit 2) edits without a plan and feed tag violations back.",
         "codex": "Codex: the same hooks, after you approve them once in `/hooks` (untrusted projects skip them).",
-        "omp": "OMP: the `.omp/extensions/dkify.ts` extension blocks and feeds back the same way.",
+        "omp": "OMP: the `.omp/extensions/dkify.ts` extension blocks edits without a plan and feeds tag violations back.",
         "agy": "Antigravity: `.agents/hooks.json` blocks and feeds back the same way, once its event names are "
                "confirmed (they are unverified; `.agents/rules/dkify.md` says so).",
     }

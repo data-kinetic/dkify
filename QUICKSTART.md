@@ -17,7 +17,7 @@ export PATH="$(uv tool dir --bin):$PATH"
 dkify --version          # dkify 3.26.x (<commit>)
 ```
 
-To install a tag instead of `main`: `DKIFY_REF='v3.26.2' bash install.sh`. To install from a local checkout:
+To install a tag instead of `main`: `DKIFY_REF='v3.27.0' bash install.sh`. To install from a local checkout:
 `DKIFY_SOURCE="$PWD" bash install.sh`. The installer writes `~/.dk/share`, writes a hook shim and syncs registered
 projects; it does not need DK-OS, a marketplace or an agent executable.
 
@@ -27,7 +27,7 @@ Use the application's checkout, with an initial commit and a Git author identity
 
 ```bash
 cd /path/to/your-repo
-dkify init --agents codex        # or claude, agy, omp, or a comma-separated list
+dkify init --agents omp          # or claude, codex, agy, or a comma-separated list
 dkify doctor
 git status --short
 ```
@@ -70,9 +70,9 @@ check → analyze, and stops before implementation.
 
 | Client | Command |
 |---|---|
+| OMP (default) | `/dk-auto .dk/intents/001-add-rate-limiting.md` |
 | Claude Code | `/dk-auto .dk/intents/001-add-rate-limiting.md` |
 | Codex / Antigravity | `$dk-auto .dk/intents/001-add-rate-limiting.md` |
-| OMP | invoke the loaded `dk-auto` skill |
 
 Review what it produced in `.dk/specs/001-add-rate-limiting/`:
 
@@ -105,9 +105,9 @@ back what the task created.
 
 | Client | One task at a time | Whole feature |
 |---|---|---|
+| OMP (default) | `/dk-implement` | `/dk-build` |
 | Claude Code | `/dk-implement` | `/dk-build` |
 | Codex / Antigravity | `$dk-implement` | `$dk-build` |
-| OMP | the loaded `dk-implement` skill | the loaded `dk-build` skill |
 
 - `/dk-implement` takes the first runnable task, does exactly that task, verifies, and stops on a red gate after the
   allowed retries. `--stage` limits it to the current stage; `T012` or `T010-T017` limits it to a range.

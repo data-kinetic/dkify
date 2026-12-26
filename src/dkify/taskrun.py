@@ -51,7 +51,7 @@ PIPELINE_PATHS = (".dk/runs/", ".dk/telemetry/", ".dk/specs/", ".dk/graph/", ".d
 SYNC_MANAGED = ("AGENTS.md", "CLAUDE.md", ".gitignore", ".gitattributes", ".env.example", ".claude/settings.json",
                 ".claude/settings.local.json", ".codex/hooks.json", ".claude/skills/", ".agents/skills/",
                 ".agents/rules/", ".agents/hooks.json", ".claude/agents/", ".codex/agents/", ".omp/agents/",
-                ".omp/extensions/")
+                ".omp/skills/", ".omp/extensions/")
 KIND_LANE = {"setup": "fast", "test": "fast", "docs": "docs", "refactor": "premium", "code": "mid"}
 SUBJECT_MAX = 72
 

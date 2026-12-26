@@ -63,6 +63,13 @@ class ApiConfigError(Exception):
     """The credential is missing or unusable: a usage error, not a refusal and not a transport failure."""
 
 
+def is_not_deployed(exc: ApiError, feature: str) -> str | None:
+    """The one sentence every verb uses for a route the deployed API does not have yet, or None."""
+    if exc.status != 404 or exc.code not in ("not_found", "http_404"):
+        return None
+    return f"the deployed API does not have this feature yet — it ships with {feature}"
+
+
 # ----------------------------------------------------------------------------- the credential file
 
 
@@ -156,7 +163,10 @@ def client(url: str | None = None) -> ApiClient:
         raise ApiConfigError(f"no API key: set {KEY_ENV}, or run `dkify api connect --url … --key …`")
     if not base.startswith(("http://", "https://")):
         raise ApiConfigError(f"the API URL must be absolute http(s), not {base!r}")
-    return ApiClient(base, key, org=configured_org())
+    org = configured_org()
+    if not org:
+        raise ApiConfigError(f"no API org: set {ORG_ENV}, pass --org, or run `dkify api connect --url … --key … --org …`")
+    return ApiClient(base, key, org=org)
 
 
 # ----------------------------------------------------------------------------- the client
@@ -198,6 +208,8 @@ class ApiClient:
 
     def _call(self, method: str, path: str, body: Any = None,
               idempotency_key: str | None = None) -> Any:
+        if not self.org:
+            raise ApiConfigError(f"no API org: set {ORG_ENV}, pass --org, or run `dkify api connect --url … --key … --org …`")
         url = f"{self.base_url}/{path.lstrip('/')}"
         data = None if body is None else json.dumps(body).encode("utf-8")
         headers = {"Accept": "application/json", "Authorization": f"Bearer {self.key}",

@@ -49,10 +49,18 @@ def test_a_passing_plugin_gate_records_its_verdict(tmp_path, fake_exec):
         "description": "Add the thing", "files": ["src/a.py"], "base": "a" * 40, "run_id": "r1"}
 
 
-def test_plugin_gates_get_the_task_delta_in_DK_CHANGED_FILES(tmp_path, monkeypatch):
+@pytest.mark.parametrize("parent_delta", [None, "outer/src.py\nouter/test_src.py"])
+def test_plugin_gates_get_the_task_delta_in_DK_CHANGED_FILES(tmp_path, monkeypatch, parent_delta):
+    # A surrounding task verifier passes its own changed paths to this test's process.
+    # The plugin's JSON file belongs only to its child, even during plugin_exec.
+    if parent_delta is None:
+        monkeypatch.delenv("DK_CHANGED_FILES", raising=False)
+    else:
+        monkeypatch.setenv("DK_CHANGED_FILES", parent_delta)
     seen = {}
 
     def fake(project, name, args, *, stdin=None, timeout=None, env=None):
+        seen["parent"] = os.environ.get("DK_CHANGED_FILES")
         seen["env"] = (env or {}).get("DK_CHANGED_FILES")  # #747: passed to the child, never set in os.environ
         seen["files"] = json.loads(Path(seen["env"]).read_text())
         seen["request"] = json.loads(stdin)
@@ -62,7 +70,9 @@ def test_plugin_gates_get_the_task_delta_in_DK_CHANGED_FILES(tmp_path, monkeypat
     v.ch.files = ["src/a.py", "tests/test_a.py"]
     assert taskrun._plugin_gates(v, []) is None
     assert seen["files"] == ["src/a.py", "tests/test_a.py"] and "changed_files" not in seen["request"]
-    assert seen["env"].endswith("/r1/changed-files.json") and "DK_CHANGED_FILES" not in os.environ
+    assert seen["env"].endswith("/r1/changed-files.json")
+    assert seen["parent"] == parent_delta
+    assert os.environ.get("DK_CHANGED_FILES") == parent_delta
 
 
 def test_a_blocking_plugin_gate_names_its_reasons(tmp_path, fake_exec):

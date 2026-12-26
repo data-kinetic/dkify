@@ -292,7 +292,7 @@ COMMAND_MODULES = (
     "ground",          # ground status, model init|render|show (#710, #711)
 )
 BUILTIN_COMMANDS = frozenset({
-    "setup", "clean", "init", "sync", "config", "doctor", "feature", "ci", "onboard", "api", "path", "hook",
+    "setup", "clean", "init", "sync", "config", "doctor", "feature", "ci", "onboard", "api", "auth", "path", "hook",
 })
 COMMAND_MODULES_BY_VERB: dict[str, str] = {
     "upgrade": "upgrade",
@@ -361,9 +361,6 @@ class Parser(argparse.ArgumentParser):
             pass  # argparse's own contract for a stream it cannot write to (a full disk, a closed fd)
 
     def error(self, message: str) -> None:  # type: ignore[override]
-        # dk#382: guide operators who ask for `dkify auth login` straight to `dkify api connect`.
-        if "invalid choice: 'auth'" in message:
-            message += "\nhint: API credentials are managed with `dkify api connect|status|clear`"
         super().error(message)
 
 
@@ -467,6 +464,9 @@ def build_parser(only: str | None = None) -> argparse.ArgumentParser:
     c.set_defaults(fn=cmd_api)
     api_actions.add_parser("status", help="which URL and key dkify would use, and where each came from").set_defaults(fn=cmd_api)
     api_actions.add_parser("clear", help="remove the stored credential (the environment is not touched)").set_defaults(fn=cmd_api)
+
+    from dkify import auth_login
+    auth_login.register_command(sub)
 
     p = sub.add_parser("path", help="print the resolved path of a shared file (override > machine > central > packaged)")
     p.add_argument("rel", help="e.g. templates/spec.md")

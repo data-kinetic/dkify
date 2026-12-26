@@ -69,11 +69,19 @@ The reviewed plan/apply/resume/rollback transaction and its private run material
 recovery-command controllers, the measured activation allowlist) left in 3.20 with no successor; 3.19 and older remain
 the route for anyone who still needs it.
 
+## OMP is the default agent
+
+From 3.27.0. A project whose `.dk/config.toml` sets `agents` keeps its list and order; only the packaged default changes.
+
+- **No `agents` key in any layer:** the next `dkify sync` also renders OMP's files, and workflow lanes run on `omp`, not `claude`. Set `agents` to keep the old order.
+- **`omp` already listed:** its workers now carry an OpenRouter model where none was pinned. Pin `lanes.<lane>.omp` if your OMP uses another provider.
+- **`omp` listed beside another agent:** `dkify sync` adds `.omp/skills/`, gitignored unless `commit_renders` is on, so OMP follows its own instructions and not the other agent's.
+
 ## A new project
 
 ```bash
 cd your-repo
-dkify init                              # agents from ~/.dk/config.toml (default claude, codex)
+dkify init                              # agents from ~/.dk/config.toml (default omp, claude, codex)
 dkify init --agents claude,codex,omp    # or choose; add --ci for .github/workflows/dk.yml
 ```
 
@@ -121,7 +129,7 @@ Migrate each 3.x project once, in one of two ways:
 2. If your tags run tests against a database or service, check their commands in `.dk/config.toml` still point at the right one.
 3. Port any custom gates from the old `.dk/gates.yaml` into `[gates]` (`dkify config explain gates.extra`).
 4. Codex users: open the repo in codex once, trust it, and approve dkify's hooks in `/hooks`.
-5. OMP or Codex users: pin real models per lane, or every lane runs the session's model: `dkify config set --machine lanes.mid.omp <model id>`, and so on.
+5. Codex users: pin real models per lane, or every lane runs the session's model: `dkify config set --machine lanes.mid.codex <model id>`, and so on. OMP's lanes ship OpenRouter models; pin your own (`lanes.mid.omp`) if your OMP uses another provider.
 
 ## Going back to 3.x
 

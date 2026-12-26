@@ -5,7 +5,7 @@ One canonical body per command (`share/commands/<name>.md`) becomes:
     codex   .agents/skills/<name>/SKILL.md   + .codex/agents/dk-*.toml
     agy     .agents/skills/<name>/SKILL.md (shared with Codex) + .agents/rules/dkify.md,
             .agents/hooks.json
-    omp     reads .claude/skills and .agents/skills itself; gets .omp/agents/dk-*.md
+    omp     .omp/skills/<name>/SKILL.md (alone: .agents/skills)  + .omp/agents/dk-*.md
 
 The override is exact because it is resolved HERE (paths.resolve), not by agent
 precedence: Claude lets a user skill beat a project one, Codex shows both copies of a
@@ -139,15 +139,16 @@ def worker_files(src: Source, agent: str, cfg: dict) -> dict[str, str]:
 
 
 def skill_dirs_for(agents: list[str]) -> list[tuple[str, str]]:
-    """(skills dir, agent flavour) pairs: OMP reads .claude/skills and .agents/skills itself, and Antigravity
-    reads .agents/skills. One flavour per directory, as before: Claude, else Codex, else Antigravity, else OMP."""
+    """(skills dir, agent flavour) pairs, one flavour per directory. Antigravity shares .agents/skills with Codex. OMP
+    reads .claude/skills and .agents/skills too, and takes .omp/skills first: beside another agent it gets its own
+    text there, else it would follow that agent's instructions."""
     dirs = []
     if "claude" in agents:
         dirs.append((".claude/skills", "claude"))
     if "codex" in agents or "agy" in agents:
         dirs.append((".agents/skills", "codex" if "codex" in agents else "agy"))
-    elif "omp" in agents and "claude" not in agents:  # OMP reads .claude/skills itself when Claude is configured
-        dirs.append((".agents/skills", "omp"))
+    if "omp" in agents:
+        dirs.append((".omp/skills" if dirs else ".agents/skills", "omp"))
     return dirs
 
 
@@ -207,7 +208,8 @@ def owned_globs(cfg: dict) -> list[str]:
     if "agy" in agents:
         globs += [".agents/rules/dkify.md", ".agents/hooks.json"]
     if "omp" in agents:
-        pass  # nothing under .omp/ is ignored: OMP skips gitignored extensions (L0 spike 4)
+        # never .omp/extensions or .omp/agents: OMP skips a gitignored extension (L0 spike 4)
+        globs += [".omp/skills/dk-*/", ".omp/skills/lessons-learned/"]
     return globs
 
 

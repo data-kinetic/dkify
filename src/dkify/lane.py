@@ -20,7 +20,7 @@ from pathlib import Path
 from dkify import proc
 
 #: The order a lane resolves in when `agents` is not configured, matching config's own default.
-AGENTS = ("claude", "codex", "omp")
+AGENTS = ("omp", "claude", "codex")
 
 
 class LaneError(ValueError):

@@ -78,7 +78,7 @@ def test_an_error_answer_is_read_as_the_envelope(monkeypatch) -> None:
     install(monkeypatch, Answer(422, envelope("invalid_app_declaration", "The declaration is not valid.",
                                               {"path": ".dk/app.toml"})))
     with pytest.raises(api.ApiError) as caught:
-        api.ApiClient(URL, KEY).get("/v1/repositories")
+        api.ApiClient(URL, KEY, org="org_123").get("/v1/repositories")
     assert (caught.value.status, caught.value.code) == (422, "invalid_app_declaration")
     assert caught.value.details == {"path": ".dk/app.toml"}
     assert caught.value.describe().startswith("invalid_app_declaration: The declaration is not valid.")
@@ -89,28 +89,28 @@ def test_a_refusal_urllib_raises_is_the_same_envelope(monkeypatch) -> None:
                                      io.BytesIO(envelope("stale_profile", "The declaration is stale.")))
     install(monkeypatch, failure)
     with pytest.raises(api.ApiError) as caught:
-        api.ApiClient(URL, KEY).post("/v1/intents", {"body": "x"}, idempotency_key="k")
+        api.ApiClient(URL, KEY, org="org_123").post("/v1/intents", {"body": "x"}, idempotency_key="k")
     assert (caught.value.status, caught.value.code) == (409, "stale_profile")
 
 
 def test_a_body_that_is_not_the_envelope_still_names_its_status(monkeypatch) -> None:
     install(monkeypatch, Answer(502, b"<html>bad gateway</html>"))
     with pytest.raises(api.ApiError) as caught:
-        api.ApiClient(URL, KEY).get("/v1/repositories")
+        api.ApiClient(URL, KEY, org="org_123").get("/v1/repositories")
     assert caught.value.status == 502 and caught.value.code == "http_502"
 
 
 def test_a_2xx_body_that_is_not_json_is_a_refusal_not_a_crash(monkeypatch) -> None:
     install(monkeypatch, Answer(200, b"not json"))
     with pytest.raises(api.ApiError) as caught:
-        api.ApiClient(URL, KEY).get("/v1/repositories")
+        api.ApiClient(URL, KEY, org="org_123").get("/v1/repositories")
     assert caught.value.code == "invalid_response"
 
 
 def test_a_transport_failure_is_unreachable_and_names_no_credential(monkeypatch) -> None:
     install(monkeypatch, urllib.error.URLError("connection refused"))
     with pytest.raises(api.ApiUnreachable) as caught:
-        api.ApiClient(URL, KEY).get("/v1/repositories")
+        api.ApiClient(URL, KEY, org="org_123").get("/v1/repositories")
     assert "cannot reach" in str(caught.value)
     assert KEY not in str(caught.value)
 
@@ -120,7 +120,7 @@ def test_a_transport_failure_is_unreachable_and_names_no_credential(monkeypatch)
 
 def test_the_post_carries_the_bearer_and_the_idempotency_key(monkeypatch) -> None:
     fake = install(monkeypatch, Answer(201, b'{"id": "abc"}'))
-    answer = api.ApiClient(URL, KEY).post("/v1/intents",
+    answer = api.ApiClient(URL, KEY, org="org_123").post("/v1/intents",
                                           {"repository": "owner/name", "base": "main", "body": "\u2026"},
                                           idempotency_key="deadbeef")
     assert answer == {"id": "abc"}
@@ -135,7 +135,7 @@ def test_the_post_carries_the_bearer_and_the_idempotency_key(monkeypatch) -> Non
 
 def test_a_get_carries_no_idempotency_key_and_no_body(monkeypatch) -> None:
     fake = install(monkeypatch, Answer(200, b"[]"))
-    assert api.ApiClient(URL, KEY).get("/v1/repositories") == []
+    assert api.ApiClient(URL, KEY, org="org_123").get("/v1/repositories") == []
     request = fake.requests[0]
     assert request.get_method() == "GET" and request.data is None
     assert request.get_header("Idempotency-key") is None
@@ -164,7 +164,7 @@ def test_the_key_lives_in_a_0600_file_in_a_0700_directory(home, capsys) -> None:
 
 
 def test_the_client_never_puts_the_key_in_a_repr_or_a_refusal(home, monkeypatch) -> None:
-    api.save_config(URL, KEY)
+    api.save_config(URL, KEY, "org_123")
     client = api.client()
     assert client.base_url == URL
     assert KEY not in repr(client) and "key=set" in repr(client)
@@ -179,6 +179,7 @@ def test_the_environment_outranks_the_file(home, monkeypatch) -> None:
     assert api.configured() == ("https://stored.example.test", "stored-key")
     monkeypatch.setenv(api.URL_ENV, URL)
     monkeypatch.setenv(api.KEY_ENV, KEY)
+    monkeypatch.setenv(api.ORG_ENV, "org_123")
     assert api.configured() == (URL, KEY)
     assert api.client().base_url == URL
 
@@ -187,6 +188,21 @@ def test_a_missing_credential_is_a_usage_error_not_a_refusal(home) -> None:
     with pytest.raises(api.ApiConfigError) as caught:
         api.client()
     assert api.URL_ENV in str(caught.value) and "dkify api connect" in str(caught.value)
+
+
+def test_a_missing_org_is_a_usage_error(home, monkeypatch) -> None:
+    api.save_config(URL, KEY)
+    with pytest.raises(api.ApiConfigError) as caught:
+        api.client()
+    assert api.ORG_ENV in str(caught.value) and "dkify api connect" in str(caught.value)
+
+
+def test_a_missing_org_is_refused_before_any_request(monkeypatch) -> None:
+    fake = install(monkeypatch, Answer(200, b"{}"))
+    with pytest.raises(api.ApiConfigError) as caught:
+        api.ApiClient(URL, KEY).get("/v1/orgs")
+    assert api.ORG_ENV in str(caught.value)
+    assert fake.requests == []
 
 
 def test_a_corrupt_file_names_its_fix(home) -> None:

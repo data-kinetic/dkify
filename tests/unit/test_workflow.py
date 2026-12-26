@@ -104,10 +104,10 @@ def test_unknown_agent_fails_naming_the_step(tmp_path, capsys):
 
 
 def test_an_unpinned_lane_fails_before_anything_runs(tmp_path, capsys):
-    root = workflow(tmp_path, config='agents = ["omp"]\n\n[lanes.mid]\nomp = "mid-model"\n')
+    root = workflow(tmp_path, config='agents = ["codex"]\n\n[lanes.mid]\ncodex = "mid-model"\n')  # codex ships no model
     assert cli.main(["workflow", "plan", str(root)]) == 1
     out = capsys.readouterr().out
-    assert 'step "read": lane "fast" has no model pinned for any configured agent (omp)' in out
+    assert 'step "read": lane "fast" has no model pinned for any configured agent (codex)' in out
     assert not (root / ".dk" / "runs").exists()
 
 

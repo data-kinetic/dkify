@@ -34,4 +34,6 @@ src/dkify/_build.json
 .dk/runs/
 .env
 .env.local
+.omp/skills/dk-*/
+.omp/skills/lessons-learned/
 # dk:generated:end

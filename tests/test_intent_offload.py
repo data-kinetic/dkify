@@ -138,6 +138,26 @@ def test_a_stale_profile_is_refreshed_and_the_post_retried_once(tmp_path, monkey
     posts = [call for call in recorder.calls if call[0] == "POST"]
     assert [call[1] for call in posts] == ["/v1/intents", "/v1/repositories/repo-1/profile", "/v1/intents"]
     assert posts[0][3] == posts[2][3] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert posts[1][3] == hashlib.sha256(b"profile:repo-1:data-kinetic/dk").hexdigest()
+
+
+def test_a_profile_refresh_uses_the_same_idempotency_key_every_time() -> None:
+    from dkify import intent
+
+    class Recorder:
+        def __init__(self) -> None:
+            self.calls = []
+
+        def post(self, path, body, idempotency_key=None):
+            self.calls.append((path, body, idempotency_key))
+            return {}
+
+    recorder = Recorder()
+    intent.refresh(recorder, "data-kinetic/dk", {"repositoryId": "repo-1"}, None)
+    intent.refresh(recorder, "data-kinetic/dk", {"repositoryId": "repo-1"}, None)
+    keys = [call[2] for call in recorder.calls]
+    expected = hashlib.sha256(b"profile:repo-1:data-kinetic/dk").hexdigest()
+    assert keys == [expected, expected]
 
 
 def test_a_second_stale_profile_is_reported_not_retried(tmp_path, monkeypatch, capsys) -> None:
@@ -178,7 +198,8 @@ def test_a_missing_intent_route_says_what_is_missing(tmp_path, monkeypatch, caps
     path = write(tmp_path)
     install(monkeypatch, api.ApiError(404, "not_found", "The resource was not found."))
     assert offload(str(path), *DELIVER) == 1
-    assert "predates the intent routes" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "does not have this feature yet" in out and "intent routes" in out
 
 
 def test_an_unonboarded_repository_names_the_onboard_command(tmp_path, monkeypatch, capsys) -> None:
@@ -241,7 +262,7 @@ def test_a_missing_intent_or_route_names_both_possibilities(monkeypatch, capsys)
     install(monkeypatch, api.ApiError(404, "not_found", "The resource was not found."))
     assert cli.main(["intent", "status", "abc"]) == 1
     out = capsys.readouterr().out
-    assert "no intent abc" in out and "predates the intent routes" in out
+    assert "no intent abc" in out and "does not have this feature yet" in out
 
 
 def test_status_prefers_the_deployed_pr_number_key(monkeypatch, capsys) -> None:

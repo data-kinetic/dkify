@@ -33,7 +33,7 @@ A project version goes at the same path under `.dk/overrides/`.
 | Claude Code | `.claude/skills/<name>/SKILL.md`, `.claude/agents/dk-*.md` | `CLAUDE.md` → `@AGENTS.md` | `.claude/settings.local.json` (or `settings.json` with `commit_renders`) |
 | Codex | `.agents/skills/<name>/SKILL.md`, `.codex/agents/dk-*.toml` | `AGENTS.md` | `.codex/hooks.json`, `.codex/rules/dkify.rules` |
 | Antigravity | `.agents/skills/<name>/SKILL.md` (shared with Codex) | `.agents/rules/dkify.md` → points at `AGENTS.md` | `.agents/hooks.json` |
-| OMP | reads `.claude/skills` and `.agents/skills`, `.omp/agents/dk-*.md` | `AGENTS.md` | `.omp/extensions/dkify.ts` |
+| OMP (default) | `.omp/skills/<name>/SKILL.md` (`.agents/skills` when it is the only agent), `.omp/agents/dk-*.md` | `AGENTS.md` | `.omp/extensions/dkify.ts` |
 
 Antigravity (`agy`) takes Codex's `$dk-<name>` invocation because the skills directory is shared, and no global
 rules or skills are rendered: the global surfaces (`~/.gemini/antigravity/skills/`, `~/.gemini/config/hooks.json`)

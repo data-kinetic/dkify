@@ -500,7 +500,7 @@ def init(root: Path, agents: list[str] | None, force: bool = False, ci: bool = F
     if (root / ".dk" / "config.toml").exists() and not force:
         emit.event("init.exists", f"{root} is already a dkify project; run `dkify sync`", path=str(root))
         return 2
-    chosen = agents or config.get(config.load(None)[0], "agents", ["claude", "codex"])
+    chosen = agents or config.get(config.load(None)[0], "agents", ["omp", "claude", "codex"])
     unknown = [a for a in chosen if a not in render.AGENTS]
     if unknown:
         emit.event("init.error", f"unknown agent(s): {', '.join(unknown)}; choose from {', '.join(render.AGENTS)}")

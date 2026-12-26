@@ -128,8 +128,8 @@ def test_the_stub_calls_no_agent(tmp_path, monkeypatch):
 
 
 def test_a_refused_plan_writes_no_record(tmp_path, monkeypatch):
-    root = root_with(tmp_path, config='agents = ["omp"]\n')
-    path_with(monkeypatch, agent_bin(tmp_path, "omp"))
+    root = root_with(tmp_path, config='agents = ["codex"]\n')  # codex ships no lane model
+    path_with(monkeypatch, agent_bin(tmp_path, "codex"))
     assert cli.main(["workflow", "run", str(root)]) == 1
     assert not (root / ".dk" / "runs").exists()
 

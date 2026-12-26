@@ -24,8 +24,9 @@ const DKIFY_BIN = existsSync(SHIM) ? SHIM : "dkify";
 // Resolved from the module file, not the cwd, so this is correct in worktrees and when OMP
 // starts in a subdirectory: the render always lives at <repo>/.omp/extensions/dkify.ts.
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-// Where dkify renders skills: .claude/skills with Claude, else .agents/skills (render.skill_dirs_for).
-const SKILLS_DIRS = [join(ROOT, ".claude", "skills"), join(ROOT, ".agents", "skills")];
+// Where dkify renders skills: .omp/skills beside another agent, else .agents/skills (render.skill_dirs_for). An older
+// render has only .claude/skills.
+const SKILLS_DIRS = [join(ROOT, ".omp", "skills"), join(ROOT, ".claude", "skills"), join(ROOT, ".agents", "skills")];
 
 type HookAnswer = { code: number; stdout: string; stderr: string };
 let unjudgedSaid = ""; // the last "plan gate is not judging here" warning shown in this session
@@ -691,11 +692,11 @@ function stripFrontmatter(text: string): string {
   return end < 0 ? text : text.slice(end + 5);
 }
 
-// dkify renders its commands only as skills: .claude/skills/<name>/SKILL.md, or .agents/skills in
-// a project without Claude (#549) — the only place they live (AGENTS.md tells users to run
+// dkify renders its commands only as skills: .omp/skills/<name>/SKILL.md, or .agents/skills in
+// a project with no other agent (#549) — the only place they live (AGENTS.md tells users to run
 // /dk-specify, …). OMP discovers them, but only as /skill:<name>, with no $ARGUMENTS expansion:
 // that only applies to .claude/commands/*.md file commands, not skills. Register each skill as a
-// real command so /dk-specify works, one level deep; a name in both dirs registers once, Claude's.
+// real command so /dk-specify works, one level deep; a name in two dirs registers once, the first's.
 function claudeSkills(): SkillCommand[] {
   const skills: SkillCommand[] = [];
   for (const root of SKILLS_DIRS) {

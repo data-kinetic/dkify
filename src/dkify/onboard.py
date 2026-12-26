@@ -162,7 +162,8 @@ def run(args: argparse.Namespace) -> int:
         emit.event("error", str(exc), log=False)
         return 2
     except api.ApiError as exc:
-        emit.event("error", exc.describe(), log=False)
+        message = api.is_not_deployed(exc, "the repository onboarding routes") or exc.describe()
+        emit.event("error", message, log=False)
         return 1
     return report(repository_name, answer)
 

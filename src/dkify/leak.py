@@ -19,6 +19,9 @@ from pathlib import Path
 
 #: module -> (direction, what it reaches, whether the leak rule applies)
 NETWORK_MODULES: dict[str, tuple[str, str, str]] = {
+    "auth_login": ("outbound", "the configured OIDC issuer and DK API: authorization-code + PKCE "
+                                "exchange, session org admission and API-key mint", "n/a: sends OAuth/control "
+                                "fields and the chosen scopes only, never project content"),
     "gitsrc": ("inbound", "git fetch/ls-remote against configured marketplace sources, and a "
                           "marketplace repo's origin", "n/a: reads only; sends no project content"),
     "nudge": ("outbound", "the configured agent CLI or OpenRouter (DK-OS's egress instead when "

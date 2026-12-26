@@ -46,22 +46,22 @@ Use your application's Git checkout, with an initial commit and working Git auth
 
 ```bash
 cd /path/to/your-repo
-dkify init --agents codex
+dkify init --agents omp
 dkify doctor
 git status --short
 ```
 
-Choose `--agents claude` or `--agents omp` instead, or a comma-separated list for clients you actually use. Initialization writes `.dk/config.toml`, project memory, agent skills/hooks and managed instruction blocks. It registers this checkout for machine-wide sync; temporary-directory projects are intentionally excluded. Once installed, ordinary init/sync does not require a DK-OS connection.
+Choose `--agents claude` or `--agents codex` instead, or a comma-separated list for clients you actually use. Initialization writes `.dk/config.toml`, project memory, agent skills/hooks and managed instruction blocks. It registers this checkout for machine-wide sync; temporary-directory projects are intentionally excluded. Once installed, ordinary init/sync does not require a DK-OS connection.
 
 Read doctor's findings and fix the named prerequisite. Missing agent binaries, an unexpected CLI on PATH, stale renders and hook trust are distinct findings. Review the generated project files before committing them. Project configuration is layered over machine defaults; `dkify config` shows each effective value and its origin.
 
-Warnings about unpinned lane models mean workers inherit the session model. If you want distinct worker/reviewer models and escalation, configure those lanes with model identifiers supported by your client and account, then re-run doctor.
+OMP's lanes ship OpenRouter models, so give OMP an OpenRouter key or pin your own. Warnings about unpinned lane models mean workers inherit the session model. If you want distinct worker/reviewer models and escalation, configure those lanes with model identifiers supported by your client and account, then re-run doctor.
 
 Open or reload your agent in this repository so it discovers the new skills. Trust the repository and hooks in the client UI; **Codex requires approving the current hooks in `/hooks`**. If skills are missing, run `dkify sync`, reload the client and check doctor again. Changed hooks may need fresh approval.
 
 ## 4. Set the project's quality bar
 
-In your agent, run `$dk-constitution` in Codex or `/dk-constitution` in Claude. Describe the project's actual conventions, constraints and checks. Review the proposed principles and which rules have automated enforcement.
+In your agent, run `/dk-constitution` in OMP or Claude, or `$dk-constitution` in Codex. Describe the project's actual conventions, constraints and checks. Review the proposed principles and which rules have automated enforcement.
 
 Back in the terminal, inspect and run the application gates:
 
@@ -86,7 +86,7 @@ dkify check
 
 `MEMHY` is a shipped error-severity tag for memory/context hygiene. Use it when appropriate and add tags for the project's other enforceable rules. It does not prove application correctness. By default, `dkify check` requires an active error-severity tag and validates configuration, sync, tags and other configured contracts. **Run application gates separately**; `dkify check` is not a replacement for tests or builds.
 
-For GitHub CI, `dkify init --agents codex --ci` seeds `.github/workflows/dk.yml` and `.github/dkify.pin`; an existing `.github/` directory also triggers seeding. Inspect the workflow: its dkify checkout uses `secrets.DKIFY_TOKEN` when set, otherwise `github.token`. A public `data-kinetic/dkify` needs no token. For a private mirror or fork, set `DKIFY_TOKEN` to a fine-grained token with Contents: read on that repository, one per client so each can be revoked on its own (how to create it: [CI details](UPGRADING.md#ci)); never commit its value. When the checkout fails, the job names the token it used and says to set `DKIFY_TOKEN`. Both files are then user-owned. The workflow installs dkify from one 40-character commit, the build commit of the dkify that ran `init`, written into both `dk.yml` and `.github/dkify.pin`; machine upgrades do not update either. The seeded workflow requires a passing tags check by default; it also accepts the explicit skip reported when `check.require_tags = false` is configured. Retain your application's CI checks alongside it. See [CI details](UPGRADING.md#ci).
+For GitHub CI, `dkify init --agents omp --ci` seeds `.github/workflows/dk.yml` and `.github/dkify.pin`; an existing `.github/` directory also triggers seeding. Inspect the workflow: its dkify checkout uses `secrets.DKIFY_TOKEN` when set, otherwise `github.token`. A public `data-kinetic/dkify` needs no token. For a private mirror or fork, set `DKIFY_TOKEN` to a fine-grained token with Contents: read on that repository, one per client so each can be revoked on its own (how to create it: [CI details](UPGRADING.md#ci)); never commit its value. When the checkout fails, the job names the token it used and says to set `DKIFY_TOKEN`. Both files are then user-owned. The workflow installs dkify from one 40-character commit, the build commit of the dkify that ran `init`, written into both `dk.yml` and `.github/dkify.pin`; machine upgrades do not update either. The seeded workflow requires a passing tags check by default; it also accepts the explicit skip reported when `check.require_tags = false` is configured. Retain your application's CI checks alongside it. See [CI details](UPGRADING.md#ci).
 
 Commit the reviewed setup before starting the feature.
 
@@ -96,12 +96,12 @@ These are **agent skills**, entered in your agent chat:
 
 | Client | Plan | Build the approved plan |
 |---|---|---|
+| OMP (default) | `/dk-auto Add a regression test and fix <specific small bug>` | `/dk-build` |
 | Codex | `$dk-auto Add a regression test and fix <specific small bug>` | `$dk-build` |
 | Claude Code | `/dk-auto Add a regression test and fix <specific small bug>` | `/dk-build` |
 | Antigravity | `$dk-auto Add a regression test and fix <specific small bug>` | `$dk-build` |
-| OMP | invoke the loaded `dk-auto` skill | the loaded `dk-build` skill |
 
-In OMP, invoke the loaded `dk-auto` and `dk-build` skills using the client's skill interface. Replace the example with a concrete change and expected behavior. Planning creates the spec, plan and tasks under `.dk/specs/`; review their scope and assumptions before building. Include any permission limits in the brief, such as requiring review before opening a PR or merging.
+Replace the example with a concrete change and expected behavior. Planning creates the spec, plan and tasks under `.dk/specs/`; review their scope and assumptions before building. Include any permission limits in the brief, such as requiring review before opening a PR or merging.
 
 During the build, the agent works through tasks and uses `dkify task verify` to run the configured gates and commit successful work. Verification can roll back a failed task attempt, so keep unrelated edits out of the task. For several features, name the feature explicitly when invoking skills or CLI commands.
 
